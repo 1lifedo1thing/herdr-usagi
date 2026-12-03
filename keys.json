@@ -1,0 +1,11 @@
+{
+  "layout:usagi-pixel": {
+    "ctrl-shift-s": "mod.open:session-search",
+    "ctrl-shift-r": "layout.toggle:results",
+    "ctrl-shift-h": "mod.open:usagi-help",
+    "ctrl-shift-j": "mod.open:usagi-chronicle"
+  },
+  "terminal": {
+    "ctrl-v": "smart-paste.paste"
+  }
+}

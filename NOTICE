@@ -1,0 +1,47 @@
+Herdr Usagi (herdr-usagi) — 16-bit Chiikawa & Usagi Pixel Layout for Herdr
+
+Upstream Attribution
+--------------------
+This repository is adapted and expanded from:
+
+1. CHO-kr/frieren (https://github.com/CHO-kr/frieren, Apache License 2.0)
+   - Pixel layout architecture, battle stage choreography, chronicle transcript
+     watcher, RPG help prompt dialog, tabbed session stack, usage gauges,
+     smart paste, and session management tools.
+2. CHO-kr/frieren PR #1 by @HSUNEH (https://github.com/CHO-kr/frieren/pull/1)
+   - Cross-platform macOS/POSIX support (colrfont.mac_layers() monochrome
+     layered sprite fonts, python3 / POSIX session & usage & clipboard
+     helpers, and retained StageSprite rendering).
+3. herdr-traveler (https://github.com/franky5440-afk/herdr-traveler,
+   Copyright 2026 Frank Lin, Apache License 2.0) and Herdr built-in mods
+   (workspace-chrome, spaces, tabs, pane, new-menu — Apache License 2.0).
+
+Changes in herdr-usagi
+----------------------
+- Independent usagi-* namespace (usagi-chrome, usagi-spaces, usagi-party,
+  usagi-tabs, usagi-pane, usagi-new-menu, usagi-chronicle, usagi-help,
+  usagi-session-tabs) and usagi.* shared state keys so herdr-usagi coexists
+  cleanly alongside frieren-pixel without collisions.
+- Expanded native-HD (H=64) UsagiDot3 sprite font pipeline: 18 Nagano-style
+  Usagi & Chiikawa characters, 18 signature specials, 8 hourly 2560x1440
+  scenes & palettes, 9 monsters including Boss Anoko, 8 camp pastimes
+  (adding Ramen Rou Feast), and 4 victory scenes (adding Giant Caramel
+  Pudding).
+- Unified pixel alignment fixes (52px brand/topbar, flush right edge via
+  tabs-wrap, 76px stage, 28px pane/session headers) and 21 crisp 16x16
+  pixel-art CLI vendor logos in mods/usagi-chrome/icons/agents/.
+- Cross-platform macOS + Windows support across all 18 mods (including
+  POSIX Trash / process checks in session-menu/forget.py and
+  herdr-sessions/list.py) plus unique-frame string interning and on-demand
+  layer caching in lib.js / usagi-pane to prevent QuickJS OOM on macOS.
+
+Licenses
+--------
+- Code derived from Apache-2.0 upstream mods is licensed under Apache
+  License 2.0 (see LICENSES/Apache-2.0.txt).
+- mods/usagi-chrome/fonts/Galmuri*.ttf are Galmuri by Lee Minseo (quiple),
+  licensed under the SIL Open Font License 1.1 (LICENSES/OFL-1.1-Galmuri.txt).
+  They are not covered by the Apache License.
+- Character sprites, portraits, tiles, and scene illustrations depict
+  non-commercial fan art inspired by Chiikawa (© Nagano). They are not
+  covered by the Apache License; see Credits & Attribution in README.md.
