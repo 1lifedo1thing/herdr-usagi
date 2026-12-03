@@ -1,10 +1,10 @@
-# Herdr Usagi (`usagi-pixel`) Recipe
+# Herdr Usagi
 
-A self-contained **macOS & Windows** 16-bit pixel-art layout for [Herdr](https://herdr.dev) featuring an 18-member *Chiikawa* & Usagi Tōbatsu squad, live battle stage, 13 hourly rotating scenes, 21 pixel CLI vendor icons, and full session/usage/chronicle tooling.
-
-Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`) and [CHO-kr/frieren#1](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH` macOS/POSIX support).
+A macOS and Windows 16-bit pixel-art layout for people who use Herdr together with Claude Code, Codex, Antigravity, and other CLI agents: every desktop app session and every session started in Herdr sits in one adaptive sidebar, one click from a Herdr tab, with your Claude and Codex accounts, plan usage gauges, and 21 crisp pixel vendor logos in view. Dressed as an 18-member *Chiikawa* & Usagi Tōbatsu squad: every agent is a native-HD pixel squad member who fights 3-wave battles, unleashes its signature special move, celebrates victories, and relaxes at camp across 13 hourly rotating scenes and dynamic palettes.
 
 ![Herdr Usagi](preview.png)
+
+Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`, Apache-2.0) and [CHO-kr/frieren#1](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH` macOS/POSIX support), running natively on **both macOS and Windows** (COLRv0 on Windows; deduplicated layered fonts + POSIX helpers on macOS). All `usagi-*` mods use an independent namespace so `usagi-pixel` coexists cleanly alongside `frieren-pixel` or built-in layouts.
 
 ## Files to install into `~/.config/herdr-app/`
 

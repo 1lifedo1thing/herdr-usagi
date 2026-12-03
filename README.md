@@ -174,7 +174,7 @@ python3 -m pip install pillow zstandard   # Windows: python -m pip install pillo
 In a Herdr terminal, ask Claude Code, Codex, or Antigravity:
 
 ```
-Add the Herdr Usagi layout from https://github.com/cainevoss/herdr-usagi
+Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/cainevoss/herdr-usagi/tree/main
 ```
 
 ### Option 2 — Manual install (macOS / Linux)
