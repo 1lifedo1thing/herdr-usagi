@@ -76,14 +76,28 @@ export function layered(map, list) {
   }
   return [...used].sort((a, b) => a - b).map((c) => {
     const outBy = new Map();
+    let first = null, same = true;
     for (const [s, arr] of parsed) {
-      outBy.set(s, arr.map((e) => {
-        if (typeof e === "string") return e;
-        const i = e.indexOf(c, 1);
-        return String.fromCodePoint(e[0] + (i > 0 ? i - 1 : e.length - 1));
-      }).join(""));
+      let out;
+      if (arr.length === 1) {
+        const e = arr[0];
+        if (typeof e === "string") out = e;
+        else {
+          const i = e.indexOf(c, 1);
+          out = String.fromCodePoint(e[0] + (i > 0 ? i - 1 : e.length - 1));
+        }
+      } else {
+        out = arr.map((e) => {
+          if (typeof e === "string") return e;
+          const i = e.indexOf(c, 1);
+          return String.fromCodePoint(e[0] + (i > 0 ? i - 1 : e.length - 1));
+        }).join("");
+      }
+      outBy.set(s, out);
+      if (first === null) first = out;
+      else if (out !== first) same = false;
     }
-    return { color: map.palette[c], list: list.map((s) => outBy.get(s)) };
+    return { color: map.palette[c], list: same ? [first ?? ""] : list.map((s) => outBy.get(s)) };
   });
 }
 

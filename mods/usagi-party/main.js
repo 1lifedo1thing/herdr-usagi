@@ -82,10 +82,12 @@ export function sprite(ch, anim, solo, key, layers = null) {
       PARTY_STACKS.set(sk, (stack = layered(map, f.list)));
     }
     return div().id(key).relative().flex_none().h(SPR_H).w(w).overflow_hidden()
-      .children(stack.map((l, i) =>
-        div().id(`${key}-${i}`).absolute().left(0).top(0).w(w).h(SPR_H)
+      .children(stack.map((l, i) => {
+        const d = div().id(`${key}-${i}`).absolute().left(0).top(0).w(w).h(SPR_H)
           .font_family(fam).text_size(SPR_H).line_height(1).whitespace_nowrap()
-          .text_color(l.color).frames(l.list, f.ms)));
+          .text_color(l.color);
+        return l.list.length > 1 ? d.frames(l.list, f.ms) : d.child(l.list[0] ?? "");
+      }));
   }
   if (platform() === "macos") return div().id(key).flex_none().h(SPR_H).w(w).overflow_hidden();
   return div().id(key).flex_none().h(SPR_H).w(w).overflow_hidden()
@@ -186,6 +188,10 @@ export default class UsagiParty extends View {
 
   ask(cx) {
     const all = terminals();
+    if (Object.keys(this.who).length > 32) {
+      const liveTerms = new Set(all.map((k) => k.address));
+      for (const k of Object.keys(this.who)) if (!liveTerms.has(k.split("|")[0])) delete this.who[k];
+    }
     for (const a of agents()) {
       if (!isAgent(a) || a.address.includes("/")) continue;
       if (launched(all.find((k) => k.address === a.address)?.argv)) continue;

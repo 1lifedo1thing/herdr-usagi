@@ -130,6 +130,14 @@ export default class UsagiTabs extends View {
     const t = theme();
     if (props()?.overflow) return this.overflowList(t, props().overflow);
     const sp = spaces();
+    if (Object.keys(this.tabW).length > 64) {
+      const liveTabs = new Set(sp.flatMap((s) => (s.tabs ?? []).map((tb) => tb.id)));
+      for (const id of Object.keys(this.tabW)) if (!liveTabs.has(id)) delete this.tabW[id];
+    }
+    if (Object.keys(this.roots).length > 64) {
+      const now = Date.now();
+      for (const [k, v] of Object.entries(this.roots)) if (now - (v?.at ?? 0) > ROOT_AGAIN) delete this.roots[k];
+    }
     const list = agents();
     const space = sp.find((p) => p.active);
     const shown = space?.tabs ?? [];

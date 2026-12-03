@@ -1112,6 +1112,7 @@ function battle(members, sceneId, W, seed) {
   const items = [...props, ...boxes([shade, shadeTop, mon, bar, ...bodies, ...gauges, ...fxs], L)];
   return {
     mode: "battle", monster: waves[0].key, foe: STAGE.monsters[waves[0].key].name, L, items,
+    heads: party.map((b) => b.head),
     log: logTracks(log, L), title: track(titles, L), turns: turnLog, cast: [...party, ...allyBodies].map((b) => b.ch.name),
   };
 }

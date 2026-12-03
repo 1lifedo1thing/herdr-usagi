@@ -68,17 +68,23 @@ function drawGlyphs(el, list, ms, stack) {
   }));
 }
 
+const STAGE_DATA = new Map();
+let NEXT_SID = 0;
+
 class StageSprite extends View {
-  init(p) { this.it = p?.it ?? null; }
-  update(p) { this.it = p?.it ?? null; }
+  init(p) { this.sid = p?.sid ?? 0; this.idx = p?.idx ?? -1; }
+  update(p) { this.sid = p?.sid ?? 0; this.idx = p?.idx ?? -1; }
   render() {
-    const it = this.it;
-    if (!it) return div();
-    if (!it.text && platform() === "macos" && it.family?.startsWith("UsagiDot") && !it.stack) return div();
-    let el = div().id("sprite").absolute().left(it.x * Z).top(it.y * Z).w(it.w * Z).h(GLYPH_H).overflow_hidden()
-      .font_family(it.family).text_size(it.text ? it.size * Z : GLYPH_H).line_height(1).whitespace_nowrap();
-    if (it.text) el = el.text_color(it.color ?? "#ffd35a").font_semibold();
-    return drawGlyphs(el, it.frames, it.ms, it.stack);
+    const raw = STAGE_DATA.get(this.sid)?.[this.idx];
+    if (!raw) return div();
+    const list = glyphs(raw);
+    const isMacDot = !raw.text && platform() === "macos" && raw.family?.startsWith("UsagiDot");
+    const stack = raw.text ? null : stackOf(raw.family, list, raw.ms);
+    if (isMacDot && !stack) return div();
+    let el = div().id("sprite").absolute().left(raw.x * Z).top(raw.y * Z).w(raw.w * Z).h(GLYPH_H).overflow_hidden()
+      .font_family(raw.family).text_size(raw.text ? raw.size * Z : GLYPH_H).line_height(1).whitespace_nowrap();
+    if (raw.text) el = el.text_color(raw.color ?? "#ffd35a").font_semibold();
+    return drawGlyphs(el, list, raw.ms, stack);
   }
 }
 const spriteItem = (it) => {
@@ -90,7 +96,11 @@ const spriteItem = (it) => {
   };
 };
 
-const makePlan = (job) => ({ base: job.base, full: job.full, at: job.at, sc: job.args ? plan(...job.args) : null });
+const makePlan = (job) => {
+  const sc = job.args ? plan(...job.args) : null;
+  if (sc) sc.turns = null;
+  return { base: job.base, full: job.full, at: job.at, sc };
+};
 const ASK = "#ffd35a";
 const deedsOf = (terminal) => shared("usagi.deeds")?.terminals?.[terminal] ?? null;
 const baseName = (p) => String(p ?? "").split(/[\\/]/).filter(Boolean).at(-1) ?? "";
@@ -125,16 +135,28 @@ export default class UsagiPane extends View {
     this.timed = false;
     if (checking()) return;
     if (props()?.stage) {
+      this.sid = ++NEXT_SID;
       this.pool = [];
+      this.slots = [];
+      STAGE_DATA.set(this.sid, this.slots);
+      while (STAGE_DATA.size > 4) STAGE_DATA.delete(STAGE_DATA.keys().next().value);
       this.feeding = 0;
+      this.ringX = null;
       this.timed = true;
       cx.timer.every(150, (cx) => {
         const job = this.want;
-        if (!job) return;
-        this.want = null;
-        this.cache = makePlan(job);
-        this.feed(cx);
-        cx.notify();
+        if (job) {
+          this.want = null;
+          this.ringX = null;
+          this.cache = makePlan(job);
+          this.feed(cx);
+          cx.notify();
+          return;
+        }
+        if (this.ringX != null && this.slots[0]?.key === "ring" && this.pool[0] && this.slots[0].x !== this.ringX) {
+          this.slots[0] = { ...this.slots[0], x: this.ringX };
+          cx.notify(this.pool[0]);
+        }
       });
       this.size = null;
       cx.timer.every(2000, (cx) => {
@@ -158,20 +180,55 @@ export default class UsagiPane extends View {
   feed(cx) {
     const items = this.cache?.sc?.items ?? [];
     const needed = [...new Set(items.filter((it) => !it.text && it.family?.startsWith("UsagiDot")).map((it) => it.family))];
-    while (this.pool.length < items.length) this.pool.push(cx.new(StageSprite, { it: null }));
-    for (let i = 0; i < this.pool.length; i++) this.pool[i].set_props({ it: null });
+    STAGE_DATA.delete(this.sid);
+    STAGE_DATA.set(this.sid, this.slots);
+    while (STAGE_DATA.size > 4) STAGE_DATA.delete(STAGE_DATA.keys().next().value);
+    const oldLen = this.pool.length;
+    if (oldLen > items.length) {
+      const excess = this.pool.splice(items.length);
+      cx.timer.after(100, () => {
+        for (const e of excess) {
+          try { e.release(); } catch {}
+        }
+      });
+    }
+    while (this.pool.length < items.length) {
+      this.pool.push(cx.new(StageSprite, { sid: this.sid, idx: this.pool.length }));
+    }
+    this.slots.length = items.length;
+    this.slots.fill(null);
+    const clearCount = Math.min(oldLen, items.length);
+    for (let i = 0; i < clearCount; i++) cx.notify(this.pool[i]);
     const runId = ++this.feeding;
     cx.spawn(async (cx) => {
       if (needed.length) await loadLayers(needed);
       if (runId !== this.feeding) return;
-      let start = Date.now();
+      const batch = items.length > 24 ? 4 : items.length;
       for (let i = 0; i < items.length; i++) {
         if (runId !== this.feeding) return;
-        this.pool[i].set_props({ it: spriteItem(items[i]) });
-        if (Date.now() - start > 25) { await cx.sleep(16); start = Date.now(); }
+        const item = i === 0 && items[0]?.key === "ring" && this.ringX != null && items[0].x !== this.ringX
+          ? { ...items[0], x: this.ringX }
+          : items[i];
+        this.slots[i] = item;
+        cx.notify(this.pool[i]);
+        if (batch < items.length && (i + 1) % batch === 0 && i + 1 < items.length) {
+          await cx.sleep(16);
+        }
       }
-      if (this.pool.length > items.length) this.pool.length = items.length;
+      if (runId === this.feeding && this.cache?.sc) this.cache.sc.items = null;
     });
+  }
+
+  close() {
+    this.feeding++;
+    if (this.pool) {
+      for (const e of this.pool) {
+        try { e.release(); } catch {}
+      }
+      this.pool.length = 0;
+    }
+    if (this.slots) this.slots.length = 0;
+    if (this.sid != null) STAGE_DATA.delete(this.sid);
   }
 
   me() {
@@ -318,6 +375,12 @@ export default class UsagiPane extends View {
       else list.push({ kind: m.anim, at: ms });
       this.seen.set(m.key, list);
     }
+    if (this.seen.size > 16) {
+      const activeKeys = new Set(party.map((m) => m.key));
+      for (const [k, list] of this.seen) {
+        if (!activeKeys.has(k) && list.every((e) => ms - e.at >= KIND_MS)) this.seen.delete(k);
+      }
+    }
     const kindsOf = (m) => {
       if (m.st !== "working") return [m.anim];
       const ks = (this.seen.get(m.key) ?? []).map((e) => e.kind);
@@ -333,7 +396,13 @@ export default class UsagiPane extends View {
         lootName: loot[0] ? baseName(loot[0].path) : null, lootCount: loot.length };
     });
     const real = members.map((m) => [m.wounds > 0, m.streak >= 3, m.tests ? (m.tests.ok ? 1 : -1) : 0, m.asks && m.q, m.lootName]);
-    const base = JSON.stringify([party.map((m) => [m.ch.id, m.st, m.own]), real, sceneId, night, W, pick]);
+    const working = party.some((m) => m.st === "working");
+    const ownAt = party.findIndex((m) => m.own);
+    const base = JSON.stringify([
+      party.map((m) => (working ? [m.ch.id, m.st] : [m.ch.id, m.st, m.own])),
+      working && party.length > 1 && ownAt >= 0,
+      real, sceneId, night, W, pick,
+    ]);
     const full = JSON.stringify([base, members.map((m) => [m.kinds, m.summons ?? 0])]);
     if (!this.cache || this.cache.base !== base || (this.cache.full !== full && ms - this.cache.at >= REPLAN_MS)) {
       const job = { base, full, at: ms, args: party.length ? [members, sceneId, night, W, pick] : null };
@@ -342,6 +411,11 @@ export default class UsagiPane extends View {
     }
     this.pending = (this.cache?.full ?? null) !== full;
     const sc = this.cache?.sc ?? null;
+    if (this.timed) {
+      this.ringX = !this.want && working && sc?.mode === "battle" && Array.isArray(sc.heads) && party.length > 1 && ownAt >= 0 && sc.heads[ownAt] != null
+        ? sc.heads[ownAt] - 11
+        : null;
+    }
     const off = Math.round((STAGE.stripWidth - W) * (STAGE.anchor[sceneId] ?? 0.5));
     const rim = alpha(t.foreground, "60");
     const strip = div().id("stage-strip").relative().flex_none().w(W * Z).h(STAGE_H).overflow_hidden().border_r(2).border_color(rim)

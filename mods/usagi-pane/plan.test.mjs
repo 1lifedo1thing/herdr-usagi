@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ROSTER, SCENE_IDS, characterFor, familyOf, frames } from "./lib.js";
+import { ROSTER, SCENE_IDS, characterFor, familyOf, frames, layered } from "./lib.js";
 import { STAGE } from "./stage.js";
 import { plan, pastime } from "./plan.js";
 import { SCENES } from "../usagi-chrome/scenes.js";
@@ -113,6 +113,55 @@ test("all 8 camp pastimes, 4 victory scenes, and question mode plan cleanly", ()
   const askRes = plan(askM, "starry-meadow", false, 512, 0);
   assert.equal(askRes.mode, "question");
   assert.ok(askRes.items.some((it) => it.text && it.frames.includes("?")));
+});
+
+test("battle exposes heads matching ring placement and layered() collapses constant layers", () => {
+  const squad = [
+    { ch: ROSTER[0], st: "working", anim: "write", own: false, key: "p0", kinds: ["write"] },
+    { ch: ROSTER[1], st: "working", anim: "read", own: true, key: "p1", kinds: ["read"] },
+    { ch: ROSTER[2], st: "idle", anim: "rest", own: false, key: "p2", kinds: ["rest"] },
+  ];
+  const sc = plan(squad, "starry-meadow", false, 512, 7);
+  assert.equal(sc.mode, "battle");
+  assert.equal(sc.heads.length, 3);
+  assert.equal(sc.items[0].key, "ring");
+  assert.equal(sc.items[0].x, sc.heads[1] - 11);
+
+  const map = {
+    palette: ["#111111ff", "#222222ff", "#333333ff"],
+    g: {
+      0xe000: [0xf0000, 0, 1],
+      0xe001: [0xf0010, 0, 2],
+    },
+  };
+  const a = String.fromCodePoint(0xe000);
+  const b = String.fromCodePoint(0xe001);
+  // Constant single-glyph input collapses every layer to length 1
+  const constant = layered(map, [a, a, a]);
+  assert.equal(constant.length, 2);
+  assert.deepEqual(constant[0], { color: "#111111ff", list: [String.fromCodePoint(0xf0000)] });
+  assert.deepEqual(constant[1], { color: "#222222ff", list: [String.fromCodePoint(0xf0001)] });
+  // Animated multi-glyph + space + multi-char input matches layer codepoints exactly
+  const anim = layered(map, [a, b, " ", a + b]);
+  assert.equal(anim.length, 3);
+  assert.deepEqual(anim[0].list, [
+    String.fromCodePoint(0xf0000),
+    String.fromCodePoint(0xf0010),
+    " ",
+    String.fromCodePoint(0xf0000) + String.fromCodePoint(0xf0010),
+  ]);
+  assert.deepEqual(anim[1].list, [
+    String.fromCodePoint(0xf0001),
+    String.fromCodePoint(0xf0012),
+    " ",
+    String.fromCodePoint(0xf0001) + String.fromCodePoint(0xf0012),
+  ]);
+  assert.deepEqual(anim[2].list, [
+    String.fromCodePoint(0xf0002),
+    String.fromCodePoint(0xf0011),
+    " ",
+    String.fromCodePoint(0xf0002) + String.fromCodePoint(0xf0011),
+  ]);
 });
 
 console.log(`all passed (${ok})`);
