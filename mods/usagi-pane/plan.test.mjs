@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ROSTER, SCENE_IDS, characterFor, familyOf, frames } from "./lib.js";
 import { STAGE } from "./stage.js";
 import { plan, pastime } from "./plan.js";
+import { SCENES } from "../usagi-chrome/scenes.js";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 let ok = 0;
 function test(name, fn) {
@@ -10,14 +16,32 @@ function test(name, fn) {
   ok++;
 }
 
-test("roster has 18 characters, 8 scenes, 9 monsters, and 18 signature specials", () => {
+test("roster has 18 characters, 13 scenes, 9 monsters, and 18 signature specials", () => {
   assert.equal(ROSTER.length, 18);
-  assert.equal(SCENE_IDS.length, 8);
-  assert.equal(Object.keys(STAGE.scenes).length, 8);
+  assert.equal(SCENE_IDS.length, 13);
+  assert.equal(SCENES.length, 13);
+  assert.equal(Object.keys(STAGE.scenes).length, 13);
+  assert.equal(Object.keys(STAGE.anchor).length, 13);
   assert.equal(Object.keys(STAGE.monsters).length, 9);
   assert.equal(Object.keys(STAGE.sp.moves).length, 18);
   assert.ok(STAGE.props.ramen, "missing ramen prop");
   assert.ok(STAGE.props.pudding, "missing pudding prop");
+  const seenHex = new Set();
+  assert.deepEqual(SCENES.map((s) => s.id), SCENE_IDS);
+  for (const sc of SCENES) {
+    assert.match(sc.id, /^[a-z-]+$/, `invalid scene id for SCENE_RE: ${sc.id}`);
+    assert.ok(STAGE.scenes[sc.id], `missing STAGE.scenes[${sc.id}]`);
+    assert.ok(typeof STAGE.anchor[sc.id] === "number", `missing STAGE.anchor[${sc.id}]`);
+    assert.ok(existsSync(resolve(ROOT, "backgrounds", `usagi-pixel-${sc.id}.png`)), `missing background for ${sc.id}`);
+    assert.ok(existsSync(resolve(ROOT, "mods/usagi-party/scenes", `${sc.id}.png`)), `missing stage strip for ${sc.id}`);
+    assert.ok(existsSync(resolve(ROOT, "mods/usagi-party/backdrops", `${sc.id}-solo.png`)), `missing solo backdrop for ${sc.id}`);
+    assert.ok(existsSync(resolve(ROOT, "mods/usagi-party/backdrops", `${sc.id}-stage.png`)), `missing stage backdrop for ${sc.id}`);
+    for (const [role, c] of Object.entries(sc.layout)) {
+      const hex = c.toLowerCase();
+      assert.ok(!seenHex.has(hex), `duplicate layout hex ${hex} on ${sc.id}.${role}`);
+      seenHex.add(hex);
+    }
+  }
   for (const ch of ROSTER) {
     assert.ok(STAGE.chars[ch.id], `missing stage char ${ch.id}`);
     assert.ok(STAGE.sp.chars[ch.id], `missing special art for ${ch.id}`);
@@ -36,7 +60,7 @@ test("aliases resolve Chinese/Japanese/English character names", () => {
   assert.equal(characterFor("铠甲先生", {}), "yoroi");
 });
 
-test("all 18 characters plan clean 3-wave battles across all 8 scenes and 15 work kinds", () => {
+test("all 18 characters plan clean 3-wave battles across all 13 scenes and 15 work kinds", () => {
   const kinds = ["think", "cast", "test", "build", "git", "install", "delete", "read", "search", "write", "plan", "wait", "fly", "media", "summon"];
   for (let i = 0; i < ROSTER.length; i++) {
     const squad = [ROSTER[i], ROSTER[(i + 1) % ROSTER.length]].map((ch, idx) => ({
@@ -62,7 +86,7 @@ test("all 8 camp pastimes, 4 victory scenes, and question mode plan cleanly", ()
   const m = [{ ch: ROSTER[0], st: "idle", anim: "rest", own: true, key: "p0" }, { ch: ROSTER[10], st: "idle", anim: "rest", own: false, key: "p1" }];
   const seenCamp = new Set();
   for (let pick = 0; pick < 12; pick++) {
-    for (const sc of ["starry-meadow", "rou-ramen", "starlight-onsen"]) {
+    for (const sc of ["starry-meadow", "rou-ramen", "starlight-onsen", "obsidian-gold"]) {
       for (const night of [false, true]) {
         const res = plan(m, sc, night, 512, pick);
         assert.equal(res.mode, "camp");

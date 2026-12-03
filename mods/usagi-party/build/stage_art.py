@@ -35,6 +35,11 @@ SCENES = {
     'festival-fireworks': (244, False, 1.15, 'cyclops',       0.5),
     'starlight-onsen':    (244, False, 1.15, 'ghost',         0.5),
     'omurice-dawn':       (244, False, 1.05, 'pudding_slime', 0.5),
+    'matcha-library':     (244, False, 1.12, 'ghost',         0.5),
+    'obsidian-gold':      (234, False, 1.25, 'chimera',       0.5),
+    'nordic-snow':        (252, False, 1.05, 'cyclops',       0.5),
+    'amber-cafe':         (236, False, 1.22, 'pudding_slime', 0.5),
+    'sakura-mist':        (234, False, 1.18, 'witch',         0.5),
 }
 SH = 36           # stage rows (shown at 2x = 72 px); 32-row glyphs stand on its floor, 4 rows below the top
 STRIP_W = 512

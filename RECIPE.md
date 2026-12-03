@@ -1,6 +1,6 @@
 # Herdr Usagi (`usagi-pixel`) Recipe
 
-A self-contained **macOS & Windows** 16-bit pixel-art layout for [Herdr](https://herdr.dev) featuring an 18-member *Chiikawa* & Usagi Tōbatsu squad, live battle stage, 8 hourly rotating scenes, 21 pixel CLI vendor icons, and full session/usage/chronicle tooling.
+A self-contained **macOS & Windows** 16-bit pixel-art layout for [Herdr](https://herdr.dev) featuring an 18-member *Chiikawa* & Usagi Tōbatsu squad, live battle stage, 13 hourly rotating scenes, 21 pixel CLI vendor icons, and full session/usage/chronicle tooling.
 
 Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`) and [CHO-kr/frieren#1](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH` macOS/POSIX support).
 
@@ -10,11 +10,11 @@ Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`) and [C
 
 - `layouts/usagi-pixel.json` & `layouts/usagi-pixel.png`
 - `themes/usagi-pixel.json`
-- `backgrounds/usagi-pixel-{starry-meadow,rou-ramen,pudding-hill,pajama-stage,magical-forest,festival-fireworks,starlight-onsen,omurice-dawn}.png`
+- `backgrounds/usagi-pixel-{starry-meadow,rou-ramen,pudding-hill,pajama-stage,magical-forest,festival-fireworks,starlight-onsen,omurice-dawn,matcha-library,obsidian-gold,nordic-snow,amber-cafe,sakura-mist}.png`
 - **9 Usagi core mods** (independent `usagi-*` namespace — never conflicts with `pixel-*` / `frieren-pixel`):
-  - `mods/usagi-chrome` (brand header, day counter, 8-scene hourly rotator, Galmuri fonts, pixel UI icons, 21 pixel agent logos)
+  - `mods/usagi-chrome` (brand header, day counter, 13-scene hourly rotator, Galmuri fonts, pixel UI icons, 21 pixel agent logos)
   - `mods/usagi-spaces` (Chiikawa Spots destination tiles + git status + dynamic 1-space compact height)
-  - `mods/usagi-party` (18 native-HD `UsagiDot3` character fonts + `.layers.json`, portraits, 8 stage strips, 16 card backdrops, HP/MP/MEM bars, `INN`, outcome chips, screen activity watcher)
+  - `mods/usagi-party` (18 native-HD `UsagiDot3` character fonts + `.layers.json`, portraits, 13 stage strips, 26 card backdrops, HP/MP/MEM bars, `INN`, outcome chips, screen activity watcher)
   - `mods/usagi-tabs` (inventory slot tabs with portraits, project color bar, `+N` overflow picker, unnamed tab derivation)
   - `mods/usagi-pane` (76px live 3-wave battle stage + 18 specials + 8 pastimes + 4 victories + 28px pane header with 21 pixel vendor logos)
   - `mods/usagi-new-menu` (`+` agent menu ordered by `★` roomiest usage)

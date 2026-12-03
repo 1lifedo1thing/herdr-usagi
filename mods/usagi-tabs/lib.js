@@ -96,6 +96,7 @@ export function mix(a, b, k) {
 export const SCENE_IDS = [
   "starry-meadow", "rou-ramen", "pudding-hill", "pajama-stage",
   "magical-forest", "festival-fireworks", "starlight-onsen", "omurice-dawn",
+  "matcha-library", "obsidian-gold", "nordic-snow", "amber-cafe", "sakura-mist",
 ];
 export const backdrop = (scene, solo) => (SCENE_IDS.includes(scene)
   ? `mods/usagi-party/backdrops/${scene}-${solo ? "solo" : "stage"}.png`

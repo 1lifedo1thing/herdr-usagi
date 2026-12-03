@@ -2,7 +2,7 @@
 
 A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macOS & Windows**), built for running multiple **Claude Code**, **Codex**, **Antigravity**, and other CLI agents side by side — dressed as an 18-member *Chiikawa* & Usagi Tōbatsu squad.
 
-> Built upon and adapted from [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren) (Apache-2.0) and [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH`'s macOS/POSIX compatibility), expanded into an independent *Chiikawa* / Usagi pixel universe with **18 native-HD characters**, **18 signature special moves**, **8 hourly rotating scenes**, **9 monsters**, **8 camp pastimes**, **4 victory scenes**, **21 pixel CLI vendor logos**, and full **macOS + Windows** support.
+> Built upon and adapted from [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren) (Apache-2.0) and [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH`'s macOS/POSIX compatibility), expanded into an independent *Chiikawa* / Usagi pixel universe with **18 native-HD characters**, **18 signature special moves**, **13 hourly rotating scenes**, **9 monsters**, **8 camp pastimes**, **4 victory scenes**, **21 pixel CLI vendor logos**, and full **macOS + Windows** support.
 
 ![Usagi Pixel layout in Herdr](docs/usagi-pixel.png)
 
@@ -10,7 +10,7 @@ A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macO
 
 - **18 native-HD (`H=64`) Usagi & Chiikawa squad members** (10 Usagi forms + 8 Chiikawa companions), each with 10+ animated motions, custom portraits, Chinese/Japanese/English tab-name aliases, and a unique signature special move.
 - **Live Tōbatsu Battle Stage** above your terminals: 3-wave fights against 8 scene monsters + Boss **Anoko**, 15 distinct tool-activity animations, SP gauges, **18 signature specials**, **8 camp pastimes** (including a Chiikawa-exclusive **Ramen Rou Feast**), and **4 victory scenes** (including **Giant Caramel Pudding**, **Weeding Exam Lv.3**, and **Giant Beetle Mimic**).
-- **8 hourly rotating pixel scenes & dynamic palettes**: every hour (or click **Usagi · Day N** in the top-left corner), the 2560×1440 background, every RPG window gradient, accent color, stage strip, card backdrop, and scene monster shift together.
+- **13 hourly rotating pixel scenes & dynamic palettes**: every hour (or click **Usagi · Day N** in the top-left corner), the 2560×1440 background, every RPG window gradient, accent color, stage strip, card backdrop, and scene monster shift together.
 - **Full `CHO-kr/frieren` tool parity — on BOTH macOS and Windows**:
   - **Tabbed Session Stack (`[Herdr] [Claude] [Codex]`)** with live badges, date/kind filters, space sorting (`spaces.json`), Remote Control, pane-set restoration (`◫ +N`), account switching, Claude↔Codex handover (`⇄`), and safe deletion (Trash / Recycle Bin).
   - **Usagi Chronicle (`usagi-chronicle`)**: reads live agent transcripts incrementally every 2s for **MEM** context bars, **INN** (`/compact`), **Asks you `?`**, real battle hits/tests/loot, **Since you left** away report, and **Usagi Log** (`Ctrl+Shift+J`).
@@ -27,7 +27,7 @@ A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macO
 | Platforms | Windows only | **macOS & Windows** (COLRv0 + optimized macOS layered fonts & POSIX scripts) |
 | Characters | 16 (Frieren party) | **18** (10 Usagi forms + 8 Chiikawa companions, native `H=64` HD) |
 | Signature Specials | 16 | **18** unique specials with custom banners & FX |
-| Hourly Scenes & Palettes | 7 | **8** (`2560×1440` scenes + 8 stage strips + 16 card backdrops) |
+| Hourly Scenes & Palettes | 7 | **13** (`2560×1440` scenes + 13 stage strips + 26 card backdrops) |
 | Monsters & Boss | 8 (7 + Stone Golem) | **9** (8 scene monsters + Boss **Anoko**) |
 | Camp Pastimes | 7 | **8** (adds Chiikawa **Ramen Rou Feast**) |
 | Victory Scenes | 3 | **4** (adds **Giant Caramel Pudding** + Weeding Exam Lv.3 + Giant Beetle) |
@@ -117,11 +117,11 @@ Characters are assigned in roster order and persist per tab. Rename any tab to a
 
 ![All 18 squad members animated](docs/roster.gif)
 
-### 8 hourly rotating pixel scenes
+### 13 hourly rotating pixel scenes
 
-Eight `2560×1440` pixel-art Chiikawa scenes rotate automatically every hour (click **Usagi · Day N** in the top-left corner or bind `usagi-chrome.next-scene` to cycle manually). Every panel gradient, border, accent color, stage strip, card backdrop, and scene monster follows the active scene:
+Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **Usagi · Day N** in the top-left corner or bind `usagi-chrome.next-scene` to cycle manually). Every panel gradient, border, accent color, stage strip, card backdrop, and scene monster follows the active scene:
 
-![All 8 hourly pixel scenes and dynamic palettes](docs/scenes.gif)
+![Pixel scenes and dynamic palettes](docs/scenes.gif)
 
 1. **Starry Weeding Meadow** (`starry-meadow`) — Wild Chimera
 2. **Ramen Rou Lantern Alley** (`rou-ramen`) — Forest Goblin
@@ -131,6 +131,11 @@ Eight `2560×1440` pixel-art Chiikawa scenes rotate automatically every hour (cl
 6. **Yaha Fireworks Festival** (`festival-fireworks`) — Ode Giant
 7. **Kurimanju Starlight Onsen** (`starlight-onsen`) — Sheet Ghost
 8. **Giant Omurice Dawn Meadow** (`omurice-dawn`) — Caramel Slime
+9. **Matcha Bookshop Courtyard** (`matcha-library`) — Deep matcha-pine & antique brass — Sheet Ghost
+10. **Obsidian Moon Terrace** (`obsidian-gold`) — Minimalist ink-obsidian & kintsugi gold — Wild Chimera
+11. **Silver Pine Snow Cabin** (`nordic-snow`) — Desaturated glacier slate & warm hearth apricot — Ode Giant
+12. **Nocturne Espresso Café** (`amber-cafe`) — Smoked walnut espresso & satin honey-copper — Caramel Slime
+13. **Dusk Sakura Courtyard** (`sakura-mist`) — Smoky haizakura slate & muted shell blossom — Star Witch
 *(Wave 3 Boss across all scenes: **Anoko**)*
 
 ### Top bar, usage gauges, tabbed sessions & Chronicle
@@ -239,7 +244,7 @@ herdr-app do layout.switch --name usagi-pixel
 | Shortcut / Action | What happens |
 |---|---|
 | `Cmd+Shift+L` (macOS) / `Ctrl+Shift+L` (Win) | Switch layouts (`usagi-pixel`, `main`, or alongside `frieren-pixel`!) |
-| Click **Usagi · Day N** (top-left) | Cycle immediately through all 8 pixel scenes & dynamic palettes |
+| Click **Usagi · Day N** (top-left) | Cycle immediately through all 13 pixel scenes & dynamic palettes |
 | Rename a tab to `Usagi` / `乌萨奇` / `Chiikawa` / `小八` / `栗子馒头` … | Pin that tab to that squad member |
 | `Ctrl+Shift+H` or red `HELP!` chip | Open **Tōbatsu Quest Board** to answer waiting agents' prompts |
 | `Ctrl+Shift+J` or quill icon in `SQUAD` | Open **Usagi Log** (quests, hits, tests, questions, loot) |
@@ -264,7 +269,7 @@ herdr-app do layout.switch --name usagi-pixel
 
 - **18 位原生高清 (`H=64`) 角色**：10 种乌萨奇形态（原版、恶魔、睡衣、天使、魔法、厨师、垂耳、南瓜、乌贼、王冠）+ 8 位吉伊卡哇伙伴（吉伊、小八、海獭师傅、飞鼠、栗子馒头、狮萨、古本屋、铠甲先生），支持中/日/英标签名别名指定角色。
 - **18 种专属必杀技 + 9 种讨伐怪物 + 15 种工具动作**：满 SP 或终结波次时全屏暗场拉出金色横幅释放专属必杀技，Wave 3 迎战大 Boss **那孩子（Anoko）**。
-- **8 张 2560×1440 像素场景每小时自动轮换**：星夜除草草地、郎拉面灯笼巷、大布丁暮色山坡、睡衣派对夜舞台、魔法星光森林、烟花祭典、栗子馒头星夜温泉、大蛋包饭晨曦草地，点击左上角 `Usagi · Day N` 即可立刻切下一场景，全窗口配色、舞台、卡片背景与怪物同步联动。
+- **13 张 2560×1440 像素场景每小时自动轮换**：星夜除草草地、郎拉面灯笼巷、大布丁暮色山坡、睡衣派对夜舞台、魔法星光森林、烟花祭典、栗子馒头星夜温泉、大蛋包饭晨曦草地，以及 5 套低饱和设计感主题（深抹茶书院庭院、墨曜黑曜石月台、北欧雾凇雪松木屋、深焙胡桃深夜喫茶店、灰樱暮色庭院），点击左上角 `Usagi · Day N` 即可立刻切下一场景，全窗口配色、舞台、卡片背景与怪物同步联动。
 - **8 种营地休闲 + 4 种胜利彩蛋**：独家加入 **郎拉面大餐** 与 **巨大焦糖布丁胜利**、除草 3 级考试、大甲虫宝箱怪，以及 Agent 提问时的金色 `?` 提示。
 - **全功能完整同步 + 双平台支持**：`usagi-chronicle`（MEM 上下文条、`INN` `/compact`、真实报错/测试/掉落战利品、离开报告与 `Ctrl+Shift+J` 日志）、`usagi-help`（`Ctrl+Shift+H` 快速回复弹窗）、`[Herdr] [Claude] [Codex]` 标签页式会话栈、21 款 16×16 像素 CLI 厂商图标、精准对齐的 52px 顶栏与 28px 标题栏，且在 macOS 下内置分层字体去重优化避免 QuickJS 内存溢出。
 - **与 `frieren-pixel` 完全解耦并行**：所有专属 mod 均采用 `usagi-*` 独立命名和独立共享键（`usagi.*`），可与 `frieren-pixel` 并存随时切换，互不覆盖。

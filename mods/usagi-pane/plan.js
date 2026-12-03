@@ -1146,7 +1146,7 @@ function logTracks(log, L) {
 // and 4 victory gags (pudding, treasure, grimoire / Weeding Exam pass, mimic / Giant Beetle)!
 const DAY = ["ramen", "meal", "flowers", "training", "reading"];
 const NIGHT = ["sleep", "stargaze"];
-const WATER = new Set(["starlight-onsen", "starry-meadow", "omurice-dawn"]);
+const WATER = new Set(["starlight-onsen", "starry-meadow", "omurice-dawn", "obsidian-gold"]);
 const VICTORY = ["pudding", "treasure", "grimoire", "mimic"];
 export function pastime(sceneId, night, pick) {
   const list = night ? NIGHT : WATER.has(sceneId) ? [...DAY, "fishing"] : DAY;

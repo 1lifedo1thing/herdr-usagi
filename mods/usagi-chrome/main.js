@@ -1,4 +1,4 @@
-// Usagi Chrome: top of the sidebar (Usagi's pixel portrait, "HERDR", day counter + 8-scene hourly rotator)
+// Usagi Chrome: top of the sidebar (Usagi's pixel portrait, "HERDR", day counter + 13-scene hourly rotator)
 // and bottom command menu (Settings, Add machine). Carries Galmuri fonts, pixel UI icons, and 21 pixel CLI vendor logos.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
