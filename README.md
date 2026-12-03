@@ -174,13 +174,13 @@ python3 -m pip install pillow zstandard   # Windows: python -m pip install pillo
 In a Herdr terminal, ask Claude Code, Codex, or Antigravity:
 
 ```
-Add the Herdr Usagi layout from https://github.com/ryananthonymartinez/herdr-usagi
+Add the Herdr Usagi layout from https://github.com/cainevoss/herdr-usagi
 ```
 
 ### Option 2 — Manual install (macOS / Linux)
 
 ```bash
-git clone https://github.com/ryananthonymartinez/herdr-usagi /tmp/herdr-usagi
+git clone https://github.com/cainevoss/herdr-usagi /tmp/herdr-usagi
 SRC=/tmp/herdr-usagi
 H="$HOME/.config/herdr-app"
 mkdir -p "$H/layouts" "$H/themes" "$H/backgrounds" "$H/mods"
@@ -201,7 +201,7 @@ cp "$SRC"/backgrounds/* "$H/backgrounds/"
 ### Option 3 — Manual install (Windows PowerShell)
 
 ```powershell
-git clone https://github.com/ryananthonymartinez/herdr-usagi "$env:TEMP\herdr-usagi"
+git clone https://github.com/cainevoss/herdr-usagi "$env:TEMP\herdr-usagi"
 $src = "$env:TEMP\herdr-usagi"; $h = "$HOME\.config\herdr-app"
 foreach ($d in 'layouts','themes','backgrounds','mods') { New-Item -ItemType Directory -Force "$h\$d" | Out-Null }
 foreach ($m in Get-ChildItem "$src\mods" -Directory) {
