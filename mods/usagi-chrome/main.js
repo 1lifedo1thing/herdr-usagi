@@ -6,6 +6,7 @@ import { theme, run, props, window, shared, setShared, updates, layout, appHome,
 import { SCENES } from "./scenes.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
+const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -18,15 +19,26 @@ function find(node, id) {
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 const FOLDED = 64;
+const FOLDED_MAC = 108;
 const RAIL_HIDES = ["sessions", "herdr-sessions", "claude-sessions", "codex-sessions"];
+
+function setCollapsedState(folding) {
+  setShared("sidebar.collapsed", folding);
+  try { localStorage.setItem("usagi.sidebar.collapsed", folding ? "1" : "0"); } catch {}
+}
+function wasCollapsedByToggle() {
+  if (shared("sidebar.collapsed") === true) return true;
+  try { return localStorage.getItem("usagi.sidebar.collapsed") === "1"; } catch { return false; }
+}
 
 function toggleSidebar() {
   const folding = !narrow();
   const width = find(layout(), "sidebar")?.size?.px;
-  if (folding) setShared("usagi.sidebar.width", width);
-  setShared("sidebar.collapsed", folding);
+  if (folding && typeof width === "number" && width >= 160) setShared("usagi.sidebar.width", width);
+  setCollapsedState(folding);
   for (const id of RAIL_HIDES) if (find(layout(), id)) run(folding ? "layout.hide" : "layout.show", { id });
-  run("layout.resize", { id: "sidebar", px: folding ? (window()?.platform === "macos" ? 92 : FOLDED) : (shared("usagi.sidebar.width") ?? 292) });
+  const restore = Math.max(168, Math.min(480, Number(shared("usagi.sidebar.width")) || 292));
+  run("layout.resize", { id: "sidebar", px: folding ? (window()?.platform === "macos" ? FOLDED_MAC : FOLDED) : restore });
 }
 
 const SCENE_EVERY = 3600000;
@@ -67,6 +79,7 @@ export default class UsagiChrome extends View {
       try { localStorage.setItem("usagi.start", String(start)); } catch {}
     }
     this.start = start;
+    this.width = null;
     cx.timer.every(600000, (cx) => cx.notify());
     if (checking()) return;
     if (_props?.footer || props()?.footer) return;
@@ -104,9 +117,12 @@ export default class UsagiChrome extends View {
     cx.spawn(async (cx) => this.applyScene(cx));
   }
 
-  button(id, icon, action, tip) {
+  button(id, icon, action, tip, accented = false) {
     const t = theme();
-    return div().id(id).size(28).flex_none().flex().items_center().justify_center().text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.accent))
+    return div().id(id).size(28).flex_none().flex().items_center().justify_center()
+      .text_color(accented ? t.accent : t.dim)
+      .when(accented, (el) => el.border(1).border_color(alpha(t.accent, "66")).bg(alpha(t.accent, "16")))
+      .hover((s) => s.bg(t.hover).text_color(t.accent))
       .when(Boolean(tip), (el) => el.tooltip(tip))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(svg(ICON(icon)).size(16));
   }
@@ -114,34 +130,57 @@ export default class UsagiChrome extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
+    const macos = window()?.platform === "macos";
+    if (!checking() && !collapsed && wasCollapsedByToggle() && !props()?.footer) {
+      setCollapsedState(false);
+      for (const id of RAIL_HIDES) if (find(layout(), id)) run("layout.show", { id });
+    }
+    if (!checking() && collapsed && macos && !props()?.footer && find(layout(), "sidebar")?.size?.px === 92) {
+      run("layout.resize", { id: "sidebar", px: FOLDED_MAC });
+    }
     if (props()?.footer) {
-      const row = (id, icon, label, action) => h_flex().id(id).h(26).px(6).gap(8).items_center()
+      const row = (id, icon, label, action) => h_flex().id(id).h(26).px(collapsed ? 0 : 6).gap(collapsed ? 0 : 8).items_center()
+        .when(collapsed, (el) => el.justify_center().tooltip(label))
         .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.accent)).cursor_pointer()
         .on_click(action)
-        .child(svg(ICON(icon)).size(14))
-        .when(!collapsed, (el) => el.child(label));
-      return v_flex().size_full().px(6).py(4).gap(2).text_size(12).justify_center()
+        .child(svg(ICON(icon)).size(14).flex_none())
+        .when(!collapsed, (el) => el.child(div().flex_1().min_w(0).truncate().child(label)));
+      return v_flex().size_full().px(collapsed ? 4 : 6).py(4).gap(2).text_size(12).justify_center().overflow_hidden()
         .child(row("settings", "settings", "Settings", () => run("app.settings"))
-          .when(Boolean(updates().app.ready), (el) => el.child(div().size(6).bg(t.accent))))
+          .when(Boolean(updates().app.ready), (el) => el.child(div().size(6).flex_none().bg(t.accent))))
         .child(row("machine", "plus", "Add machine", () => run("mod.open", { name: "machine-add" })));
     }
     const day = Math.floor((dayOf(Date.now()) - this.start) / DAY) + 1;
     const hour = new Date().getHours();
     const night = hour < 6 || hour >= 18;
     const sc = SCENES[sceneIndex()];
-    return h_flex().size_full().pl(collapsed ? 4 : 8).pr(4).gap(4).items_center().text_size(12)
-      .when(window()?.platform === "macos" && !collapsed, (el) => el.pl(76))
-      .when(!collapsed, (el) => el.child(h_flex().flex_1().min_w(0).gap(8).items_center()
-        .child(div().size(36).flex_none().border(2).border_color(t.accent).child(image("mods/usagi-party/faces/usagi.png").size(32)))
-        .child(v_flex().gap(2)
-          .child(div().font_family("Galmuri14").text_size(15).text_color(t.foreground).child("HERDR"))
-          .child(h_flex().id("usagi-days").gap(4).items_center().cursor_pointer().hover((s) => s.opacity(0.8))
+    const w = this.width ?? ((find(layout(), "sidebar")?.size?.px ?? 292) - 4);
+    if (collapsed) {
+      const macPl = Math.max(4, Math.min(68, Math.floor(w - 34)));
+      return h_flex().id("usagi-brand").size_full().items_center().text_size(12).overflow_hidden()
+        .on_size_change((size, cx) => { if (Math.abs((this.width ?? -9) - size.width) > 0.5) { this.width = size.width; cx.notify(); } })
+        .when(macos, (el) => el.pl(macPl).pr(6).justify_end())
+        .when(!macos, (el) => el.px(4).justify_center())
+        .child(this.button("sidebar-toggle", "sidebar", toggleSidebar, "Unfold sidebar", true));
+    }
+    const leftPad = macos ? 74 : 8;
+    const avail = w - leftPad - 4;
+    const showSearch = avail >= 172;
+    const showFace = avail >= 126;
+    const showTitle = avail >= 72;
+    return h_flex().id("usagi-brand").size_full().pl(leftPad).pr(4).gap(4).items_center().text_size(12).overflow_hidden()
+      .on_size_change((size, cx) => { if (Math.abs((this.width ?? -9) - size.width) > 0.5) { this.width = size.width; cx.notify(); } })
+      .child(h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
+        .when(showFace, (el) => el.child(div().size(36).flex_none().border(2).border_color(t.accent).child(image("mods/usagi-party/faces/usagi.png").size(32))))
+        .when(showTitle, (el) => el.child(v_flex().flex_1().min_w(0).gap(2).overflow_hidden()
+          .child(div().min_w(0).truncate().font_family("Galmuri14").text_size(15).text_color(t.foreground).child("HERDR"))
+          .child(h_flex().id("usagi-days").min_w(0).gap(4).items_center().cursor_pointer().hover((s) => s.opacity(0.8))
             .tooltip(`Yaha! Journey began ${ymd(this.start)}\nScene: ${sc.name} (changes every hour)\nClick: next scene`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => this.nextScene(cx))
-            .child(svg(ICON(night ? "moon" : "sun")).size(10).text_color(night ? "#c8d4ff" : t.accent))
-            .child(div().font_family("Galmuri9").text_size(10).text_color(t.accent).child(`Usagi · Day ${day}`))))))
-      .when(!collapsed, (el) => el.child(this.button("search", "search", () => run("mod.open", { name: "picker" }), "Search")))
-      .when(!(collapsed && window()?.platform === "macos"), (el) => el.child(this.button("sidebar-toggle", "sidebar", toggleSidebar, collapsed ? "Unfold sidebar" : "Fold sidebar (Ctrl+Shift+B hides it)")));
+            .child(svg(ICON(night ? "moon" : "sun")).size(10).flex_none().text_color(night ? "#c8d4ff" : t.accent))
+            .child(div().min_w(0).truncate().font_family("Galmuri9").text_size(10).text_color(t.accent).child(`Usagi · Day ${day}`))))))
+      .when(showSearch, (el) => el.child(this.button("search", "search", () => run("mod.open", { name: "picker" }), "Search")))
+      .child(this.button("sidebar-toggle", "sidebar", toggleSidebar, "Fold sidebar (Ctrl+Shift+B hides it)"));
   }
 }

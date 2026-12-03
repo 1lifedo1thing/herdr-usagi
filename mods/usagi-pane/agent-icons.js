@@ -1,5 +1,6 @@
 // Pure resolver mapping a Herdr pane's program/app metadata to a crisp 16x16 pixel-art logo in
 // mods/usagi-chrome/icons/agents/. Kept pure (no herdr / gpui-kit imports) so Node tests cover it directly.
+// Keep agentIconFor() in sync with mods/usagi-party/agent-icons.js (mods cannot import outside their folder).
 
 const DIR = "mods/usagi-chrome/icons/agents";
 
@@ -101,8 +102,8 @@ export function agentIconFor(pane) {
     const id = matchAgentId(c);
     if (id) return { path: `${DIR}/${id}.svg`, tint: false, id };
   }
+  if (prog?.agent || (typeof pane?.app === "string" && pane.app.trim())) return { path: `${DIR}/agent.svg`, tint: false, id: "agent" };
   if (prog?.shell) return { path: `${DIR}/shell.svg`, tint: false, id: "shell" };
-  if (prog?.agent) return { path: `${DIR}/agent.svg`, tint: false, id: "agent" };
   if (prog?.icon) return { path: prog.icon, tint: Boolean(prog.tint), id: prog.key ?? "program" };
   return { path: `${DIR}/shell.svg`, tint: false, id: "shell" };
 }

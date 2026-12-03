@@ -3,7 +3,7 @@
   "type": "row",
   "padding": 8,
   "gap": 8,
-  "resizable": false,
+  "resizable": true,
   "children": [
     {
       "id": "sidebar",
@@ -32,7 +32,7 @@
               "id": "spaces",
               "type": "block",
               "content": { "mod": "usagi-spaces" },
-              "size": { "weight": 0.6 },
+              "size": { "weight": 1.6 },
               "min": 76,
               "border": { "width": 2, "color": "#f6ebc4" },
               "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
@@ -41,7 +41,7 @@
               "id": "agents",
               "type": "block",
               "content": { "mod": "usagi-party" },
-              "size": { "weight": 2.0 },
+              "size": { "weight": 1.85 },
               "min": 140,
               "border": { "width": 2, "color": "#f6ebc4" },
               "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
@@ -51,7 +51,7 @@
               "type": "stack",
               "header": { "content": { "mod": "usagi-session-tabs" }, "height": 28 },
               "active": "sessions-herdr",
-              "size": { "weight": 2.7 },
+              "size": { "weight": 1.85 },
               "min": 200,
               "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 },
               "border": { "width": 2, "color": "#f6ebc4" },

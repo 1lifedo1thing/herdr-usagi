@@ -1,10 +1,10 @@
 // pixel-spaces' own size (pure, tested by `node fit.test.mjs`). With exactly one space the SPACES block shrinks to what
 // it shows (one slim row); with two or more it gets back the size it had before it shrank (its weight then, else the
-// layout's 0.6). The same approach as pixel-quest's "fit": layout.resize on the block holding this mod.
+// layout's 1.6). The same approach as pixel-quest's "fit": layout.resize on the block holding this mod.
 // The block's `min` in the layout still holds: layout.resize never makes it smaller than that.
 
 export const H = { header: 28, padTop: 4, padBottom: 6, gap: 2, slim: 34 };
-export const FALLBACK_WEIGHT = 0.6;
+export const FALLBACK_WEIGHT = 1.6;
 
 // The block's height for its list: the header, the rows (px each) with the gaps between them, the paddings, the frame.
 export function fitHeight(rows, chrome = 0, h = H) {

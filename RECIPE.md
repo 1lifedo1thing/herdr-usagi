@@ -34,7 +34,7 @@ Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`) and [C
 
 ## Layout geometry & visual contract
 
-- Root: `row`, `padding: 8`, `gap: 8`, `resizable: false`, `titlebar: "none"`, `ui_font: "Galmuri11"`, `terminal_opacity: 0.55`.
-- Left `sidebar` (`292px`): `brand` (`52px`) → `spaces` (`weight 0.6`, min `76`) → `agents` (`weight 2.0`, min `140`) → `sessions` tabbed stack (`header 28px`, `weight 2.7`, min `200`, `herdr-sessions` / `claude-sessions` / `codex-sessions` with `props: { pixel: true, icons: "usagi-chrome" }`) → `sidebar-footer` (`64px`).
+- Root: `row`, `padding: 8`, `gap: 8`, `resizable: true`, `titlebar: "none"`, `ui_font: "Galmuri11"`, `terminal_opacity: 0.55`.
+- Left `sidebar` (`292px`, resizable `64–480px`; collapses to `108px` on macOS with visible unfold button / `64px` on Windows): `brand` (`52px`) → `spaces` (`weight 1.6`, min `76`) → `agents` (`weight 1.85`, min `140`) → `sessions` tabbed stack (`header 28px`, `weight 1.85`, min `200`, `herdr-sessions` / `claude-sessions` / `codex-sessions` with `props: { pixel: true, icons: "usagi-chrome" }`) → `sidebar-footer` (`64px`).
 - Right `work` column: `topbar` (`52px`: `usage-gauge` `weight 1` + `tabs-wrap` `weight 1.3` containing `usagi-tabs`, zero-width `smart-paste`, zero-width `usagi-chronicle`) → `stage` (`76px`, `usagi-pane` `{ stage: true }`) → `work-body` (`main` panes with `28px` `usagi-pane` headers, hidden `panel` & `results`) → `status` (`28px`, `workspace-status`).
 - Every `UsagiDot3-*.ttf` has a paired `.ttf.layers.json` (`colrfont.mac_layers()`); macOS renders layered sprites using unique-frame string interning (`layered()` in `lib.js`), on-demand layer loading, and a retained `StageSprite` pool with no cross-battle `STACKS` hoarding so QuickJS heap stays minimal.
