@@ -53,6 +53,7 @@ test("all 18 faces, 22 UsagiDot4 fonts + layer maps, 13 backgrounds, 13 strips, 
   const expectedBgs = new Set(sceneIds.map((id) => `usagi-pixel-${id}.png`));
   const actualBgs = readdirSync(join(ROOT, "backgrounds")).filter((f) => f.startsWith("usagi-pixel-") && f.endsWith(".png"));
   assert.deepEqual([...actualBgs].sort(), [...expectedBgs].sort(), "background PNG set mismatch");
+  assert.equal(existsSync(join(ROOT, "mods", "usagi-chrome", "blur.py")), true, "missing mods/usagi-chrome/blur.py");
 
   const expectedStrips = new Set(sceneIds.map((id) => `${id}.png`));
   const actualStrips = readdirSync(join(ROOT, "mods", "usagi-party", "scenes")).filter((f) => f.endsWith(".png"));

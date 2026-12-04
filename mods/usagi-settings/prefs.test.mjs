@@ -3,10 +3,13 @@ import {
   DEFAULT_PREFS,
   SCENE_LIST,
   LEGACY_SCENES,
+  BG_BLUR_RANGE,
   GROUPS,
   ROSTER_META,
   normalizePrefs,
   normalizeProtagonist,
+  normalizeBgBlur,
+  blurFromRatio,
   promoteProtagonist,
   countEnabledTabs,
   canToggleTab,
@@ -55,6 +58,21 @@ test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') 
   assert.equal(normalizePrefs({ scene: "nonexistent-scene", lang: "ja", protagonist: "usagi-devil" }).scene, null);
   assert.equal(normalizePrefs({ scene: "nonexistent-scene", lang: "ja", protagonist: "usagi-devil" }).lang, "en");
   assert.equal(normalizePrefs({ scene: "nonexistent-scene", lang: "ja", protagonist: "usagi-devil" }).protagonist, "chiikawa");
+  assert.deepEqual(BG_BLUR_RANGE, { min: 0, max: 100, step: 5 });
+  assert.equal(DEFAULT_PREFS.bgBlur, 0);
+  assert.equal(normalizeBgBlur(45), 45);
+  assert.equal(normalizeBgBlur(150), 100);
+  assert.equal(normalizeBgBlur(-5), 0);
+  assert.equal(normalizeBgBlur("soft"), 35);
+  assert.equal(normalizeBgBlur("STRONG"), 80);
+  assert.equal(normalizeBgBlur("bogus"), 0);
+  assert.equal(normalizePrefs({ bgBlur: 65 }).bgBlur, 65);
+  assert.equal(normalizePrefs({ bgBlur: "invalid" }).bgBlur, 0);
+  assert.equal(blurFromRatio(-0.2), 0);
+  assert.equal(blurFromRatio(0), 0);
+  assert.equal(blurFromRatio(0.34), 35);
+  assert.equal(blurFromRatio(0.5), 50);
+  assert.equal(blurFromRatio(1.4), 100);
 });
 
 test("promoteProtagonist swaps protagonist cleanly into focused slot without duplicating or shuffling others", () => {
@@ -97,7 +115,7 @@ test("readPrefsFromSettingsText handles missing, empty, invalid, legacy-scene mi
 
 test("mergeSettingsText preserves all existing Herdr keys and refuses malformed JSON", () => {
   const existing = JSON.stringify({ zoom: 1, font: "Andale Mono", sounds: { enabled: true } }, null, 2);
-  const out = mergeSettingsText(existing, { ...DEFAULT_PREFS, lang: "zh-CN", historyMenu: false, hooksTab: false, scene: "yoroi-bureau" });
+  const out = mergeSettingsText(existing, { ...DEFAULT_PREFS, lang: "zh-CN", historyMenu: false, hooksTab: false, scene: "yoroi-bureau", bgBlur: 75 });
   const parsed = JSON.parse(out);
   assert.equal(parsed.zoom, 1);
   assert.equal(parsed.font, "Andale Mono");
@@ -106,6 +124,7 @@ test("mergeSettingsText preserves all existing Herdr keys and refuses malformed 
   assert.equal(parsed.usagi.historyMenu, false);
   assert.equal(parsed.usagi.hooksTab, false);
   assert.equal(parsed.usagi.scene, "yoroi-bureau");
+  assert.equal(parsed.usagi.bgBlur, 75);
   assert.ok(out.endsWith("\n"));
 
   const fresh = JSON.parse(mergeSettingsText("", { hookEffects: false }));

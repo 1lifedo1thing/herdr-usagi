@@ -1,0 +1,59 @@
+// Pure layout background + palette painting helpers for usagi-chrome (zero Herdr / GPUI calls).
+import { BG_BLUR_RANGE } from "./scenes.js";
+
+export const BLUR_RANGE = BG_BLUR_RANGE;
+const LEGACY_BLUR_PCT = Object.freeze({ off: 0, soft: 35, strong: 80 });
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Matches crisp 2560x1440 PNGs, dynamic on-demand blurred cache PNGs under backgrounds/.usagi-blur/,
+// and any legacy backgrounds/blur/*-soft|strong.jpg so toggling blur or stepping scenes never locks out updates.
+export const SCENE_RE = /"image":\s*"backgrounds\/(?:\.usagi-blur\/usagi-pixel-[a-z-]+-b\d{1,3}\.png|blur\/usagi-pixel-[a-z-]+-(?:soft|strong)\.jpg|usagi-pixel-[a-z-]+\.png)"/;
+
+export function normalizeBlur(raw) {
+  if (typeof raw === "string") {
+    const clean = raw.trim().toLowerCase();
+    if (clean in LEGACY_BLUR_PCT) return LEGACY_BLUR_PCT[clean];
+    if (!clean) return 0;
+    raw = Number(clean);
+  }
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
+  return Math.max(BLUR_RANGE.min, Math.min(BLUR_RANGE.max, Math.round(raw)));
+}
+
+export function crispScenePath(sc) {
+  return `backgrounds/usagi-pixel-${sc.id}.png`;
+}
+
+export function scenePath(sc, blur = 0) {
+  const pct = normalizeBlur(blur);
+  return pct <= 0
+    ? crispScenePath(sc)
+    : `backgrounds/.usagi-blur/usagi-pixel-${sc.id}-b${pct}.png`;
+}
+
+const oneLine = (o) => `{ ${Object.entries(o).map(([k, v]) => `"${k}": "${v}"`).join(", ")} }`;
+
+export function paintLayout(text, sc, scenes, blur = 0) {
+  const count = (s) => Object.values(s.layout).filter((c) => text.toLowerCase().includes(`"${c.toLowerCase()}"`)).length;
+  const from = scenes.reduce((best, s) => (count(s) > count(best) ? s : best), scenes[0]);
+  let out = text;
+  if (count(from) >= 4) {
+    if (from !== sc) {
+      const map = new Map(Object.entries(from.layout).map(([role, c]) => [c.toLowerCase(), sc.layout[role]]));
+      const re = new RegExp(`"(${[...map.keys()].sort((a, b) => b.length - a.length).map(esc).join("|")})"`, "gi");
+      out = out.replace(re, (m, c) => `"${map.get(c.toLowerCase()) ?? c}"`);
+    }
+  } else {
+    out = out
+      .replace(/"gradient":\s*\[\s*"#[0-9a-f]{6}f2",\s*"#[0-9a-f]{6}f2"\s*\]/gi, `"gradient": ["${sc.layout.headTop}", "${sc.layout.headBottom}"]`)
+      .replace(/"gradient":\s*\[\s*"#[0-9a-f]{6}f0",\s*"#[0-9a-f]{6}f0"\s*\]/gi, `"gradient": ["${sc.layout.bodyTop}", "${sc.layout.bodyBottom}"]`)
+      .replace(/"background":\s*"#[0-9a-f]{6}f0"/gi, `"background": "${sc.layout.bodyBottom}"`)
+      .replace(/("border":\s*\{\s*"width":\s*2,\s*"color":\s*)"#[0-9a-f]{6}a8"/gi, `$1"${sc.layout.paneBorder}"`)
+      .replace(/("border":\s*\{\s*"width":\s*2,\s*"color":\s*)"#[0-9a-f]{6}"/gi, `$1"${sc.layout.frame}"`)
+      .replace(/("focus":\s*\{\s*"width":\s*2,\s*"color":\s*)"#[0-9a-f]{6}"/gi, `$1"${sc.layout.focus}"`);
+  }
+  const colors = `"colors": ${oneLine(sc.colors)}`;
+  if (/"colors":\s*\{[^{}]*\}/.test(out)) out = out.replace(/"colors":\s*\{[^{}]*\}/, colors);
+  else out = out.replace(/^([ \t]*)"theme":\s*"[^"]*",[ \t]*$/m, (line, indent) => `${line}\n${indent}${colors},`);
+  return out.replace(SCENE_RE, `"image": "${scenePath(sc, blur)}"`);
+}

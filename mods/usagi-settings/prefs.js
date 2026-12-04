@@ -4,26 +4,38 @@ import {
   SCENE_LIST,
   LEGACY_SCENES,
   VALID_LANGS,
+  BG_BLUR_RANGE,
   HISTORY_TAB_KEYS,
   DEFAULT_PREFS,
   GROUPS,
   ROSTER_META,
   LEGACY_CHARACTERS,
   normalizeProtagonist,
+  normalizeBgBlur,
   normalizePrefs,
 } from "./prefs-schema.js";
 export {
   SCENE_LIST,
   LEGACY_SCENES,
   VALID_LANGS,
+  BG_BLUR_RANGE,
   HISTORY_TAB_KEYS,
   DEFAULT_PREFS,
   GROUPS,
   ROSTER_META,
   LEGACY_CHARACTERS,
   normalizeProtagonist,
+  normalizeBgBlur,
   normalizePrefs,
 };
+
+export function blurFromRatio(ratio) {
+  const t = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+  const { min, max, step } = BG_BLUR_RANGE;
+  const raw = min + t * (max - min);
+  const snapped = Math.round(raw / step) * step;
+  return normalizeBgBlur(snapped);
+}
 
 export function promoteProtagonist(picks, leadId, focusKey = null) {
   const lead = normalizeProtagonist(leadId);

@@ -487,6 +487,7 @@
   ],
   "prefsSchema": {
     "validLangs": ["en", "zh-CN"],
+    "bgBlurRange": { "min": 0, "max": 100, "step": 5 },
     "historyTabKeys": ["herdrTab", "claudeTab", "codexTab", "hooksTab"],
     "defaults": {
       "lang": "en",
@@ -500,7 +501,8 @@
       "hookEffects": true,
       "hookStageCutin": true,
       "hookPaneFlash": true,
-      "scene": null
+      "scene": null,
+      "bgBlur": 0
     }
   }
 }

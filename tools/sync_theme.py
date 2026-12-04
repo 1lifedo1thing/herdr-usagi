@@ -55,12 +55,14 @@ def render_chrome_scenes(man, pals):
         for c in man["characters"]
     }
     legacy_chars = man.get("legacyCharacters", {})
+    blur_range = man["prefsSchema"]["bgBlurRange"]
     return (
         HEADER
         + "export const SCENES = [\n"
         + "\n".join(rows)
         + "\n];\n"
         + f"export const LEGACY_SCENES = Object.freeze({json.dumps(legacy_scenes, ensure_ascii=False)});\n"
+        + f"export const BG_BLUR_RANGE = Object.freeze({json.dumps(blur_range, ensure_ascii=False)});\n"
         + f"export const DEFAULT_PROTAGONIST = {js_str(default_lead)};\n"
         + f"export const PROTAGONISTS = Object.freeze({json.dumps(leads, ensure_ascii=False, indent=2)});\n"
         + f"export const LEGACY_CHARACTERS = Object.freeze({json.dumps(legacy_chars, ensure_ascii=False)});\n"
@@ -224,6 +226,7 @@ def render_prefs_schema(man, pals):
         + f"export const SCENE_LIST = Object.freeze({json.dumps(scenes, ensure_ascii=False, indent=2)});\n"
         + f"export const LEGACY_SCENES = Object.freeze({json.dumps(legacy_scenes, ensure_ascii=False)});\n"
         + f"export const VALID_LANGS = Object.freeze({json.dumps(ps['validLangs'], ensure_ascii=False)});\n"
+        + f"export const BG_BLUR_RANGE = Object.freeze({json.dumps(ps['bgBlurRange'], ensure_ascii=False)});\n"
         + f"export const HISTORY_TAB_KEYS = Object.freeze({json.dumps(ps['historyTabKeys'], ensure_ascii=False)});\n"
         + f"export const DEFAULT_PREFS = Object.freeze({json.dumps(ps['defaults'], ensure_ascii=False, indent=2)});\n"
         + f"export const GROUPS = Object.freeze({json.dumps(groups, ensure_ascii=False, indent=2)});\n"
@@ -232,10 +235,21 @@ def render_prefs_schema(man, pals):
         + "const VALID_SCENE_SET = new Set(SCENE_LIST.map((s) => s.id));\n"
         + "const VALID_LANG_SET = new Set(VALID_LANGS);\n"
         + "const VALID_CHAR_SET = new Set(ROSTER_META.map((c) => c.id));\n"
+        + 'const LEGACY_BLUR_PCT = Object.freeze({ off: 0, soft: 35, strong: 80 });\n'
         + "export function normalizeProtagonist(raw) {\n"
         + '  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";\n'
         + "  const mapped = LEGACY_CHARACTERS[clean] ?? clean;\n"
         + "  return VALID_CHAR_SET.has(mapped) ? mapped : DEFAULT_PREFS.protagonist;\n"
+        + "}\n"
+        + "export function normalizeBgBlur(raw) {\n"
+        + '  if (typeof raw === "string") {\n'
+        + "    const clean = raw.trim().toLowerCase();\n"
+        + "    if (clean in LEGACY_BLUR_PCT) return LEGACY_BLUR_PCT[clean];\n"
+        + '    if (!clean) return DEFAULT_PREFS.bgBlur;\n'
+        + "    raw = Number(clean);\n"
+        + "  }\n"
+        + '  if (typeof raw !== "number" || !Number.isFinite(raw)) return DEFAULT_PREFS.bgBlur;\n'
+        + "  return Math.max(BG_BLUR_RANGE.min, Math.min(BG_BLUR_RANGE.max, Math.round(raw)));\n"
         + "}\n"
         + "export function normalizePrefs(raw) {\n"
         + '  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};\n'
@@ -244,6 +258,7 @@ def render_prefs_schema(man, pals):
         + "  const scene = mappedScene && VALID_SCENE_SET.has(mappedScene) ? mappedScene : null;\n"
         + '  const lang = typeof src.lang === "string" && VALID_LANG_SET.has(src.lang) ? src.lang : DEFAULT_PREFS.lang;\n'
         + "  const protagonist = normalizeProtagonist(src.protagonist);\n"
+        + "  const bgBlur = normalizeBgBlur(src.bgBlur);\n"
         + "  return {\n"
         + "    lang,\n"
         + "    protagonist,\n"
@@ -257,6 +272,7 @@ def render_prefs_schema(man, pals):
         + '    hookStageCutin: bool("hookStageCutin"),\n'
         + '    hookPaneFlash: bool("hookPaneFlash"),\n'
         + "    scene,\n"
+        + "    bgBlur,\n"
         + "  };\n"
         + "}\n"
     )

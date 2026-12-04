@@ -1,12 +1,16 @@
 // Usagi Chrome: top of the sidebar (Usagi's pixel portrait, "HERDR", day counter + 13-scene hourly rotator)
 // and bottom command menu (Settings, Add machine). Carries Galmuri fonts, pixel UI icons, and 21 pixel CLI vendor logos.
+import * as fs from "fs/promises";
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout, appHome, readTextFile, writeTextFile, checking, nextCommand, openOverlay } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, appHome, home, exec, readTextFile, writeTextFile, checking, nextCommand, openOverlay } from "herdr";
 import { SCENES, LEGACY_SCENES, DEFAULT_PROTAGONIST, protagonistOf } from "./scenes.js";
+import { SCENE_RE, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
+const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+const PY = () => (platform() === "windows" ? "python" : "python3");
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -56,31 +60,27 @@ function toggleSidebar() {
 }
 
 const SCENE_EVERY = 3600000;
-const SCENE_RE = /"image":\s*"backgrounds\/usagi-pixel-[a-z-]+\.png"/;
-function pinnedScene() {
+function readUsagiPref(key) {
   const prefs = shared("usagi.prefs");
-  let rawScene = null;
-  if (prefs !== undefined) rawScene = prefs?.scene ?? null;
-  else {
-    try {
-      const raw = localStorage.getItem("usagi.prefs");
-      if (raw) rawScene = JSON.parse(raw)?.scene ?? null;
-    } catch {}
-  }
+  if (prefs !== undefined) return prefs?.[key];
+  try {
+    const raw = localStorage.getItem("usagi.prefs");
+    if (raw) return JSON.parse(raw)?.[key];
+  } catch {}
+  return undefined;
+}
+function pinnedScene() {
+  const rawScene = readUsagiPref("scene") ?? null;
   return rawScene ? (LEGACY_SCENES[rawScene] ?? rawScene) : null;
 }
 
 function currentProtagonist() {
-  const prefs = shared("usagi.prefs");
-  let rawId = null;
-  if (prefs !== undefined) rawId = prefs?.protagonist ?? null;
-  else {
-    try {
-      const raw = localStorage.getItem("usagi.prefs");
-      if (raw) rawId = JSON.parse(raw)?.protagonist ?? null;
-    } catch {}
-  }
+  const rawId = readUsagiPref("protagonist") ?? null;
   return protagonistOf(rawId ?? DEFAULT_PROTAGONIST);
+}
+
+function bgBlurMode() {
+  return normalizeBlur(readUsagiPref("bgBlur"));
 }
 
 const sceneIndex = () => {
@@ -90,34 +90,7 @@ const sceneIndex = () => {
   const n = (base >= 0 ? base : Math.floor(Date.now() / SCENE_EVERY)) + offset;
   return ((n % SCENES.length) + SCENES.length) % SCENES.length;
 };
-const scenePath = (sc) => `backgrounds/usagi-pixel-${sc.id}.png`;
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const oneLine = (o) => `{ ${Object.entries(o).map(([k, v]) => `"${k}": "${v}"`).join(", ")} }`;
-
-function paint(text, sc) {
-  const count = (s) => Object.values(s.layout).filter((c) => text.toLowerCase().includes(`"${c.toLowerCase()}"`)).length;
-  const from = SCENES.reduce((best, s) => (count(s) > count(best) ? s : best), SCENES[0]);
-  let out = text;
-  if (count(from) >= 4) {
-    if (from !== sc) {
-      const map = new Map(Object.entries(from.layout).map(([role, c]) => [c.toLowerCase(), sc.layout[role]]));
-      const re = new RegExp(`"(${[...map.keys()].sort((a, b) => b.length - a.length).map(esc).join("|")})"`, "gi");
-      out = out.replace(re, (m, c) => `"${map.get(c.toLowerCase()) ?? c}"`);
-    }
-  } else {
-    out = out
-      .replace(/"gradient":\s*\[\s*"#[0-9a-f]{6}f2",\s*"#[0-9a-f]{6}f2"\s*\]/gi, `"gradient": ["${sc.layout.headTop}", "${sc.layout.headBottom}"]`)
-      .replace(/"gradient":\s*\[\s*"#[0-9a-f]{6}f0",\s*"#[0-9a-f]{6}f0"\s*\]/gi, `"gradient": ["${sc.layout.bodyTop}", "${sc.layout.bodyBottom}"]`)
-      .replace(/"background":\s*"#[0-9a-f]{6}f0"/gi, `"background": "${sc.layout.bodyBottom}"`)
-      .replace(/("border":\s*\{\s*"width":\s*2,\s*"color":\s*)"#[0-9a-f]{6}a8"/gi, `$1"${sc.layout.paneBorder}"`)
-      .replace(/("border":\s*\{\s*"width":\s*2,\s*"color":\s*)"#[0-9a-f]{6}"/gi, `$1"${sc.layout.frame}"`)
-      .replace(/("focus":\s*\{\s*"width":\s*2,\s*"color":\s*)"#[0-9a-f]{6}"/gi, `$1"${sc.layout.focus}"`);
-  }
-  const colors = `"colors": ${oneLine(sc.colors)}`;
-  if (/"colors":\s*\{[^{}]*\}/.test(out)) out = out.replace(/"colors":\s*\{[^{}]*\}/, colors);
-  else out = out.replace(/^([ \t]*)"theme":\s*"[^"]*",[ \t]*$/m, (line, indent) => `${line}\n${indent}${colors},`);
-  return out.replace(SCENE_RE, `"image": "${scenePath(sc)}"`);
-}
+const desiredSceneKey = () => `${SCENES[sceneIndex()]?.id ?? "starry-meadow"}:${bgBlurMode()}`;
 
 const DAY = 86400000;
 const dayOf = (ms) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
@@ -133,36 +106,61 @@ export default class UsagiChrome extends View {
     }
     this.start = start;
     this.width = null;
-    cx.timer.every(600000, (cx) => cx.notify());
     if (checking()) return;
+    cx.timer.every(600000, (cx) => cx.notify());
     if (_props?.footer || props()?.footer) return;
     this.applied = null;
     this.applying = false;
     cx.spawn(async (cx) => this.applyScene(cx));
     cx.timer.every(60000, (cx) => cx.spawn(async (cx) => this.applyScene(cx)));
     cx.timer.every(500, (cx) => {
-      if (SCENES[sceneIndex()]?.id !== this.applied) cx.spawn(async (cx) => this.applyScene(cx));
+      if (desiredSceneKey() !== this.applied) cx.spawn(async (cx) => this.applyScene(cx));
     });
     cx.spawn(async (cx) => {
       for (;;) if (String(await nextCommand()).endsWith("next-scene")) this.nextScene(cx);
     });
   }
 
+  async ensureBlurredFile(sc, blurPct) {
+    if (blurPct <= 0) return 0;
+    const dst = `${appHome()}/${scenePath(sc, blurPct)}`;
+    try {
+      if (await fs.exists(dst)) return blurPct;
+    } catch {}
+    const src = `${appHome()}/${crispScenePath(sc)}`;
+    const script = `${appHome()}/mods/usagi-chrome/blur.py`;
+    try {
+      const res = await exec(PY(), [script, src, dst, String(blurPct)], { timeout: 15000 });
+      if (res.code === 0 && await fs.exists(dst)) return blurPct;
+    } catch {}
+    return 0;
+  }
+
   async applyScene(cx) {
-    const sc = SCENES[sceneIndex()];
-    if (this.applying || this.applied === sc.id) return;
-    const name = shared("layout");
-    if (!name) return;
+    if (this.applying) return;
     this.applying = true;
     try {
-      const file = `${appHome()}/layouts/${name}.json`;
-      const text = await readTextFile(file);
-      if (text && SCENE_RE.test(text)) {
-        const next = paint(text, sc);
-        if (next !== text) await writeTextFile(file, next, text);
-        this.applied = sc.id;
-        if (shared("usagi.scene") !== sc.id) setShared("usagi.scene", sc.id);
-        cx.notify();
+      while (true) {
+        const sc = SCENES[sceneIndex()];
+        const blur = bgBlurMode();
+        const key = `${sc.id}:${blur}`;
+        if (this.applied === key) break;
+        const name = shared("layout");
+        if (!name) break;
+        const effectiveBlur = await this.ensureBlurredFile(sc, blur);
+        // If user dragged the slider to a newer value while blur.py was running, jump straight to the latest target.
+        if (desiredSceneKey() !== key) continue;
+        const file = `${appHome()}/layouts/${name}.json`;
+        const text = await readTextFile(file);
+        if (text && SCENE_RE.test(text)) {
+          const next = paintLayout(text, sc, SCENES, effectiveBlur);
+          if (next !== text) await writeTextFile(file, next, text);
+          this.applied = key;
+          if (shared("usagi.scene") !== sc.id) setShared("usagi.scene", sc.id);
+          cx.notify();
+        } else {
+          break;
+        }
       }
     } catch {}
     this.applying = false;
@@ -183,10 +181,13 @@ export default class UsagiChrome extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(svg(ICON(icon)).size(16));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const collapsed = narrow();
     const macos = window()?.platform === "macos";
+    if (!checking() && !props()?.footer && !this.applying && desiredSceneKey() !== this.applied) {
+      cx.spawn(async (cx) => this.applyScene(cx));
+    }
     if (!checking() && !collapsed && wasCollapsedByToggle() && !props()?.footer) {
       setCollapsedState(false);
       for (const id of RAIL_HIDES) {
@@ -234,6 +235,9 @@ export default class UsagiChrome extends View {
     const showTitle = avail >= 72;
     const lead = currentProtagonist();
     const zh = shared("usagi.prefs")?.lang === "zh-CN";
+    const blur = bgBlurMode();
+    const blurTagZh = blur > 0 ? ` · 模糊 ${blur}%` : "";
+    const blurTagEn = blur > 0 ? ` · Blur ${blur}%` : "";
     return h_flex().id("usagi-brand").size_full().pl(leftPad).pr(4).gap(4).items_center().text_size(12).overflow_hidden()
       .on_size_change((size, cx) => { if (Math.abs((this.width ?? -9) - size.width) > 0.5) { this.width = size.width; cx.notify(); } })
       .child(h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
@@ -242,8 +246,8 @@ export default class UsagiChrome extends View {
           .child(div().min_w(0).truncate().font_family("Galmuri14").text_size(15).text_color(t.foreground).child("HERDR"))
           .child(h_flex().id("usagi-days").min_w(0).gap(4).items_center().cursor_pointer().hover((s) => s.opacity(0.8))
             .tooltip(zh
-              ? `${lead.cry} 主角: ${lead.zh} · 旅程始于 ${ymd(this.start)}\n当前场景: ${sc.zh || sc.name} (${pinnedScene() ? "已在乌萨奇设置固定" : "每小时自动轮换"})\n点击切换下一套场景`
-              : `${lead.cry} Lead: ${lead.name} · Journey began ${ymd(this.start)}\nScene: ${sc.name} (${pinnedScene() ? "pinned in Usagi Settings" : "changes every hour"})\nClick: next scene`)
+              ? `${lead.cry} 主角: ${lead.zh} · 旅程始于 ${ymd(this.start)}\n当前场景: ${sc.zh || sc.name} (${pinnedScene() ? "已在乌萨奇设置固定" : "每小时自动轮换"}${blurTagZh})\n点击切换下一套场景`
+              : `${lead.cry} Lead: ${lead.name} · Journey began ${ymd(this.start)}\nScene: ${sc.name} (${pinnedScene() ? "pinned in Usagi Settings" : "changes every hour"}${blurTagEn})\nClick: next scene`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => this.nextScene(cx))
             .child(svg(ICON(night ? "moon" : "sun")).size(10).flex_none().text_color(night ? "#c8d4ff" : t.accent))

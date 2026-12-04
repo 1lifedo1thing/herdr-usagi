@@ -4,7 +4,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, layout, run, theme, shared, setShared, props, openOverlay, closeOverlay, appHome, home, readTextFile, writeTextFile, checking, window } from "herdr";
-import { DEFAULT_PREFS, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, promoteProtagonist, canToggleTab, readPrefsFromSettingsText, mergeSettingsText } from "./prefs.js";
+import { DEFAULT_PREFS, BG_BLUR_RANGE, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, normalizeBgBlur, blurFromRatio, promoteProtagonist, canToggleTab, readPrefsFromSettingsText, mergeSettingsText } from "./prefs.js";
 import { SETTINGS_STR } from "./i18n.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -64,6 +64,8 @@ export default class UsagiSettings extends View {
     this.alive = true;
     this.saving = false;
     this.pendingSave = false;
+    this.draggingBlur = false;
+    this.blurTrackW = null;
     if (checking()) return;
     cx.timer.after(200, () => { if (this.alive) this.handle.focus(); });
     cx.spawn(async (cx) => {
@@ -156,6 +158,19 @@ export default class UsagiSettings extends View {
   pickScene(sceneId, cx) {
     setShared("usagi.scene.offset", 0);
     this.applyPrefs({ scene: sceneId }, cx);
+  }
+
+  pickBgBlur(value, cx) {
+    const next = normalizeBgBlur(value);
+    if (this.prefs.bgBlur === next) return;
+    this.applyPrefs({ bgBlur: next }, cx);
+  }
+
+  slideBlur(localX, boundsW, cx) {
+    const w = (typeof boundsW === "number" && boundsW > 0) ? boundsW : this.blurTrackW;
+    if (!w) return;
+    const ratio = (Number(localX) || 0) / w;
+    this.pickBgBlur(blurFromRatio(ratio), cx);
   }
 
   focusPartyKey() {
@@ -439,8 +454,55 @@ export default class UsagiSettings extends View {
     };
 
     const autoOn = picked === null;
+    const blurPct = normalizeBgBlur(this.prefs.bgBlur);
+    const steps = Math.round((BG_BLUR_RANGE.max - BG_BLUR_RANGE.min) / BG_BLUR_RANGE.step);
+    const activeSeg = Math.round((blurPct - BG_BLUR_RANGE.min) / BG_BLUR_RANGE.step);
+    const segs = [];
+    for (let i = 1; i <= steps; i++) {
+      const lit = i <= activeSeg;
+      const isThumb = i === activeSeg && blurPct > 0;
+      segs.push(
+        div().id(`us-blur-seg-${i}`).flex_1().h(isThumb ? 12 : 8)
+          .bg(lit ? t.accent : alpha(t.foreground, "22"))
+          .when(isThumb, (el) => el.border(1).border_color("#fff9e0")),
+      );
+    }
+    const blurCard = v_flex().id("us-sc-blur").w_full().px(10).py(9).gap(8)
+      .border(blurPct > 0 ? 2 : 1).border_color(blurPct > 0 ? t.accent : alpha(t.border, "60"))
+      .bg(blurPct > 0 ? alpha(t.accent, "14") : alpha(t.background, "55"))
+      .child(h_flex().w_full().gap(10).items_center()
+        .child(svg(ICON("monitor")).size(14).flex_none().text_color(blurPct > 0 ? t.accent : t.dim))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().text_size(13).font_medium().text_color(blurPct > 0 ? t.accent : t.foreground).child(scStr.blurTitle))
+          .child(div().text_size(11.5).text_color(t.dim).child(scStr.blurDesc)))
+        .child(div().flex_none().px(7).h(20).flex().items_center()
+          .border(1).border_color(blurPct > 0 ? t.accent : alpha(t.border, "70"))
+          .bg(blurPct > 0 ? alpha(t.accent, "24") : alpha(t.background, "70"))
+          .text_size(11).font_semibold().text_color(blurPct > 0 ? t.accent : t.muted)
+          .child(blurPct === 0 ? scStr.blurOffTag : `${blurPct}%`)))
+      .child(v_flex().w_full().gap(4)
+        .child(h_flex().id("us-blur-slider").w_full().h(20).items_center().gap(2).cursor_pointer()
+          .on_size_change((size) => { this.blurTrackW = size.width; })
+          .on_mouse_down("left", (e, cx) => {
+            cx.stop_propagation();
+            this.draggingBlur = true;
+            this.slideBlur(e.local_position?.x, e.bounds?.width, cx);
+          })
+          .on_window_mouse_move((e, cx) => {
+            if (!this.draggingBlur) return;
+            if (e.pressed_button !== "left") { this.draggingBlur = false; return; }
+            this.slideBlur(e.local_position?.x, e.bounds?.width, cx);
+          })
+          .on_window_mouse_up("left", () => { if (this.draggingBlur) this.draggingBlur = false; })
+          .children(segs))
+        .child(h_flex().w_full().justify_between().text_size(10).text_color(t.dim)
+          .child(scStr.blurMinLabel)
+          .child(scStr.blurMidLabel)
+          .child(scStr.blurMaxLabel)));
+
     return v_flex().w_full().gap(8)
       .child(this.pageHead(t, scStr.badge, scStr.title, scStr.desc))
+      .child(blurCard)
       .child(h_flex().id("us-sc-auto").w_full().px(10).py(8).gap(10).items_center().cursor_pointer()
         .border(autoOn ? 2 : 1).border_color(autoOn ? t.accent : alpha(t.border, "60"))
         .bg(autoOn ? alpha(t.accent, "18") : alpha(t.background, "55"))

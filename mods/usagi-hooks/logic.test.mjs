@@ -91,6 +91,11 @@ test("formatHookLog defaults to pure English (zero stray CJK), preserves literal
   assert.equal(normalizePrefs({ scene: "sakura-mist" }).scene, "siren-cove");
   assert.equal(normalizePrefs({ scene: "obsidian-gold" }).scene, "yoroi-bureau");
   assert.equal(normalizePrefs({ scene: "hachiware-cave" }).scene, "hachiware-cave");
+  assert.equal(DEFAULT_PREFS.bgBlur, 0);
+  assert.equal(normalizePrefs({ bgBlur: 40 }).bgBlur, 40);
+  assert.equal(normalizePrefs({ bgBlur: "soft" }).bgBlur, 35);
+  assert.equal(normalizePrefs({ bgBlur: "strong" }).bgBlur, 80);
+  assert.equal(normalizePrefs({ bgBlur: "unknown" }).bgBlur, 0);
 });
 
 console.log(`all passed (${ok})`);

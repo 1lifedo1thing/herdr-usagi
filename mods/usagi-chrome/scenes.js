@@ -67,6 +67,7 @@ export const SCENES = [
   },
 ];
 export const LEGACY_SCENES = Object.freeze({"nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "amber-cafe": "rice-fountain", "sakura-mist": "siren-cove"});
+export const BG_BLUR_RANGE = Object.freeze({"min": 0, "max": 100, "step": 5});
 export const DEFAULT_PROTAGONIST = "chiikawa";
 export const PROTAGONISTS = Object.freeze({
   "chiikawa": {

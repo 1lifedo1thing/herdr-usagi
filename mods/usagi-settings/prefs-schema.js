@@ -107,6 +107,7 @@ export const SCENE_LIST = Object.freeze([
 ]);
 export const LEGACY_SCENES = Object.freeze({"nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "amber-cafe": "rice-fountain", "sakura-mist": "siren-cove"});
 export const VALID_LANGS = Object.freeze(["en", "zh-CN"]);
+export const BG_BLUR_RANGE = Object.freeze({"min": 0, "max": 100, "step": 5});
 export const HISTORY_TAB_KEYS = Object.freeze(["herdrTab", "claudeTab", "codexTab", "hooksTab"]);
 export const DEFAULT_PREFS = Object.freeze({
   "lang": "en",
@@ -120,7 +121,8 @@ export const DEFAULT_PREFS = Object.freeze({
   "hookEffects": true,
   "hookStageCutin": true,
   "hookPaneFlash": true,
-  "scene": null
+  "scene": null,
+  "bgBlur": 0
 });
 export const GROUPS = Object.freeze([
   {
@@ -360,10 +362,21 @@ export const LEGACY_CHARACTERS = Object.freeze({"yoroi": "yoroi-pochette"});
 const VALID_SCENE_SET = new Set(SCENE_LIST.map((s) => s.id));
 const VALID_LANG_SET = new Set(VALID_LANGS);
 const VALID_CHAR_SET = new Set(ROSTER_META.map((c) => c.id));
+const LEGACY_BLUR_PCT = Object.freeze({ off: 0, soft: 35, strong: 80 });
 export function normalizeProtagonist(raw) {
   const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   const mapped = LEGACY_CHARACTERS[clean] ?? clean;
   return VALID_CHAR_SET.has(mapped) ? mapped : DEFAULT_PREFS.protagonist;
+}
+export function normalizeBgBlur(raw) {
+  if (typeof raw === "string") {
+    const clean = raw.trim().toLowerCase();
+    if (clean in LEGACY_BLUR_PCT) return LEGACY_BLUR_PCT[clean];
+    if (!clean) return DEFAULT_PREFS.bgBlur;
+    raw = Number(clean);
+  }
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return DEFAULT_PREFS.bgBlur;
+  return Math.max(BG_BLUR_RANGE.min, Math.min(BG_BLUR_RANGE.max, Math.round(raw)));
 }
 export function normalizePrefs(raw) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
@@ -372,6 +385,7 @@ export function normalizePrefs(raw) {
   const scene = mappedScene && VALID_SCENE_SET.has(mappedScene) ? mappedScene : null;
   const lang = typeof src.lang === "string" && VALID_LANG_SET.has(src.lang) ? src.lang : DEFAULT_PREFS.lang;
   const protagonist = normalizeProtagonist(src.protagonist);
+  const bgBlur = normalizeBgBlur(src.bgBlur);
   return {
     lang,
     protagonist,
@@ -385,5 +399,6 @@ export function normalizePrefs(raw) {
     hookStageCutin: bool("hookStageCutin"),
     hookPaneFlash: bool("hookPaneFlash"),
     scene,
+    bgBlur,
   };
 }
