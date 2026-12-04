@@ -3,8 +3,8 @@
 // layout's 1.6). The same approach as pixel-quest's "fit": layout.resize on the block holding this mod.
 // The block's `min` in the layout still holds: layout.resize never makes it smaller than that.
 
-export const H = { header: 28, padTop: 4, padBottom: 6, gap: 2, slim: 34 };
-export const FALLBACK_WEIGHT = 1.6;
+export const H = { header: 24, padTop: 3, padBottom: 4, gap: 2, slim: 30 };
+export const FALLBACK_WEIGHT = 1.05;
 
 // The block's height for its list: the header, the rows (px each) with the gaps between them, the paddings, the frame.
 export function fitHeight(rows, chrome = 0, h = H) {

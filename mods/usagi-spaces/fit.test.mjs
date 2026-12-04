@@ -16,9 +16,9 @@ const test = (name, fn) => {
 const node = (size) => ({ id: "spaces", size });
 
 test("height: header, rows, gaps, paddings, frame", () => {
-  assert.equal(fitHeight([H.slim], 4), 28 + 4 + H.slim + 6 + 4);
-  assert.equal(fitHeight([26, 32, 26, 28], 4), 28 + 4 + 112 + 3 * 2 + 6 + 4);
-  assert.equal(fitHeight([], 0), 38);
+  assert.equal(fitHeight([H.slim], 4), H.header + H.padTop + H.slim + H.padBottom + 4);
+  assert.equal(fitHeight([26, 32, 26, 28], 4), H.header + H.padTop + 112 + 3 * H.gap + H.padBottom + 4);
+  assert.equal(fitHeight([], 0), H.header + H.padTop + H.padBottom);
 });
 
 test("one space: keeps the person's weight, shrinks", () => {

@@ -32,8 +32,8 @@
               "id": "spaces",
               "type": "block",
               "content": { "mod": "usagi-spaces" },
-              "size": { "weight": 1.6 },
-              "min": 76,
+              "size": { "weight": 1.05 },
+              "min": 64,
               "border": { "width": 2, "color": "#f6ebc4" },
               "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
             },
