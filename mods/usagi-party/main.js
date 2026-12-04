@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, spaces, terminals, appHome, home, readTextFile, exec, hc, run, setAgentOrder, theme, shared, setShared, layout, checking, openOverlay, window } from "herdr";
-import { ROSTER, character, facePath, familyOf, frames, battleLine, classify, screenStatus, isAgentPane, entriesFor, agentKey, settle, launched, modelName, cleanText, gauges, ART, alpha, backdrop, ACTING, layerFile, layered } from "./lib.js";
+import { ROSTER, character, facePath, familyOf, frames, battleLine, classify, screenStatus, detectScreenHook, isAgentPane, entriesFor, agentKey, settle, launched, modelName, cleanText, gauges, ART, alpha, backdrop, ACTING, layerFile, layered } from "./lib.js";
 import { agentIconFor, displayNameFor } from "./agent-icons.js";
 
 const HOME = appHome();
@@ -17,12 +17,88 @@ const DATA = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-ses
     : `${home()}/.local/share/herdr-sessions`;
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const STATUS = { working: "Acting", blocked: "Needs help", done: "Done", idle: "Resting", asks: "Asks you" };
-const ORDER = { blocked: 0, asks: 1, working: 1, done: 2 };
+const ORDER = { blocked: 0, hook: 1, asks: 2, working: 2, done: 3 };
 const ASK = "#ffd35a";
 const MEM = "#c49bff";
 const kTok = (n) => (n >= 1000000 ? `${(n / 1000000).toFixed(n % 1000000 ? 1 : 0)}M` : `${Math.round(n / 1000)}k`);
 const deedsOf = (address) => shared("usagi.deeds")?.terminals?.[address] ?? null;
 const asks = (a, d) => Boolean(d?.question) && (a.status === "done" || a.status === "idle");
+
+const FX_FAMILY = "UsagiDot3 Fx";
+const HOOK_FX = {
+  blocked: {
+    anim: "hurt", color: "#ff6b7f", glow: "#ff3b5c42", bg: "#1e0a16e6", chip: "! 被拦截",
+    banner: ["! HOOK HIT!", "⚡ 被拦截!"], pop: ["HAA?!", "!!"], status: "被拦截!",
+    shake: "x",
+    fxLayer: { cps: [57675, 57676, 57677], w: 44, x: -8, y: 0, ms: 150 },
+    wordLayer: { cps: [57588, 57589, 57590, 57591], w: 19, x: 18, y: -2, ms: 160 },
+    line: (h) => `Haa?! ${h.hook} 拦截了!${h.detail ? ` · ${h.detail}` : ""}`,
+  },
+  error: {
+    anim: "hurt", color: "#ff6b7f", glow: "#ff3b5c42", bg: "#1e0a16e6", chip: "! 报错",
+    banner: ["! HOOK ERR!", "⚡ 执行失败!"], pop: ["ERR!", "!!"], status: "Hook报错",
+    shake: "x",
+    fxLayer: { cps: [57653, 57654], w: 16, x: 20, y: 8, ms: 130 },
+    wordLayer: { cps: [57568, 57569, 57570, 57571], w: 21, x: 14, y: -2, ms: 160 },
+    line: (h) => `${h.hook} 报错!${h.detail ? ` · ${h.detail}` : ""}`,
+  },
+  running: {
+    anim: "alert", color: "#ffd35a", glow: "#ffd35a38", bg: "#1c152ae6", chip: "⚡ 触发中",
+    banner: ["✦ HOOK 触发!", "✧ 校验中…"], pop: ["⚡", "✦"], status: "触发中!",
+    shake: "y",
+    fxLayer: { cps: [57668, 57669, 57670], w: 28, x: 8, y: 2, ms: 140 },
+    wordLayer: { cps: [57642, 57643], w: 28, x: 8, y: 0, ms: 180 },
+    line: (h) => `触发 Hook: ${h.hook} (${h.event})…`,
+  },
+  allow: {
+    anim: "guard", color: "#7fe0b8", glow: "#7fe0b834", bg: "#0d2024e6", chip: "✦ 放行",
+    banner: ["✦ 护盾放行!", "★ HOOK PASS"], pop: ["✦", "✧"], status: "已放行",
+    shake: "float",
+    fxLayer: { cps: [57650, 57651, 57652], w: 24, x: 12, y: 2, ms: 160 },
+    wordLayer: { cps: [57580, 57581, 57582, 57583], w: 19, x: 18, y: -2, ms: 180 },
+    line: (h) => `Hook 放行: ${h.hook}${h.ms != null ? ` (${h.ms}ms)` : ""}`,
+  },
+};
+
+function fxOverlay(spec, key, layers) {
+  if (!spec) return null;
+  const list = spec.cps.map((cp) => String.fromCodePoint(cp));
+  const w = spec.w * ART.scale;
+  const map = layers?.[FX_FAMILY];
+  if (map) {
+    const sk = `fx|${spec.cps.join(",")}|${spec.ms}`;
+    let stack = PARTY_STACKS.get(sk);
+    if (!stack) {
+      if (PARTY_STACKS.size > 64) PARTY_STACKS.clear();
+      PARTY_STACKS.set(sk, (stack = layered(map, list)));
+    }
+    return div().id(key).absolute().left(spec.x).top(spec.y).w(w).h(SPR_H).overflow_hidden()
+      .children(stack.map((l, i) => {
+        const d = div().id(`${key}-${i}`).absolute().left(0).top(0).w(w).h(SPR_H)
+          .font_family(FX_FAMILY).text_size(SPR_H).line_height(1).whitespace_nowrap()
+          .text_color(l.color);
+        return l.list.length > 1 ? d.frames(l.list, spec.ms) : d.child(l.list[0] ?? "");
+      }));
+  }
+  if (platform() === "macos") return null;
+  return div().id(key).absolute().left(spec.x).top(spec.y).w(w).h(SPR_H).overflow_hidden()
+    .font_family(FX_FAMILY).text_size(SPR_H).line_height(1).whitespace_nowrap()
+    .frames(list, spec.ms);
+}
+
+function hookOf(address, now) {
+  if (!address || shared("usagi.prefs")?.hookEffects === false) return null;
+  const h = shared("usagi.hooks")?.active?.[address];
+  return h && Number(h.until) > now ? h : null;
+}
+
+function hookTip(h) {
+  return [
+    `Hook: ${h.hook} (${h.event})`,
+    `结果: ${String(h.status ?? "allow").toUpperCase()}${h.ms != null ? ` · ${h.ms}ms` : ""}`,
+    h.detail ? h.detail : null,
+  ].filter(Boolean).join("\n");
+}
 
 function memGauge(c) {
   if (!c) return { pct: null, text: "—", tip: "MEM (context): not read yet" };
@@ -124,9 +200,8 @@ export default class UsagiParty extends View {
     cx.timer.every(1500, (cx) => this.watch(cx));
   }
 
-  ensureLayers(ch, cx) {
+  ensureFamily(fam, cx) {
     if (platform() !== "macos") return;
-    const fam = familyOf(ch);
     if (this.layers[fam] || this.loadingLayers.has(fam)) return;
     this.loadingLayers.add(fam);
     cx.spawn(async (cx) => {
@@ -140,6 +215,27 @@ export default class UsagiParty extends View {
     });
   }
 
+  ensureLayers(ch, cx) {
+    this.ensureFamily(familyOf(ch), cx);
+  }
+
+  recordScreenHook(address, stdout, now, screenHooks) {
+    const hk = detectScreenHook(stdout);
+    if (!hk) {
+      this.seenScreenHooks.delete(address);
+      return;
+    }
+    const sig = `${hk.hook}|${hk.event}|${hk.status}|${hk.detail}`;
+    const prev = this.seenScreenHooks.get(address);
+    if (!prev || prev.sig !== sig) {
+      const rec = { id: `scr-${address}-${now}`, sig, terminal: address, ...hk, ts: now, at: now };
+      this.seenScreenHooks.set(address, rec);
+      screenHooks[address] = rec;
+    } else if (now - prev.at < 12000) {
+      screenHooks[address] = prev;
+    }
+  }
+
   watch(cx) {
     if (this.reading) return;
     const busy = agents().filter((a) => a.status === "working");
@@ -149,10 +245,20 @@ export default class UsagiParty extends View {
     this.reading = true;
     cx.spawn(async (cx) => {
       const next = {};
+      const screenHooks = {};
+      this.seenScreenHooks ??= new Map();
+      const liveAddrs = new Set([...busy, ...quiet].map((a) => a.address));
+      for (const addr of this.seenScreenHooks.keys()) {
+        if (!liveAddrs.has(addr)) this.seenScreenHooks.delete(addr);
+      }
+      const now = Date.now();
       await Promise.all(busy.map(async (a) => {
         try {
           const r = await hc(["read", a.address]);
-          if (r.code === 0) next[a.address] = classify(r.stdout);
+          if (r.code === 0) {
+            next[a.address] = classify(r.stdout);
+            this.recordScreenHook(a.address, r.stdout, now, screenHooks);
+          }
         } catch {}
         next[a.address] ??= this.activity[a.address] ?? { kind: "think", detail: null };
       }));
@@ -162,12 +268,18 @@ export default class UsagiParty extends View {
           if (r.code !== 0) return;
           const status = screenStatus(r.stdout);
           next[a.address] = { ...(status === "working" ? classify(r.stdout) : { kind: "think", detail: null }), status };
+          this.recordScreenHook(a.address, r.stdout, now, screenHooks);
         } catch {}
       }));
       this.reading = false;
       if (JSON.stringify(next) !== JSON.stringify(this.activity)) {
         this.activity = next;
         setShared("usagi.activity", next);
+      }
+      const hkJson = JSON.stringify(screenHooks);
+      if (hkJson !== this.lastScreenHooks) {
+        this.lastScreenHooks = hkJson;
+        setShared("usagi.hooks.screen", screenHooks);
       }
     });
   }
@@ -298,41 +410,67 @@ export default class UsagiParty extends View {
     if (!compact) this.ensureLayers(ch, cx);
     const f = this.facts(a);
     const d = deedsOf(a.address);
+    const hk = hookOf(a.address, now);
+    const hfx = hk ? (HOOK_FX[hk.status] ?? HOOK_FX.allow) : null;
+    if (!compact && hfx) this.ensureFamily(FX_FAMILY, cx);
     const q = asks(a, d);
     const info = pane ? { ...a, ...pane, app: pane.app || a.app, program: pane.program ?? a.program } : a;
     const icon = agentIconFor(info);
     const label = displayNameFor(a, pane, tab, f.title);
-    const frame = a.status === "blocked" ? t.blocked : q ? ASK : a.focused ? t.accent : alpha(t.border, "80");
-    const statusColor = q ? ASK : t[a.status] ?? t.dim;
+    const frame = a.status === "blocked" ? t.blocked : hfx ? hfx.color : q ? ASK : a.focused ? t.accent : alpha(t.border, "80");
+    const statusColor = hfx && a.status !== "blocked" ? hfx.color : q ? ASK : t[a.status] ?? t.dim;
     const tagColor = f.codex ? t.unknown : t.accent;
     const g = gauges(f.usage, now);
     const who = [f.account ?? (f.pending ? "checking account" : null), f.model].filter(Boolean).join(" · ");
     const line = battleLine(ch, a.status, act);
-    const statusText = a.status === "working" ? (ACTING[line.anim] ?? STATUS.working) : q ? STATUS.asks : (STATUS[a.status] ?? a.status ?? "");
-    const out = outcomeChip(d, t, now);
+    const animName = hfx ? hfx.anim : line.anim;
+    const statusText = hfx && a.status !== "blocked" ? hfx.status
+      : a.status === "working" ? (ACTING[line.anim] ?? STATUS.working) : q ? STATUS.asks : (STATUS[a.status] ?? a.status ?? "");
+    const out = hfx ? [hfx.chip, hfx.color, hookTip(hk)] : outcomeChip(d, t, now);
     const visualW = tiny ? 32 : compact ? 44 : SOLO_W;
     const gapX = compact ? 6 : 7;
     const textW = Math.max(72, width - 20 - 12 - visualW - gapX);
     const shortAction = line.text.startsWith(`${ch.name} · `) ? line.text.slice(ch.name.length + 3)
       : line.text.startsWith(`${ch.name}: `) ? line.text.slice(ch.name.length + 2)
         : line.text.startsWith(`${ch.name} `) ? line.text.slice(ch.name.length + 1) : line.text;
-    const subLine = who || (isAgent(a) ? "" : shortAction);
+    const subLine = hfx ? hfx.line(hk) : (who || (isAgent(a) ? "" : shortAction));
     const innBtn = !tiny && d?.context ? this.inn(a, d, t) : null;
     const cellW = this.barCellW(textW, Boolean(innBtn));
-    const showTag = isAgent(a) && textW >= 200 && !/claude|codex/i.test(label);
-    const tip = `${label} · ${ch.name} (${ch.role}) "${ch.cry}"\n${q ? `Asks you: ${d.question.text}` : line.detail ? `${line.text}  ${line.detail}` : line.text}`;
+    const showTag = !hfx && isAgent(a) && textW >= 200 && !/claude|codex/i.test(label);
+    const tip = `${label} · ${ch.name} (${ch.role}) "${ch.cry}"\n${hfx ? hookTip(hk) : q ? `Asks you: ${d.question.text}` : line.detail ? `${line.text}  ${line.detail}` : line.text}`;
     const avatar = compact
-      ? div().relative().flex_none().size(visualW).border(1).border_color(alpha(frame, "a0")).overflow_hidden()
-        .child(image(facePath(ch)).size(visualW - 2))
-        .when(q, (el) => el.child(div().id(`ask-${a.address}`).absolute().right(1).top(0).text_size(12).font_semibold().text_color(ASK)
+      ? div().relative().flex_none().size(visualW).border(hfx ? 2 : 1).border_color(hfx ? hfx.color : alpha(frame, "a0")).overflow_hidden()
+        .child(image(facePath(ch)).size(visualW - (hfx ? 4 : 2)))
+        .when(Boolean(hfx), (el) => el.child(div().id(`hk-pop-${a.address}`).absolute().right(0).top(0).px(2)
+          .bg(hfx.bg).border_l(1).border_b(1).border_color(hfx.color).font_family("Galmuri9").text_size(9).text_color(hfx.color)
+          .frames(hfx.pop, 260)))
+        .when(!hfx && q, (el) => el.child(div().id(`ask-${a.address}`).absolute().right(1).top(0).text_size(12).font_semibold().text_color(ASK)
           .loop("opacity", { from: 0.35, to: 1, period: 1100 }).child("?")))
-      : div().relative().flex_none().w(SOLO_W).h(SPR_H).border(0)
-        .child(image(backdrop(shared("usagi.scene"), true)).absolute().left(0).top(0).w(SOLO_W).h(SPR_H).when(a.status === "idle" && !q, (el) => el.opacity(0.7)))
-        .child(div().absolute().left(0).top(0).child(sprite(ch, line.anim, true, `spr-${a.address}`, this.layers)))
-        .when(q, (el) => el.child(div().id(`ask-${a.address}`).absolute().right(2).top(0).text_size(16).font_semibold().text_color(ASK)
+      : div().relative().flex_none().w(SOLO_W).h(SPR_H).border(0).overflow_hidden()
+        .child(image(backdrop(shared("usagi.scene"), true)).absolute().left(0).top(0).w(SOLO_W).h(SPR_H).when(!hfx && a.status === "idle" && !q, (el) => el.opacity(0.7)))
+        .when(Boolean(hfx), (el) => el.child(div().id(`hk-glow-${a.address}`).absolute().inset(0).bg(hfx.glow)
+          .loop("opacity", { from: 0.08, to: 0.65, period: hk.status === "allow" ? 560 : 240 })))
+        .child(div().id(`spr-wrap-${a.address}`).absolute().left(0).top(0)
+          .when(hfx?.shake === "x", (el) => el.loop("left", { from: -3, to: 3, period: 110 }))
+          .when(hfx?.shake === "y", (el) => el.loop("top", { from: -3, to: 1, period: 220 }))
+          .when(hfx?.shake === "float", (el) => el.loop("top", { from: -2, to: 0, period: 420 }))
+          .child(sprite(ch, animName, true, `spr-${a.address}`, this.layers)))
+        .when(Boolean(hfx), (el) => {
+          const fx1 = fxOverlay(hfx.fxLayer, `hk-fx1-${a.address}`, this.layers);
+          const fx2 = fxOverlay(hfx.wordLayer, `hk-fx2-${a.address}`, this.layers);
+          return el
+            .when(Boolean(fx1), (e) => e.child(fx1))
+            .when(Boolean(fx2), (e) => e.child(fx2))
+            .child(div().id(`hk-aura-${a.address}`).absolute().inset(0).border(2).border_color(hfx.color)
+              .loop("opacity", { from: 0.3, to: 1, period: hk.status === "allow" ? 600 : 300 }))
+            .child(div().id(`hk-bar-${a.address}`).absolute().left(1).right(1).bottom(1).h(13).flex().items_center().justify_center()
+              .bg(hfx.bg).border_t(1).border_color(alpha(hfx.color, "c0")).font_family("Galmuri9").text_size(9).text_color(hfx.color)
+              .frames(hfx.banner, 420));
+        })
+        .when(!hfx && q, (el) => el.child(div().id(`ask-${a.address}`).absolute().right(2).top(0).text_size(16).font_semibold().text_color(ASK)
           .loop("opacity", { from: 0.35, to: 1, period: 1100 }).child("?")));
     return h_flex().id(`party-${a.address}`).w_full().min_w(0).flex_none().p(4).gap(gapX).items_center().overflow_hidden().tooltip(tip)
-      .bg(a.focused ? alpha(t.accent, "14") : alpha(t.background, "4d")).border(2).border_color(frame)
+      .bg(hfx ? alpha(hfx.color, "18") : a.focused ? alpha(t.accent, "14") : alpha(t.background, "4d")).border(2).border_color(frame)
       .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => this.go(a))
       .child(avatar)
       .child(
@@ -341,9 +479,10 @@ export default class UsagiParty extends View {
             .when(a.focused, (el) => el.child(svg(ICON("cursor")).size(10).flex_none().text_color(t.accent)))
             .when(Boolean(icon), (el) => el.child(this.agentLogo(icon, 14, t)))
             .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(label))
-            .when(Boolean(out) && textW >= 128, (el) => el.child(div().id(`out-${a.address}`).flex_none().px(3).border(1).border_color(out[1])
+            .when(Boolean(out) && textW >= 100, (el) => el.child(div().id(`out-${a.address}`).flex_none().px(3).border(1).border_color(out[1])
+              .bg(hfx ? alpha(out[1], "1e") : alpha(t.background, "00"))
               .font_family("Galmuri9").text_size(9).text_color(out[1]).tooltip(out[2]).child(out[0])))
-            .child(a.status === "blocked"
+            .when(!hfx || a.status === "blocked" || textW < 100, (el) => el.child(a.status === "blocked"
               ? div().id(`help-${a.address}`).flex_none().px(3).border(1).border_color(t.blocked).font_family("Galmuri9").text_size(10)
                 .text_color(t.blocked).cursor_pointer().hover((s) => s.bg(alpha(t.blocked, "30"))).tooltip("Answer it here (HELP!, Ctrl+Shift+H)")
                 .on_click((_e, cx) => {
@@ -352,11 +491,11 @@ export default class UsagiParty extends View {
                 })
                 .child("HELP!")
               : tiny
-                ? div().flex_none().size(7).bg(a.status === "working" ? t.working : statusColor)
-                : div().flex_none().font_family("Galmuri9").text_size(10).text_color(a.status === "working" ? t.working : statusColor).child(statusText)))
+                ? div().flex_none().size(7).bg(hfx ? hfx.color : a.status === "working" ? t.working : statusColor)
+                : div().flex_none().font_family("Galmuri9").text_size(10).text_color(hfx ? hfx.color : a.status === "working" ? t.working : statusColor).child(statusText))))
           .child(h_flex().w_full().min_w(0).gap(5).items_center().overflow_hidden().font_family("Galmuri9").text_size(10)
             .child((textW >= 165 ? div().flex_none() : div().flex_shrink(1).min_w(0).truncate()).text_color(ch.color).child(ch.name))
-            .when(Boolean(subLine), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(subLine)))
+            .when(Boolean(subLine), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(hfx ? hfx.color : t.dim).child(subLine)))
             .when(showTag, (el) => el.child(div().flex_none().px(3).border(1).border_color(tagColor).text_color(tagColor).child(f.codex ? "Codex" : "Claude"))))
           .when(isAgent(a), (el) => el
             .child(this.bar(`hp-${a.address}`, "HP", g.hp, "#7fe0b8", t, null, cellW))
@@ -398,21 +537,26 @@ export default class UsagiParty extends View {
         : div().flex_none().size(6).bg(t[a.status] ?? t.dim));
   }
 
-  compact(a, ch, t, pane, tab) {
+  compact(a, ch, now, t, pane, tab) {
     const f = this.facts(a);
+    const hk = hookOf(a.address, now);
+    const hfx = hk ? (HOOK_FX[hk.status] ?? HOOK_FX.allow) : null;
     const info = pane ? { ...a, ...pane, app: pane.app || a.app, program: pane.program ?? a.program } : a;
     const icon = agentIconFor(info);
     const label = displayNameFor(a, pane, tab, f.title);
-    const color = asks(a, deedsOf(a.address)) ? ASK : t[a.status] ?? null;
-    const tip = `${label} · ${ch.name}\n${STATUS[a.status] ?? a.status ?? "Shell"}`;
+    const color = hfx ? hfx.color : asks(a, deedsOf(a.address)) ? ASK : t[a.status] ?? null;
+    const tip = `${label} · ${ch.name}\n${hfx ? hookTip(hk) : (STATUS[a.status] ?? a.status ?? "Shell")}`;
     return div().id(`party-${a.address}`).relative().size(36).flex_none().border(2).tooltip(tip)
-      .border_color(a.status === "blocked" ? t.blocked : a.focused ? t.accent : alpha(t.border, "80"))
+      .border_color(a.status === "blocked" ? t.blocked : hfx ? hfx.color : a.focused ? t.accent : alpha(t.border, "80"))
       .cursor_pointer().on_click(() => this.go(a))
       .child(image(facePath(ch)).size(32))
+      .when(Boolean(hfx), (el) => el.child(div().id(`hk-rail-${a.address}`).absolute().right(0).top(0).px(2)
+        .bg(hfx.bg).border_l(1).border_b(1).border_color(hfx.color).font_family("Galmuri9").text_size(8).text_color(hfx.color)
+        .frames(hfx.pop, 260)))
       .when(Boolean(icon), (el) => el.child(div().absolute().left(0).bottom(0).size(13).flex().items_center().justify_center()
         .bg(alpha(t.background, "d8")).border_t(1).border_r(1).border_color(alpha(t.border, "90"))
         .child(this.agentLogo(icon, 11, t))))
-      .when(Boolean(color) && a.status !== "idle", (el) => el.child(div().absolute().right(0).bottom(0).size(8).bg(color).border(1).border_color(alpha(t.background, ""))));
+      .when(Boolean(color) && (Boolean(hfx) || a.status !== "idle"), (el) => el.child(div().absolute().right(0).bottom(0).size(8).bg(color).border(1).border_color(alpha(t.background, ""))));
   }
 
   render(cx) {
@@ -441,14 +585,15 @@ export default class UsagiParty extends View {
     if (narrow()) {
       return v_flex().id("usagi-party").size_full().min_h(0).items_center().gap(5).py(6).overflow_y_scrollbar()
         .on_size_change(onResize)
-        .children(list.map((a) => this.compact(a, chOf(a), t, paneOf(a), tabOf(a))));
+        .children(list.map((a) => this.compact(a, chOf(a), now, t, paneOf(a), tabOf(a))));
     }
     const width = this.panelWidth();
     const working = list.filter((a) => a.status === "working").length;
     const blocked = list.filter((a) => a.status === "blocked").length;
+    const hooked = list.filter((a) => Boolean(hookOf(a.address, now))).length;
     const asking = list.filter((a) => asks(a, deedsOf(a.address))).length;
-    const rank = (a) => (asks(a, deedsOf(a.address)) ? "asks" : a.status);
-    const badgeCount = (blocked > 0 ? 1 : 0) + (asking > 0 ? 1 : 0) + (working > 0 ? 1 : 0);
+    const rank = (a) => (a.status === "blocked" ? "blocked" : hookOf(a.address, now) ? "hook" : asks(a, deedsOf(a.address)) ? "asks" : a.status);
+    const badgeCount = (blocked > 0 ? 1 : 0) + (hooked > 0 ? 1 : 0) + (asking > 0 ? 1 : 0) + (working > 0 ? 1 : 0);
     const compactHead = width < 205 + Math.max(0, badgeCount - 1) * 44;
     const showPals = width >= 235 + Math.max(0, badgeCount - 1) * 40;
     return v_flex().id("usagi-party").size_full().min_h(0).min_w(0).overflow_hidden().text_color(t.foreground).text_size(12)
@@ -459,6 +604,7 @@ export default class UsagiParty extends View {
         .when(showPals, (el) => el.child(div().flex_none().font_family("Galmuri9").text_size(10).text_color(t.muted).child(`${list.length} ${list.length === 1 ? "pal" : "pals"}`)))
         .child(div().flex_1().min_w(0))
         .when(blocked > 0, (el) => el.child(div().flex_none().font_family("Galmuri9").text_size(10).text_color(t.blocked).child(compactHead ? `${blocked}!` : `${blocked} help!`)))
+        .when(hooked > 0, (el) => el.child(div().flex_none().font_family("Galmuri9").text_size(10).text_color("#ffd35a").child(compactHead ? `⚡${hooked}` : `⚡${hooked} hook`)))
         .when(asking > 0, (el) => el.child(div().flex_none().font_family("Galmuri9").text_size(10).text_color(ASK).child(compactHead ? `${asking}?` : `${asking} ask${asking > 1 ? "" : "s"}`)))
         .when(working > 0, (el) => el.child(div().flex_none().font_family("Galmuri9").text_size(10).text_color(t.working).child(compactHead ? `${working}▶` : `${working} yaha!`)))
         .child(div().id("party-log").flex_none().p(2).text_color(t.dim).cursor_pointer().hover((s) => s.text_color("#ffc25c"))

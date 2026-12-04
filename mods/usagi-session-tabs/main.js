@@ -8,12 +8,15 @@ const AGENT_ICON = (n) => `mods/usagi-chrome/icons/agents/${n}.svg`;
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
 
 const PANELS = {
-  "herdr-sessions": { kind: "herdr", label: "Herdr", about: "Claude and Codex sessions started in Herdr tabs", svg: ICON("monitor") },
-  "claude-sessions": { kind: "claude", label: "Claude", about: "Claude desktop app sessions", image: AGENT_ICON("claude") },
-  "codex-sessions": { kind: "codex", label: "Codex", about: "Codex app threads", image: AGENT_ICON("codex") },
+  "herdr-sessions": { kind: "herdr", prefKey: "herdrTab", label: "Herdr", about: "Claude and Codex sessions started in Herdr tabs", svg: ICON("monitor") },
+  "claude-sessions": { kind: "claude", prefKey: "claudeTab", label: "Claude", about: "Claude desktop app sessions", image: AGENT_ICON("claude") },
+  "codex-sessions": { kind: "codex", prefKey: "codexTab", label: "Codex", about: "Codex app threads", image: AGENT_ICON("codex") },
+  "usagi-hooks": { kind: "hooks", prefKey: "hooksTab", label: "Hooks", about: "Triggered agent hooks & logs", svg: ICON("bolt") },
 };
 
 const PICK_FOR = 15000;
+const FOLDED_H = 32;
+const DEFAULT_WEIGHT = 1.85;
 
 function findNode(node, test) {
   if (!node) return null;
@@ -33,6 +36,20 @@ function sessionStack() {
 }
 
 function counts(kind, live) {
+  if (kind === "hooks") {
+    const data = shared("usagi.hooks");
+    const now = Date.now();
+    const active = Object.values(data?.active ?? {}).filter((h) => Number(h?.until) > now);
+    const toAgent = (h) => live.get(h.terminal) ?? { address: h.terminal, tab_name: h.hook, space: null, space_name: h.event };
+    return {
+      loaded: Boolean(data),
+      listed: data?.recent?.length ?? 0,
+      open: active.map(toAgent),
+      blocked: active.filter((h) => h.status === "blocked" || h.status === "error").map(toAgent),
+      working: active.filter((h) => h.status === "running").map(toAgent),
+      done: active.filter((h) => h.status === "allow").map(toAgent),
+    };
+  }
   const open = shared(`sessions.open.${kind}`);
   const mine = [...new Set(open?.terminals ?? [])].map((address) => live.get(address)).filter(Boolean);
   const by = (status) => mine.filter((a) => a.status === status);
@@ -70,29 +87,57 @@ export default class UsagiSessionTabs extends View {
     const t = theme();
     const stack = sessionStack();
     if (!stack) return div().size_full();
+    const prefs = shared("usagi.prefs") ?? {};
+    const showFold = prefs.historyFoldButton !== false;
     const tabs = (stack.children ?? [])
-      .filter((c) => !c.hidden && PANELS[c.content?.mod])
+      .filter((c) => {
+        const meta = PANELS[c.content?.mod];
+        return !c.hidden && meta && prefs[meta.prefKey] !== false;
+      })
       .map((c) => ({ child: c.id, ...PANELS[c.content.mod] }));
     const active = tabs.find((x) => x.child === stack.active)?.child ?? tabs[0]?.child;
+    if (active && stack.active !== active && !tabs.some((x) => x.child === stack.active)) {
+      run("layout.select", { stack: stack.id, child: active });
+    }
     this.forward(stack, tabs, active, cx);
 
     const live = new Map(agents().map((a) => [a.address, a]));
     const here = spaces().find((s) => s.active)?.id;
     const rail = narrow();
+    const folded = typeof stack.size?.px === "number" && stack.size.px <= 44;
+    const restoreWeight = () => {
+      try {
+        const w = Number(localStorage.getItem("usagi.sessions.weight"));
+        if (Number.isFinite(w) && w > 0.2) return w;
+      } catch {}
+      return DEFAULT_WEIGHT;
+    };
+    const toggleFold = () => {
+      if (folded) {
+        run("layout.resize", { id: stack.id, weight: restoreWeight() });
+      } else {
+        const w = typeof stack.size?.weight === "number" && stack.size.weight > 0.2 ? stack.size.weight : restoreWeight();
+        try { localStorage.setItem("usagi.sessions.weight", String(w)); } catch {}
+        run("layout.resize", { id: stack.id, px: FOLDED_H });
+      }
+    };
     const select = (tab) => {
+      if (folded) toggleFold();
       if (tab.child !== active) run("layout.select", { stack: stack.id, child: tab.child });
     };
 
-    const names = (list) => list.slice(0, 3).map((a) => `${a.tab_name || a.address}${a.space !== here ? ` (${a.space_name})` : ""}`).join(", ") + (list.length > 3 ? ` +${list.length - 3}` : "");
+    const names = (list) => list.slice(0, 3).map((a) => `${a.tab_name || a.address}${a.space && a.space !== here ? ` (${a.space_name})` : ""}`).join(", ") + (list.length > 3 ? ` +${list.length - 3}` : "");
     const tipOf = (tab, c, on) => [
       `${tab.label} · ${tab.about}`,
-      c.loaded ? `${c.listed} listed · ${c.open.length} open in a Herdr tab` : "Counts come once this list has loaded",
-      c.blocked.length ? `Needs you: ${names(c.blocked)}` : null,
-      c.working.length ? `Working: ${names(c.working)}` : null,
-      c.done.length ? `Finished, not looked at yet: ${names(c.done)}` : null,
-      on ? null : "Click: show this list",
+      tab.kind === "hooks"
+        ? (c.open.length ? `${c.open.length} live · ${c.listed} recorded` : `${c.listed} hook events recorded`)
+        : (c.loaded ? `${c.listed} listed · ${c.open.length} open in a Herdr tab` : "Counts come once this list has loaded"),
+      c.blocked.length ? `${tab.kind === "hooks" ? "Blocked" : "Needs you"}: ${names(c.blocked)}` : null,
+      c.working.length ? `${tab.kind === "hooks" ? "Running" : "Working"}: ${names(c.working)}` : null,
+      c.done.length ? `${tab.kind === "hooks" ? "Passed" : "Finished, not looked at yet"}: ${names(c.done)}` : null,
+      folded ? "Click: expand history & show this tab" : on ? null : "Click: show this list",
     ].filter(Boolean).join("\n");
-    const icon = (tab, size) => (tab.svg ? svg(tab.svg).size(size).flex_none().text_color(t.accent) : image(tab.image).w(size).h(size).flex_none());
+    const icon = (tab, size) => (tab.svg ? svg(tab.svg).size(size).flex_none().text_color(tab.kind === "hooks" ? "#ffd35a" : t.accent) : image(tab.image).w(size).h(size).flex_none());
     const items = tabs.map((tab) => ({ tab, c: counts(tab.kind, live), on: tab.child === active }));
 
     if (rail) {
@@ -122,7 +167,8 @@ export default class UsagiSessionTabs extends View {
     const digits = (n) => 6 * String(n).length;
     const badgeWidth = (c) => (c.blocked.length ? 13 + digits(c.blocked.length) : 0) + (c.working.length ? 15 + digits(c.working.length) : 0) + (c.done.length ? 15 + digits(c.done.length) : 0);
     const tabWidth = (x, label, cursor) => 26 + (x.on && cursor ? 13 : 0) + (label ? 5 + 8 * x.tab.label.length : 0) + badgeWidth(x.c);
-    const room = (this.width ?? Infinity) - 12 - 4 * (items.length - 1);
+    const foldReserve = showFold ? 26 : 0;
+    const room = (this.width ?? Infinity) - 12 - foldReserve - 4 * Math.max(0, items.length - 1);
     const fits = (label, cursor) => items.reduce((n, x) => n + tabWidth(x, label(x), cursor), 0) <= room;
     const all = () => true, shownOnly = (x) => x.on, none = () => false;
     const [labelled, cursor] = fits(all, true) ? [all, true] : fits(all, false) ? [all, false] : fits(shownOnly, false) ? [shownOnly, false] : [none, false];
@@ -133,8 +179,8 @@ export default class UsagiSessionTabs extends View {
       .children(items.map((x) => {
         const { tab, c, on } = x;
         return h_flex().id(`st-${tab.child}`).h(22).px(5).gap(5).flex_none().items_center().border(2)
-          .border_color(on ? t.accent : alpha(t.border, "70"))
-          .bg(on ? alpha(t.accent, "1c") : alpha(t.background, "6b"))
+          .border_color(on && !folded ? t.accent : alpha(t.border, "70"))
+          .bg(on && !folded ? alpha(t.accent, "1c") : alpha(t.background, "6b"))
           .text_color(on ? t.foreground : t.muted)
           .cursor_pointer().hover((el) => el.bg(t.hover).text_color(t.foreground))
           .tooltip(tipOf(tab, c, on))
@@ -143,6 +189,19 @@ export default class UsagiSessionTabs extends View {
           .child(icon(tab, 12))
           .when(labelled(x), (el) => el.child(div().flex_none().child(tab.label)))
           .children(badges(c));
-      }));
+      }))
+      .when(items.length === 0, (el) => el.child(div().id("st-empty").font_family("Galmuri9").text_size(10).text_color(t.dim).child("页签已全部关闭")))
+      .child(div().flex_1().min_w(0))
+      .when(showFold, (el) => el.child(
+        div().id("st-fold").size(22).flex_none().flex().items_center().justify_center()
+          .border(1).border_color(folded ? alpha(t.accent, "99") : alpha(t.border, "60"))
+          .bg(folded ? alpha(t.accent, "1c") : alpha(t.background, "55"))
+          .text_color(folded ? t.accent : t.dim)
+          .cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.accent))
+          .tooltip(folded ? "Expand history panel (展开历史窗口)" : "Collapse history panel (收起历史窗口)")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click(() => toggleFold())
+          .child(svg(ICON(folded ? "chevron-up" : "chevron-down")).size(10)),
+      ));
   }
 }

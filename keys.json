@@ -3,7 +3,8 @@
     "ctrl-shift-s": "mod.open:session-search",
     "ctrl-shift-r": "layout.toggle:results",
     "ctrl-shift-h": "mod.open:usagi-help",
-    "ctrl-shift-j": "mod.open:usagi-chronicle"
+    "ctrl-shift-j": "mod.open:usagi-chronicle",
+    "ctrl-shift-u": "mod.open:usagi-settings"
   },
   "terminal": {
     "ctrl-v": "smart-paste.paste"

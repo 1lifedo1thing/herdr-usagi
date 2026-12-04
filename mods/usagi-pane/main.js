@@ -6,7 +6,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { panes, agents, props, run, theme, home, appHome, terminals, shared, exec, checking, focused, spaces, layout, openOverlay, readTextFile, window } from "herdr";
-import { battleLine, partyFor, isAgentPane, launched, modelName, ART, alpha, mix, ACTING, ROSTER, familyOf, layerFile, layered } from "./lib.js";
+import { battleLine, partyFor, isAgentPane, launched, modelName, ART, alpha, mix, ACTING, ROSTER, character, facePath, agentKey, layerFile, layered } from "./lib.js";
 import { STAGE } from "./stage.js";
 import { plan, glyphs, isNight, hash, MAX_PARTY, STEP, SLOT_MS } from "./plan.js";
 import { agentIconFor } from "./agent-icons.js";
@@ -103,6 +103,31 @@ const makePlan = (job) => {
 };
 const ASK = "#ffd35a";
 const deedsOf = (terminal) => shared("usagi.deeds")?.terminals?.[terminal] ?? null;
+function hookOf(terminal, now) {
+  const prefs = shared("usagi.prefs");
+  if (!terminal || prefs?.hookEffects === false || prefs?.hookPaneFlash === false) return null;
+  const h = shared("usagi.hooks")?.active?.[terminal];
+  return h && Number(h.until) > now ? h : null;
+}
+function latestActiveHook(now) {
+  const prefs = shared("usagi.prefs");
+  if (prefs?.hookEffects === false || prefs?.hookStageCutin === false) return null;
+  let best = null;
+  for (const h of Object.values(shared("usagi.hooks")?.active ?? {})) {
+    if (h?.terminal && Number(h.until) > now && (!best || Number(h.at) >= Number(best.at))) best = h;
+  }
+  return best;
+}
+function hookFlash(name, h) {
+  if (!h) return null;
+  if (h.status === "blocked" || h.status === "error") {
+    return [`! HOOK 拦截! ${name} 被 ${h.hook} 拦下${h.detail ? `: ${short(h.detail, 36)}` : ""}`, "#ff6b7f", h.status === "error" ? "! 报错" : "! 拦截"];
+  }
+  if (h.status === "running") {
+    return [`⚡ HOOK 触发中: ${h.hook} (${h.event})…`, "#ffd35a", "⚡ HOOK"];
+  }
+  return [`✦ HOOK 放行: ${h.hook}${h.ms != null ? ` (${h.ms}ms)` : ""}`, "#7fe0b8", "✦ 放行"];
+}
 const baseName = (p) => String(p ?? "").split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 const short = (s, n = 48) => (String(s ?? "").length > n ? `${String(s).slice(0, n - 1)}…` : String(s ?? ""));
 
@@ -310,19 +335,22 @@ export default class UsagiPane extends View {
     if (!mine) return div().id(`pane-head-${pane}`).size_full().bg(alpha(t.chrome, "f0"));
     const { ch, st, act } = mine;
     const d = deedsOf(p.terminal);
+    const now = Date.now();
+    const hk = hookOf(p.terminal, now);
+    const hfl = hookFlash(ch.name, hk);
     const asks = Boolean(d?.question) && (st === "done" || st === "idle");
-    const news = flash(ch.name, d, t, Date.now());
+    const news = hfl ? [hfl[0], hfl[1]] : flash(ch.name, d, t, now);
     this.newsShown = Boolean(news);
     const base = battleLine(ch, st, act);
-    const line = asks ? { ...base, text: `${ch.name} asks you:`, detail: d.question.text } : news ? { ...base, text: news[0], detail: null } : base;
+    const line = hfl ? { ...base, text: hfl[0], detail: null } : asks ? { ...base, text: `${ch.name} asks you:`, detail: d.question.text } : news ? { ...base, text: news[0], detail: null } : base;
     const name = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
     const agentIcon = agentIconFor(p);
     const focusedHere = p.focused;
     const chip = this.account(t, p);
-    const lineColor = asks ? ASK : news ? news[1] : st === "blocked" ? t.blocked : st === "done" ? t.done : st === "working" ? mix(t.working, "#ffffff", 0.45) : t.muted;
+    const lineColor = hfl ? hfl[1] : asks ? ASK : news ? news[1] : st === "blocked" ? t.blocked : st === "done" ? t.done : st === "working" ? mix(t.working, "#ffffff", 0.45) : t.muted;
     return h_flex().id(`pane-head-${pane}`).size_full().pl(6).pr(4).gap(6).items_center()
-      .bg(focusedHere ? alpha(t.surface, "f2") : alpha(t.chrome, "f0"))
-      .border_b(2).border_color(focusedHere ? t.accent : alpha(t.border, "80")).text_size(12)
+      .bg(hfl ? alpha(hfl[1], "18") : focusedHere ? alpha(t.surface, "f2") : alpha(t.chrome, "f0"))
+      .border_b(2).border_color(hfl ? hfl[1] : focusedHere ? t.accent : alpha(t.border, "80")).text_size(12)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
       .when(focusedHere, (el) => el.child(svg(ICON("cursor")).size(10).flex_none().text_color(t.accent)))
@@ -334,6 +362,7 @@ export default class UsagiPane extends View {
         .tooltip(line.detail ? `${line.text}\n${line.detail}` : line.text)
         .child(line.detail ? `${line.text}  ${line.detail}` : line.text))
       .child(div().flex_none().max_w(220).truncate().font_family("Galmuri9").text_size(10).text_color(t.dim).child(folder(p.cwd)))
+      .when(Boolean(hfl), (el) => el.child(this.chip(t, `hk-${pane}`, hfl[2], hfl[1], `${hk.hook} (${hk.event})${hk.detail ? `\n${hk.detail}` : ""}`)))
       .when(Boolean(chip), (el) => el.child(chip))
       .when(st === "blocked", (el) => el.child(this.chip(t, `need-${pane}`, "Needs you", t.blocked, "Answer it here (HELP!, Ctrl+Shift+H)")
         .cursor_pointer().hover((s) => s.bg(alpha(t.blocked, "30")))
@@ -418,6 +447,40 @@ export default class UsagiPane extends View {
     }
     const off = Math.round((STAGE.stripWidth - W) * (STAGE.anchor[sceneId] ?? 0.5));
     const rim = alpha(t.foreground, "60");
+    const activeHk = latestActiveHook(ms);
+    const cutin = (() => {
+      if (!activeHk) return null;
+      const allA = agents();
+      const allP = panes();
+      const ag = allA.find((x) => x.address === activeHk.terminal);
+      const pn = allP.find((x) => x.terminal === activeHk.terminal);
+      const hkTab = ag?.tab ?? pn?.tab ?? null;
+      const picks = shared("usagi.party") ?? {};
+      const ch = character(ag ? picks[agentKey(ag, allA)] : picks[`agent:${activeHk.terminal}`] ?? (hkTab ? picks[`tab:${hkTab}`] : null)) ?? ROSTER[0];
+      const spObj = spaces().find((s) => (s.tabs ?? []).some((tb) => tb.id === hkTab));
+      const where = [ag?.space_name || spObj?.name, ag?.tab_name || spObj?.tabs?.find((x) => x.id === hkTab)?.name].filter(Boolean).join(" · ");
+      const fl = hookFlash(ch.name, activeHk);
+      const color = fl[1];
+      const bg = activeHk.status === "blocked" || activeHk.status === "error" ? "#1e0a16ec" : activeHk.status === "running" ? "#1b142aec" : "#0c1f24ec";
+      const goHook = () => {
+        if (ag) run("agent.focus", { terminal: ag.address });
+        else if (pn) run("pane.focus", { pane: pn.pane });
+      };
+      return h_flex().id("stage-hook-cutin").absolute().left(10).top(14).max_w(Math.max(220, W * Z - 20)).h(44).px(8).gap(8).items_center()
+        .bg(bg).border(2).border_color(color).cursor_pointer().hover((s) => s.bg(alpha(color, "28")))
+        .tooltip(`点击跳转到触发 Hook 的 SQUAD 窗口 (${ch.name}${where ? ` · ${where}` : ""})`)
+        .on_click(goHook)
+        .child(div().id("cutin-face").relative().size(30).flex_none().border(2).border_color(ch.color)
+          .when(activeHk.status === "blocked" || activeHk.status === "error", (el) => el.loop("left", { from: -2, to: 2, period: 120 }))
+          .when(activeHk.status === "running", (el) => el.loop("top", { from: -2, to: 1, period: 220 }))
+          .child(image(facePath(ch)).size(26)))
+        .child(v_flex().flex_1().min_w(0).gap(1).overflow_hidden()
+          .child(h_flex().w_full().min_w(0).gap(5).items_center()
+            .child(div().flex_none().px(4).h(13).flex().items_center().bg(color).text_color("#141020").font_family("Galmuri9").text_size(9).child(fl[2]))
+            .child(div().flex_none().font_family("Galmuri9").text_size(10).text_color(ch.color).child(ch.name))
+            .when(Boolean(where), (el) => el.child(div().flex_1().min_w(0).truncate().font_family("Galmuri9").text_size(9).text_color(t.muted).child(`(${where})`))))
+          .child(div().w_full().min_w(0).truncate().font_family("Galmuri9").text_size(10).text_color(color).child(fl[0])));
+    })();
     const strip = div().id("stage-strip").relative().flex_none().w(W * Z).h(STAGE_H).overflow_hidden().border_r(2).border_color(rim)
       .child(image(`mods/usagi-party/scenes/${sceneId}.png`).absolute().left(-off * Z).top(0).w(STAGE.stripWidth * Z).h(STAGE_H))
       .map((el) => (this.pool ? el.children(this.pool) : el.children((sc?.items ?? []).map((item) => {
@@ -427,7 +490,8 @@ export default class UsagiPane extends View {
           .font_family(it.family).text_size(it.text ? it.size * Z : GLYPH_H).line_height(1).whitespace_nowrap();
         if (it.text) box = box.text_color(it.color ?? t.foreground).font_semibold();
         return drawGlyphs(box, it.frames, it.ms, it.stack);
-      }))));
+      }))))
+      .when(Boolean(cutin), (el) => el.child(cutin));
     const title = !sc ? "No squad here" : sc.mode === "battle" ? `TŌBATSU · vs ${sc.foe}` : sc.mode === "victory" ? "VICTORY!"
       : sc.mode === "question" ? "A QUESTION FOR YOU" : `CAMP · ${night ? "night" : "day"}`;
     const color = !sc ? t.dim : sc.mode === "battle" ? t.working : sc.mode === "victory" ? t.done : sc.mode === "question" ? ASK : t.muted;

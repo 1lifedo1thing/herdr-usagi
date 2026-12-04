@@ -2,7 +2,7 @@
 // and bottom command menu (Settings, Add machine). Carries Galmuri fonts, pixel UI icons, and 21 pixel CLI vendor logos.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout, appHome, readTextFile, writeTextFile, checking, nextCommand } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, appHome, readTextFile, writeTextFile, checking, nextCommand, openOverlay } from "herdr";
 import { SCENES } from "./scenes.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -31,20 +31,47 @@ function wasCollapsedByToggle() {
   try { return localStorage.getItem("usagi.sidebar.collapsed") === "1"; } catch { return false; }
 }
 
+function showSessionsAllowed() {
+  const prefs = shared("usagi.prefs");
+  if (prefs !== undefined) return prefs?.historyMenu !== false;
+  try {
+    const raw = localStorage.getItem("usagi.prefs");
+    if (raw) return JSON.parse(raw)?.historyMenu !== false;
+  } catch {}
+  return true;
+}
+
 function toggleSidebar() {
   const folding = !narrow();
   const width = find(layout(), "sidebar")?.size?.px;
   if (folding && typeof width === "number" && width >= 160) setShared("usagi.sidebar.width", width);
   setCollapsedState(folding);
-  for (const id of RAIL_HIDES) if (find(layout(), id)) run(folding ? "layout.hide" : "layout.show", { id });
+  for (const id of RAIL_HIDES) {
+    if (!find(layout(), id)) continue;
+    if (!folding && id === "sessions" && !showSessionsAllowed()) continue;
+    run(folding ? "layout.hide" : "layout.show", { id });
+  }
   const restore = Math.max(168, Math.min(480, Number(shared("usagi.sidebar.width")) || 292));
   run("layout.resize", { id: "sidebar", px: folding ? (window()?.platform === "macos" ? FOLDED_MAC : FOLDED) : restore });
 }
 
 const SCENE_EVERY = 3600000;
 const SCENE_RE = /"image":\s*"backgrounds\/usagi-pixel-[a-z-]+\.png"/;
+function pinnedScene() {
+  const prefs = shared("usagi.prefs");
+  if (prefs !== undefined) return prefs?.scene ?? null;
+  try {
+    const raw = localStorage.getItem("usagi.prefs");
+    if (raw) return JSON.parse(raw)?.scene ?? null;
+  } catch {}
+  return null;
+}
+
 const sceneIndex = () => {
-  const n = Math.floor(Date.now() / SCENE_EVERY) + (Number(shared("usagi.scene.offset")) || 0);
+  const offset = Number(shared("usagi.scene.offset")) || 0;
+  const picked = pinnedScene();
+  const base = picked ? SCENES.findIndex((s) => s.id === picked) : -1;
+  const n = (base >= 0 ? base : Math.floor(Date.now() / SCENE_EVERY)) + offset;
   return ((n % SCENES.length) + SCENES.length) % SCENES.length;
 };
 const scenePath = (sc) => `backgrounds/usagi-pixel-${sc.id}.png`;
@@ -87,6 +114,9 @@ export default class UsagiChrome extends View {
     this.applying = false;
     cx.spawn(async (cx) => this.applyScene(cx));
     cx.timer.every(60000, (cx) => cx.spawn(async (cx) => this.applyScene(cx)));
+    cx.timer.every(500, (cx) => {
+      if (SCENES[sceneIndex()]?.id !== this.applied) cx.spawn(async (cx) => this.applyScene(cx));
+    });
     cx.spawn(async (cx) => {
       for (;;) if (String(await nextCommand()).endsWith("next-scene")) this.nextScene(cx);
     });
@@ -133,13 +163,18 @@ export default class UsagiChrome extends View {
     const macos = window()?.platform === "macos";
     if (!checking() && !collapsed && wasCollapsedByToggle() && !props()?.footer) {
       setCollapsedState(false);
-      for (const id of RAIL_HIDES) if (find(layout(), id)) run("layout.show", { id });
+      for (const id of RAIL_HIDES) {
+        if (!find(layout(), id)) continue;
+        if (id === "sessions" && !showSessionsAllowed()) continue;
+        run("layout.show", { id });
+      }
     }
     if (!checking() && collapsed && macos && !props()?.footer && find(layout(), "sidebar")?.size?.px === 92) {
       run("layout.resize", { id: "sidebar", px: FOLDED_MAC });
     }
     if (props()?.footer) {
-      const row = (id, icon, label, action) => h_flex().id(id).h(26).px(collapsed ? 0 : 6).gap(collapsed ? 0 : 8).items_center()
+      const fxOn = shared("usagi.prefs")?.hookEffects !== false;
+      const row = (id, icon, label, action) => h_flex().id(id).h(24).px(collapsed ? 0 : 6).gap(collapsed ? 0 : 8).items_center()
         .when(collapsed, (el) => el.justify_center().tooltip(label))
         .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.accent)).cursor_pointer()
         .on_click(action)
@@ -148,6 +183,8 @@ export default class UsagiChrome extends View {
       return v_flex().size_full().px(collapsed ? 4 : 6).py(4).gap(2).text_size(12).justify_center().overflow_hidden()
         .child(row("settings", "settings", "Settings", () => run("app.settings"))
           .when(Boolean(updates().app.ready), (el) => el.child(div().size(6).flex_none().bg(t.accent))))
+        .child(row("usagi-settings", "bolt", "Usagi Settings", () => openOverlay({ mod: "usagi-settings", kind: "dialog", width: 740, height: 540, frame: "none", props: {} }))
+          .when(fxOn && !collapsed, (el) => el.child(div().size(5).flex_none().bg("#ffd35a"))))
         .child(row("machine", "plus", "Add machine", () => run("mod.open", { name: "machine-add" })));
     }
     const day = Math.floor((dayOf(Date.now()) - this.start) / DAY) + 1;
@@ -175,7 +212,7 @@ export default class UsagiChrome extends View {
         .when(showTitle, (el) => el.child(v_flex().flex_1().min_w(0).gap(2).overflow_hidden()
           .child(div().min_w(0).truncate().font_family("Galmuri14").text_size(15).text_color(t.foreground).child("HERDR"))
           .child(h_flex().id("usagi-days").min_w(0).gap(4).items_center().cursor_pointer().hover((s) => s.opacity(0.8))
-            .tooltip(`Yaha! Journey began ${ymd(this.start)}\nScene: ${sc.name} (changes every hour)\nClick: next scene`)
+            .tooltip(`Yaha! Journey began ${ymd(this.start)}\nScene: ${sc.name} (${pinnedScene() ? "pinned in Usagi Settings" : "changes every hour"})\nClick: next scene`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => this.nextScene(cx))
             .child(svg(ICON(night ? "moon" : "sun")).size(10).flex_none().text_color(night ? "#c8d4ff" : t.accent))

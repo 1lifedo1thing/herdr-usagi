@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ROSTER, SCENE_IDS, characterFor, familyOf, frames, layered } from "./lib.js";
+import { ROSTER, SCENE_IDS, characterFor, familyOf, frames, layered, detectScreenHook } from "./lib.js";
 import { STAGE } from "./stage.js";
 import { plan, pastime } from "./plan.js";
 import { SCENES } from "../usagi-chrome/scenes.js";
@@ -162,6 +162,22 @@ test("battle exposes heads matching ring placement and layered() collapses const
     " ",
     String.fromCodePoint(0xf0002) + String.fromCodePoint(0xf0011),
   ]);
+
+  const hurt = frames("hurt", true);
+  assert.deepEqual(hurt, { list: [String.fromCodePoint(0xec01), String.fromCodePoint(0xec02)], ms: 140 });
+  const guard = frames("guard", true);
+  assert.deepEqual(guard, { list: [String.fromCodePoint(0xec03), String.fromCodePoint(0xec04)], ms: 220 });
+
+  const blk = detectScreenHook("...\x1b[31mStop hook blocked termination\x1b[0m: [DISCIPLINE_CHECK] verify first");
+  assert.equal(blk?.status, "blocked");
+  assert.equal(blk?.event, "Stop");
+  assert.equal(blk?.hook, "discipline_check");
+  assert.match(blk?.log ?? "", /Stop hook blocked termination/);
+  const runH = detectScreenHook("Stop hook blocked: older\nRunning PreToolUse hook: lint-check");
+  assert.equal(runH?.status, "running");
+  assert.equal(runH?.event, "PreToolUse");
+  assert.match(runH?.log ?? "", /Running PreToolUse hook/);
+  assert.equal(detectScreenHook("normal output line"), null);
 });
 
 console.log(`all passed (${ok})`);

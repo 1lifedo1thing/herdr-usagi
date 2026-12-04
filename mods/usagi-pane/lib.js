@@ -51,9 +51,17 @@ const ANIMS = {
   alert_l: [0xe04a, 2, 380],
 };
 const LOOKS = { test: "cast", build: "write", git: "cast", install: "read", delete: "cast", search: "read", plan: "read", wait: "stand", media: "summon" };
+const BATTLE_ANIMS = {
+  hurt: [0xec01, 2, 140],
+  guard: [0xec03, 2, 220],
+};
 export const ART = { height: 32, stage: 80, solo: 36, scale: 2 };
 
 export function frames(anim, solo) {
+  if (BATTLE_ANIMS[anim]) {
+    const [base, n, ms] = BATTLE_ANIMS[anim];
+    return { list: Array.from({ length: n }, (_, i) => String.fromCodePoint(base + i)), ms };
+  }
   const [base, n, ms] = ANIMS[anim] ?? ANIMS[LOOKS[anim]] ?? ANIMS.stand;
   const first = base + (solo ? 0x400 : 0);
   return { list: Array.from({ length: n }, (_, i) => String.fromCodePoint(first + i)), ms };
@@ -237,6 +245,29 @@ export function screenStatus(screen) {
   if (/Do you want to (?:proceed|make this edit|create|allow|run)|Allow (?:once|always)|❯\s*1\.\s*Yes\b/i.test(tail)) return "blocked";
   if (/esc to interrupt/i.test(tail) || lines.some((l) => SPINNER.test(l))) return "working";
   return "idle";
+}
+
+export function detectScreenHook(screen) {
+  const lines = String(screen ?? "").split(/\r?\n/).slice(-24).map((l) => l.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""));
+  const excerpt = () => lines
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim())
+    .slice(-12)
+    .join("\n") || null;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    const blk = line.match(/(Stop|PreToolUse|PostToolUse|SessionStart|UserPromptSubmit)\s+hook\s+blocked(?:\s+termination)?(?::\s*([^\n]{1,90}))?/i);
+    if (blk) {
+      const detail = clean(blk[2] ?? "");
+      const tag = detail.match(/\[([A-Z0-9_-]{3,32})\]/);
+      return { hook: tag ? tag[1].toLowerCase() : `${blk[1].toLowerCase()}-hook`, event: blk[1], status: "blocked", detail: detail || "Hook blocked termination", log: excerpt() };
+    }
+    const runM = line.match(/Running\s+(Stop|PreToolUse|PostToolUse|SessionStart|UserPromptSubmit)\s+hook(?::\s*([^\n]{1,60}))?/i);
+    if (runM) {
+      return { hook: clean(runM[2] ?? "") || `${runM[1].toLowerCase()}-hook`, event: runM[1], status: "running", detail: "Running hook…", log: excerpt() };
+    }
+  }
+  return null;
 }
 
 export const isAgentPane = (q) => /claude|codex/i.test(`${q?.app ?? ""} ${q?.program?.key ?? ""}`);
