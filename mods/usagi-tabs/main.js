@@ -1,10 +1,11 @@
 // Usagi Tabs: pixel inventory tab bar with 18 Usagi/Chiikawa faces, project color bar, smart unnamed titles (names.js),
 // "+N" overflow popup, Files/Changes toggles, and cross-platform macOS + Windows session cache paths.
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, panes, terminals, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, appHome, home, readTextFile, exec, checking } from "herdr";
-import { character, facePath, entriesFor, canCommitParty, settle, alpha, mix } from "./lib.js";
+import { character, protagonistOf, facePath, entriesFor, canCommitParty, settle, alpha, mix } from "./lib.js";
 import { isUnnamed, tabFacts, projectColor, unnamedTip } from "./names.js";
+import { HUD_HOLD_MS, HUD_LEAVE_MS, zoomPercent, zoomDirection, zoomMeter, zoomTone, zoomCopy, hudPlacement } from "./zoom.js";
 
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
 const JOBS_FILE = `${appHome()}/mods/usagi-party/jobs.json`;
@@ -29,16 +30,29 @@ const MORE_W = 58;
 const TAB_GUESS = 200;
 const STATUS_MARK = { working: "◐", blocked: "!", done: "★" };
 const moreListHeight = (n) => Math.min(n, 12) * 40;
+const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
 
 export default class UsagiTabs extends View {
   init(_props, cx) {
-    if (_props?.overflow) return;
+    const p = props() ?? _props;
+    if (p?.overflow) return;
+    if (p?.zoomHud) {
+      this.alive = true;
+      this.overlayId = p.overlay ?? null;
+      this.hudHovered = false;
+      this.hudDismissGen = 0;
+      this.scheduleHudDismiss(HUD_HOLD_MS, cx);
+      return;
+    }
     this.pressed = null;
     this.stripW = null;
     this.tabW = {};
     this.jobs = {};
     this.jobsLoaded = false;
     this.prefsWaitDone = false;
+    this.lastZoomPct = zoomPercent(settings()?.zoom);
+    this.zoomOverlayId = null;
+    this.zoomSeq = 0;
     if (!checking()) cx.timer.after(600, (cx) => { this.prefsWaitDone = true; cx.notify(); });
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOBS_FILE).catch(() => null);
@@ -128,9 +142,145 @@ export default class UsagiTabs extends View {
       .child(v_flex().id("more-list").h(moreListHeight(tabs.length)).flex_none().overflow_y_scrollbar().children(tabs.map(row)));
   }
 
+  close() {
+    this.alive = false;
+    if (this.zoomOverlayId) {
+      closeOverlay(this.zoomOverlayId);
+      this.zoomOverlayId = null;
+    }
+  }
+
+  scheduleHudDismiss(ms, cx) {
+    const gen = ++this.hudDismissGen;
+    if (checking()) return;
+    cx.timer.after(ms, () => {
+      if (!this.alive || this.hudHovered || gen !== this.hudDismissGen) return;
+      const id = this.overlayId ?? props()?.overlay;
+      if (id) closeOverlay(id);
+    });
+  }
+
+  showZoomHud(prevPct, pct) {
+    const dir = zoomDirection(prevPct, pct);
+    const seq = ++this.zoomSeq;
+    const zoom = Number(settings()?.zoom) || 1;
+    const vp = globalThis.window?.viewport_size?.();
+    const pos = hudPlacement({
+      viewportW: vp?.width,
+      viewportH: vp?.height,
+      zoom,
+      hasWindowButtons: Boolean(window()?.buttons),
+    });
+    const prevId = this.zoomOverlayId;
+    if (prevId) {
+      closeOverlay(prevId);
+      this.zoomOverlayId = null;
+    }
+    this.zoomOverlayId = openOverlay({
+      mod: "usagi-tabs",
+      kind: "window",
+      frame: "none",
+      width: pos.width,
+      height: pos.height,
+      at: { x: pos.x, y: pos.y },
+      props: { zoomHud: { pct, prevPct, dir, seq } },
+    });
+  }
+
+  renderZoomHud(t) {
+    const p = props() ?? {};
+    if (p.overlay) this.overlayId = p.overlay;
+    const info = p.zoomHud ?? {};
+    const pct = Number.isFinite(info.pct) ? info.pct : zoomPercent(settings()?.zoom);
+    const dir = info.dir ?? "same";
+    const lang = shared("usagi.prefs")?.lang === "zh-CN" ? "zh-CN" : "en";
+    const lead = protagonistOf(shared("usagi.prefs")?.protagonist);
+    const tone = zoomTone(dir, pct);
+    const copy = zoomCopy(dir, lang);
+    const meter = zoomMeter(pct);
+    const edge = tone.accent;
+    const stop = (_e, cx) => cx.stop_propagation();
+    const stepBtn = (id, label, cmd, tip, wide = false) => div().id(id)
+      .h(18).when(wide, (el) => el.px(5)).when(!wide, (el) => el.w(18))
+      .flex_none().flex().items_center().justify_center().cursor_pointer()
+      .border(1).border_color(alpha(edge, "70")).bg(alpha(t.background, "92"))
+      .font_family("Galmuri9").text_size(9).text_color(t.foreground)
+      .hover((s) => s.bg(alpha(edge, "34")).border_color(edge).text_color(edge))
+      .tooltip(tip)
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); run(cmd); })
+      .child(label);
+
+    const root = h_flex().id("usagi-zoom-hud").relative().size_full().px(10).py(8).gap(10).items_center()
+      .bg(t.popover).border(2).border_color(edge).overflow_hidden().cursor_pointer()
+      .tooltip(copy.tipDismiss)
+      .on_hover((hovered, cx) => {
+        this.hudHovered = Boolean(hovered);
+        if (hovered) this.hudDismissGen++;
+        else this.scheduleHudDismiss(HUD_LEAVE_MS, cx);
+      })
+      .on_mouse_down("left", stop)
+      .on_click(() => { const id = this.overlayId ?? props()?.overlay; if (id) closeOverlay(id); });
+
+    if (globalThis.window?.paint_path) {
+      root.child(globalThis.window.paint_path(
+        RECT(),
+        Background.linear_gradient(180, mix(t.popover, edge, 0.14), mix(t.popover, "#000000", 0.36)),
+      ).absolute().top(0).left(0).size_full());
+    }
+
+    const portrait = div().id("zh-face").relative().size(38).flex_none()
+      .border(2).border_color(lead.color || edge).bg(alpha(t.background, "b8"))
+      .flex().items_center().justify_center()
+      .when(dir === "in", (el) => el.loop("top", { from: -2, to: 1, period: 240 }))
+      .when(dir === "out", (el) => el.loop("top", { from: 0, to: 2, period: 300 }))
+      .child(image(facePath(lead)).size(32));
+
+    const bar = h_flex().w_full().h(7).gap(2).items_center()
+      .children(Array.from({ length: meter.total }, (_, i) => {
+        const lit = i < meter.filled;
+        const isBase = i === meter.baseIndex;
+        return div().flex_1().h(isBase ? 7 : 5)
+          .bg(lit ? edge : alpha(t.foreground, "20"))
+          .when(isBase, (el) => el.border(1).border_color(lit ? "#fff9e0" : alpha(t.accent, "88")));
+      }));
+
+    const right = v_flex().flex_1().min_w(0).gap(4).overflow_hidden()
+      .child(h_flex().w_full().min_w(0).gap(4).items_center()
+        .child(div().flex_none().font_family("Galmuri14").text_size(20).line_height(1).text_color(edge).child(`${pct}%`))
+        .child(div().id("zh-spark").flex_none().font_family("Galmuri9").text_size(10).text_color(edge)
+          .frames(dir === "reset" ? ["★", "✦"] : dir === "in" ? ["✦", "✧"] : ["✧", "·"], 260))
+        .child(div().flex_1())
+        .child(stepBtn("zh-out", "-", "app.zoom_out", copy.tipMinus))
+        .when(pct !== 100, (el) => el.child(stepBtn("zh-reset", copy.resetLabel, "app.zoom_reset", copy.tipReset, true)))
+        .child(stepBtn("zh-in", "+", "app.zoom_in", copy.tipPlus)))
+      .child(bar)
+      .child(h_flex().w_full().min_w(0).gap(6).items_center().font_family("Galmuri9").text_size(9)
+        .child(div().flex_none().text_color(edge).child(copy.badge))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(lead.cry ?? "")));
+
+    return root
+      .child(div().absolute().top(2).left(2).right(2).bottom(2).border(1).border_color(alpha(edge, "44")))
+      .child(div().absolute().top(3).left(3).size(3).bg(edge))
+      .child(div().absolute().top(3).right(3).size(3).bg(edge))
+      .child(div().absolute().bottom(3).left(3).size(3).bg(edge))
+      .child(div().absolute().bottom(3).right(3).size(3).bg(edge))
+      .child(portrait)
+      .child(right);
+  }
+
   render(cx) {
     const t = theme();
     if (props()?.overflow) return this.overflowList(t, props().overflow);
+    if (props()?.zoomHud) return this.renderZoomHud(t);
+    const curZoomPct = zoomPercent(settings()?.zoom);
+    if (!checking() && this.lastZoomPct != null && curZoomPct !== this.lastZoomPct) {
+      const prevZoomPct = this.lastZoomPct;
+      this.lastZoomPct = curZoomPct;
+      this.showZoomHud(prevZoomPct, curZoomPct);
+    } else if (this.lastZoomPct == null) {
+      this.lastZoomPct = curZoomPct;
+    }
     const sp = spaces();
     if (Object.keys(this.tabW).length > 64) {
       const liveTabs = new Set(sp.flatMap((s) => (s.tabs ?? []).map((tb) => tb.id)));
