@@ -3,15 +3,16 @@
 //       via watchFolder() + readTextFile(), merges zero-config screen hook events from usagi-party, and publishes
 //       shared("usagi.hooks").
 //   props.detail || props.overlay (dialog mode): Usagi-themed 16-bit JRPG Hook Log Detail Popup displaying full
-//       hook metadata and selectable stdout/stderr/screen logs with 1-click Copy Log & Copy JSON buttons.
+//       hook metadata and scrollable/selectable normal-font logs with 1-click Copy Log & Copy JSON buttons.
 //   default (visible [Hooks] tab in History stack): clean list of triggered Hook records linked to each SQUAD
 //       character/window, with a right-side pixel log button opening the Hook Log Detail Popup.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
-import { h_flex, v_flex, TextView } from "gpui-base";
+import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
 import { agents, panes, spaces, appHome, home, readTextFile, watchFolder, run, theme, shared, setShared, props, layout, openOverlay, closeOverlay, checking, window } from "herdr";
 import { MAX_RECENT, parseHookLines, reduceHooks, formatHookLog, formatTimestamp, normalizePrefs, DEFAULT_PREFS } from "./logic.js";
 
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
 const DATA = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
   : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
     : `${home()}/.local/share/herdr-sessions`;
@@ -26,6 +27,7 @@ const mix = (a, b, k) => {
 const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const currentLang = () => (shared("usagi.prefs")?.lang === "zh-CN" ? "zh-CN" : "en");
 
 const CHAR_META = {
   usagi: { name: "Usagi", color: "#ffe066" },
@@ -59,10 +61,61 @@ const EVENT_ZH = {
 };
 
 const STATUS_STYLE = {
-  running: { label: "⚡ 触发中", color: "#ffd35a", bg: "#ffd35a1e" },
-  blocked: { label: "! 被拦截", color: "#ff6b7f", bg: "#ff6b7f22" },
-  error: { label: "! 报错", color: "#ff6b7f", bg: "#ff6b7f22" },
-  allow: { label: "✦ 已放行", color: "#7fe0b8", bg: "#7fe0b81c" },
+  running: { en: "⚡ Firing", zh: "⚡ 触发中", color: "#ffd35a", bg: "#ffd35a1e" },
+  blocked: { en: "! Blocked", zh: "! 被拦截", color: "#ff6b7f", bg: "#ff6b7f22" },
+  error: { en: "! Error", zh: "! 报错", color: "#ff6b7f", bg: "#ff6b7f22" },
+  allow: { en: "✦ Passed", zh: "✦ 已放行", color: "#7fe0b8", bg: "#7fe0b81c" },
+};
+
+const STR = {
+  en: {
+    unknownWin: "Unknown window",
+    noLogsTitle: "No hook logs yet",
+    noLogsHint: "When a window fires a hook, click its right-side log button to inspect and copy.",
+    noEventsTitle: "No hook events yet",
+    noEventsHint: "Triggered hooks will appear here automatically.",
+    event: "Event",
+    time: "Time",
+    duration: "Duration",
+    exit: "Exit",
+    copyLog: "Copy Log",
+    copyJson: "Copy JSON",
+    goWin: "Go to terminal",
+    popupHint: "Selectable · Esc close",
+    copiedLog: "✓ Copied log to clipboard",
+    copiedJson: "✓ Copied JSON to clipboard",
+    copyFail: (m) => `Copy failed: ${m}`,
+    logBtnTip: "View & copy hook log",
+    tipWindow: "SQUAD window",
+    tipStatus: "Status",
+    tipDetail: "Detail",
+    tipLive: "Click row to focus window · Click right button to view & copy log",
+    tipClosed: "Click right button to view & copy log",
+  },
+  "zh-CN": {
+    unknownWin: "未知窗口",
+    noLogsTitle: "暂无 Hook 触发日志",
+    noLogsHint: "当窗口触发 Hook 后，点击记录右侧日志按钮即可查看与复制",
+    noEventsTitle: "暂无 Hook 触发记录",
+    noEventsHint: "当窗口触发 Hook 时会自动显示在这里",
+    event: "事件",
+    time: "时间",
+    duration: "耗时",
+    exit: "退出码",
+    copyLog: "复制日志",
+    copyJson: "复制 JSON",
+    goWin: "跳转窗口",
+    popupHint: "可划选文本 · Esc 关闭",
+    copiedLog: "✓ 已复制日志到剪贴板",
+    copiedJson: "✓ 已复制 JSON 到剪贴板",
+    copyFail: (m) => `复制失败: ${m}`,
+    logBtnTip: "查看 Hook 触发日志 · 可复制",
+    tipWindow: "所属 SQUAD 窗口",
+    tipStatus: "状态",
+    tipDetail: "说明",
+    tipLive: "点击本行跳转到该乌萨奇窗口 · 点击右侧按钮查看并复制日志",
+    tipClosed: "点击右侧按钮查看并复制日志",
+  },
 };
 
 function find(node, id) {
@@ -87,10 +140,24 @@ export default class UsagiHooks extends View {
     this.lastScreenSig = null;
     this.copyNote = null;
     this.copyGen = 0;
+    this.logEditor = null;
+    this.lastLogText = null;
     if (props()?.detail || props()?.overlay) {
       this.handle = cx.focus_handle();
       this.handle.focus();
-      if (!checking()) cx.timer.after(200, () => { if (this.alive) this.handle.focus(); });
+      if (!checking()) {
+        this.logEditor = EditorState.new({
+          language: "text",
+          value: "",
+          font_family: NORMAL_FONT(),
+          font_size: 12.5,
+          line_numbers: false,
+          folding: false,
+          readonly: true,
+          soft_wrap: true,
+        });
+        cx.timer.after(200, () => { if (this.alive) this.handle.focus(); });
+      }
       return;
     }
     if (checking()) return;
@@ -125,6 +192,8 @@ export default class UsagiHooks extends View {
   close() {
     this.alive = false;
     this.expiryGen++;
+    try { this.logEditor?.release(); } catch {}
+    this.logEditor = null;
   }
 
   dismiss() {
@@ -257,12 +326,13 @@ export default class UsagiHooks extends View {
     });
   }
 
-  copyText(text, label, cx) {
+  copyText(text, kind, cx) {
+    const s = STR[currentLang()];
     try {
       cx.write_to_clipboard(text);
-      this.copyNote = { text: `✓ 已复制${label}到剪贴板`, tone: "ok" };
+      this.copyNote = { text: kind === "json" ? s.copiedJson : s.copiedLog, tone: "ok" };
     } catch (e) {
-      this.copyNote = { text: `复制失败: ${String(e?.message ?? e).slice(0, 48)}`, tone: "warn" };
+      this.copyNote = { text: s.copyFail(String(e?.message ?? e).slice(0, 48)), tone: "warn" };
     }
     const gen = ++this.copyGen;
     cx.notify();
@@ -306,10 +376,14 @@ export default class UsagiHooks extends View {
   }
 
   renderDetail(t) {
+    const lang = currentLang();
+    const zh = lang === "zh-CN";
+    const s = STR[lang];
     const squad = this.squadMembers();
     const ev = props()?.detail ?? shared("usagi.hooks")?.recent?.[0] ?? null;
     const root = v_flex().id("usagi-hook-detail").track_focus(this.handle).size_full().min_h(0).p(14).gap(8)
       .text_color(t.foreground).text_size(12)
+      .on_mouse_down("left", () => this.handle.focus())
       .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.dismiss(); } });
 
     if (!ev) {
@@ -321,17 +395,22 @@ export default class UsagiHooks extends View {
             .font_family("Galmuri9").text_size(10).text_color(t.dim).cursor_pointer()
             .hover((s) => s.border_color(t.accent).text_color(t.accent))
             .on_click(() => this.dismiss()).child("Esc")))
-        .child(v_flex().flex_1().items_center().justify_center().gap(6)
-          .child(div().font_family("Galmuri9").text_size(11).text_color(t.muted).child("暂无 Hook 触发日志"))
-          .child(div().font_family("Galmuri9").text_size(10).text_color(t.dim).child("当窗口触发 Hook 后，点击记录右侧日志按钮即可查看与复制")));
+        .child(v_flex().flex_1().items_center().justify_center().gap(6).font_family(NORMAL_FONT())
+          .child(div().text_size(13).text_color(t.muted).child(s.noLogsTitle))
+          .child(div().text_size(12).text_color(t.dim).child(s.noLogsHint)));
     }
 
     const st = STATUS_STYLE[ev.status] ?? STATUS_STYLE.allow;
+    const stLabel = zh ? st.zh : st.en;
     const who = props()?.who ?? this.whoFor(ev.terminal, squad);
-    const evZh = EVENT_ZH[ev.event] ?? ev.event;
+    const evLabel = zh && EVENT_ZH[ev.event] ? `${ev.event} (${EVENT_ZH[ev.event]})` : ev.event;
     const live = this.isLive(ev.terminal);
-    const formatted = formatHookLog(ev, who);
+    const formatted = formatHookLog(ev, who, lang);
     const face = who?.charId ? `mods/usagi-party/faces/${who.charId}.png` : "mods/usagi-party/faces/usagi.png";
+    if (this.logEditor && this.lastLogText !== formatted.plain) {
+      this.lastLogText = formatted.plain;
+      this.logEditor.set_value(formatted.plain);
+    }
 
     const head = h_flex().flex_none().h(38).gap(10).items_center()
       .child(div().size(34).flex_none().border(2).border_color(who?.color ?? st.color).bg(alpha(t.background, "c0"))
@@ -340,35 +419,37 @@ export default class UsagiHooks extends View {
         .child(h_flex().w_full().min_w(0).gap(6).items_center()
           .child(div().flex_1().min_w(0).truncate().font_family("Galmuri14").text_size(13).text_color(t.accent).child(`HOOK LOG · ${ev.hook}`))
           .child(div().flex_none().px(5).h(16).flex().items_center().border(1).border_color(st.color).bg(st.bg)
-            .font_family("Galmuri9").text_size(9).text_color(st.color).child(st.label)))
+            .font_family("Galmuri9").text_size(9).text_color(st.color).child(stLabel)))
         .child(div().w_full().min_w(0).truncate().font_family("Galmuri9").text_size(10).text_color(who?.color ?? t.muted)
-          .child(`${who?.name ?? "未知窗口"}${who?.where ? ` · ${who.where}` : ""}${ev.terminal ? ` (${ev.terminal})` : ""}`)))
+          .child(`${who?.name ?? s.unknownWin}${who?.where ? ` · ${who.where}` : ""}${ev.terminal ? ` (${ev.terminal})` : ""}`)))
       .child(div().id("hkd-esc").flex_none().px(6).py(2).border(1).border_color(alpha(t.border, "80"))
         .font_family("Galmuri9").text_size(10).text_color(t.dim).cursor_pointer()
         .hover((s) => s.border_color(t.accent).text_color(t.accent))
         .on_click(() => this.dismiss()).child("Esc"));
 
     const meta = h_flex().w_full().flex_none().gap(5).items_center().overflow_hidden()
-      .child(this.metaChip(t, "事件", `${ev.event} (${evZh})`, t.accent))
-      .child(this.metaChip(t, "时间", formatTimestamp(ev.at)))
-      .when(ev.ms != null, (el) => el.child(this.metaChip(t, "耗时", `${ev.ms}ms`)))
-      .when(ev.exitCode != null, (el) => el.child(this.metaChip(t, "退出码", String(ev.exitCode), ev.exitCode === 0 ? "#7fe0b8" : "#ff6b7f")));
+      .child(this.metaChip(t, s.event, evLabel, t.accent))
+      .child(this.metaChip(t, s.time, formatTimestamp(ev.at)))
+      .when(ev.ms != null, (el) => el.child(this.metaChip(t, s.duration, `${ev.ms}ms`)))
+      .when(ev.exitCode != null, (el) => el.child(this.metaChip(t, s.exit, String(ev.exitCode), ev.exitCode === 0 ? "#7fe0b8" : "#ff6b7f")));
 
-    const logBox = v_flex().id("hkd-log-box").flex_1().min_h(0).w_full().p(4).overflow_y_scrollbar()
-      .border(1).border_color(alpha(t.border, "55")).bg(alpha(t.background, "96"))
-      .text_size(11).text_color(t.foreground)
-      .child(TextView.markdown("hkd-log-md", formatted.markdown).selectable(true).raw_html(false));
+    const logBox = div().id("hkd-log-box").flex_1().min_h(0).w_full().overflow_hidden()
+      .border(1).border_color(alpha(t.border, "60")).bg(alpha(t.background, "c8"))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(this.logEditor
+        ? Editor.new(this.logEditor).size_full()
+        : div().p(8).font_family(NORMAL_FONT()).text_size(12.5).text_color(t.foreground).child(formatted.plain));
 
     const noteLine = h_flex().h(14).flex_none().items_center().font_family("Galmuri9").text_size(10)
       .text_color(this.copyNote?.tone === "warn" ? t.blocked : t.done)
       .child(this.copyNote?.text ?? "");
 
     const foot = h_flex().h(28).flex_none().gap(6).items_center().border_t(1).border_color(alpha(t.border, "50")).pt(6)
-      .child(this.actionBtn(t, "hkd-copy-log", "复制日志", "quill", (cx) => this.copyText(formatted.plain, "日志", cx), true))
-      .child(this.actionBtn(t, "hkd-copy-json", "复制 JSON", null, (cx) => this.copyText(formatted.rawJson, " JSON ", cx), false))
-      .when(live, (el) => el.child(this.actionBtn(t, "hkd-go", "跳转窗口", "monitor", () => { this.go(ev.terminal); this.dismiss(); }, false)))
+      .child(this.actionBtn(t, "hkd-copy-log", s.copyLog, "quill", (cx) => this.copyText(formatted.plain, "log", cx), true))
+      .child(this.actionBtn(t, "hkd-copy-json", s.copyJson, null, (cx) => this.copyText(formatted.rawJson, "json", cx), false))
+      .when(live, (el) => el.child(this.actionBtn(t, "hkd-go", s.goWin, "monitor", () => { this.go(ev.terminal); this.dismiss(); }, false)))
       .child(div().flex_1())
-      .child(div().flex_none().font_family("Galmuri9").text_size(9).text_color(t.dim).child("可划选文本 · Esc 关闭"));
+      .child(div().flex_none().font_family("Galmuri9").text_size(9).text_color(t.dim).child(s.popupHint));
 
     return this.frame(t, root)
       .child(head)
@@ -379,20 +460,24 @@ export default class UsagiHooks extends View {
   }
 
   eventRow(t, ev, i, isActive, squad) {
+    const lang = currentLang();
+    const zh = lang === "zh-CN";
+    const s = STR[lang];
     const st = STATUS_STYLE[ev.status] ?? STATUS_STYLE.allow;
+    const stLabel = zh ? st.zh : st.en;
     const who = this.whoFor(ev.terminal, squad);
-    const evZh = EVENT_ZH[ev.event] ?? ev.event;
+    const evShort = zh && EVENT_ZH[ev.event] ? EVENT_ZH[ev.event] : ev.event;
     const tip = [
-      `${ev.hook} (${ev.event} · ${evZh})`,
-      `所属 SQUAD 窗口: ${who?.name ? `${who.name} · ${who.where}` : ev.terminal || "未知"}`,
-      `状态: ${st.label}${ev.ms != null ? ` · 耗时 ${ev.ms}ms` : ""}`,
-      ev.detail ? `说明: ${ev.detail}` : null,
-      who?.live ? "点击本行跳转到该乌萨奇窗口 · 点击右侧按钮查看并复制日志" : "点击右侧按钮查看并复制日志",
+      `${ev.hook} (${zh && EVENT_ZH[ev.event] ? `${ev.event} · ${EVENT_ZH[ev.event]}` : ev.event})`,
+      `${s.tipWindow}: ${who?.name ? `${who.name} · ${who.where}` : ev.terminal || s.unknownWin}`,
+      `${s.tipStatus}: ${stLabel}${ev.ms != null ? ` · ${ev.ms}ms` : ""}`,
+      ev.detail ? `${s.tipDetail}: ${ev.detail}` : null,
+      who?.live ? s.tipLive : s.tipClosed,
     ].filter(Boolean).join("\n");
     return h_flex().id(`hk-ev-${i}`).w_full().min_w(0).flex_none().pr(4).py(4).gap(5).items_center().overflow_hidden()
       .border(1).border_color(isActive ? st.color : alpha(t.border, "48"))
       .bg(isActive ? st.bg : alpha(t.background, "38"))
-      .when(Boolean(who?.live), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => this.go(ev.terminal)))
+      .when(Boolean(who?.live), (el) => el.cursor_pointer().hover((el2) => el2.bg(t.hover)).on_click(() => this.go(ev.terminal)))
       .tooltip(tip)
       .child(div().w(3).h(34).flex_none().bg(who?.color ?? st.color))
       .child(div().relative().size(24).flex_none().border(1).border_color(who?.color ?? st.color).bg(alpha(t.background, "90"))
@@ -400,21 +485,21 @@ export default class UsagiHooks extends View {
         .when(!who?.charId, (el) => el.flex().items_center().justify_center().child(svg(ICON("bolt")).size(12).text_color(st.color))))
       .child(v_flex().flex_1().min_w(0).gap(2).overflow_hidden()
         .child(h_flex().w_full().min_w(0).gap(4).items_center()
-          .child(div().flex_none().font_family("Galmuri9").text_size(10).text_color(who?.color ?? t.accent).child(who?.name ?? "未知窗口"))
+          .child(div().flex_none().font_family("Galmuri9").text_size(10).text_color(who?.color ?? t.accent).child(who?.name ?? s.unknownWin))
           .when(Boolean(who?.where), (el) => el.child(div().flex_1().min_w(0).truncate().font_family("Galmuri9").text_size(9).text_color(t.dim).child(who.where)))
           .child(h_flex().flex_none().px(4).h(13).gap(2).items_center().border(1).border_color(st.color).bg(st.bg)
             .font_family("Galmuri9").text_size(9).text_color(st.color)
             .when(ev.status === "running", (el) => el.child(div().frames(["◐", "◓", "◑", "◒"], 160)))
-            .child(st.label)))
+            .child(stLabel)))
         .child(h_flex().w_full().min_w(0).gap(4).items_center().font_family("Galmuri9").text_size(9)
-          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(`${ev.hook} · ${evZh}${ev.detail ? ` — ${ev.detail}` : ""}`))
+          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(`${ev.hook} · ${evShort}${ev.detail ? ` — ${ev.detail}` : ""}`))
           .when(ev.ms != null, (el) => el.child(div().flex_none().text_color(t.dim).child(`${ev.ms}ms`)))
           .child(div().flex_none().text_color(t.dim).child(clock(ev.at)))))
       .child(div().id(`hk-log-${i}`).size(22).flex_none().flex().items_center().justify_center()
         .border(1).border_color(alpha(t.accent, "78")).bg(alpha(t.accent, "16"))
         .text_color(t.accent).cursor_pointer()
-        .hover((s) => s.bg(alpha(t.accent, "34")).border_color(t.accent))
-        .tooltip("查看 Hook 触发日志 · 可复制")
+        .hover((el2) => el2.bg(alpha(t.accent, "34")).border_color(t.accent))
+        .tooltip(s.logBtnTip)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); this.openLog(ev, who); })
         .child(svg(ICON("quill")).size(11)));
@@ -424,6 +509,7 @@ export default class UsagiHooks extends View {
     if (props()?.watch) return div();
     const t = theme();
     if (props()?.detail || props()?.overlay) return this.renderDetail(t);
+    const s = STR[currentLang()];
     const data = shared("usagi.hooks") ?? { active: {}, recent: [] };
     const activeMap = data.active ?? {};
     const recent = data.recent ?? [];
@@ -434,7 +520,7 @@ export default class UsagiHooks extends View {
         .children(recent.map((ev, i) => this.eventRow(t, ev, i, Boolean(ev.terminal && activeMap[ev.terminal]?.id === ev.id), squad))))
       .when(recent.length === 0, (el) => el
         .child(v_flex().w_full().p(10).gap(4).items_center().justify_center()
-          .child(div().font_family("Galmuri9").text_size(10).text_color(t.muted).child("暂无 Hook 触发记录"))
-          .child(div().font_family("Galmuri9").text_size(9).text_color(t.dim).child("当窗口触发 Hook 时会自动显示在这里"))));
+          .child(div().font_family("Galmuri9").text_size(10).text_color(t.muted).child(s.noEventsTitle))
+          .child(div().font_family("Galmuri9").text_size(9).text_color(t.dim).child(s.noEventsHint))));
   }
 }

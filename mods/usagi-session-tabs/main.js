@@ -126,17 +126,23 @@ export default class UsagiSessionTabs extends View {
       if (tab.child !== active) run("layout.select", { stack: stack.id, child: tab.child });
     };
 
+    const zh = prefs.lang === "zh-CN";
     const names = (list) => list.slice(0, 3).map((a) => `${a.tab_name || a.address}${a.space && a.space !== here ? ` (${a.space_name})` : ""}`).join(", ") + (list.length > 3 ? ` +${list.length - 3}` : "");
-    const tipOf = (tab, c, on) => [
-      `${tab.label} · ${tab.about}`,
-      tab.kind === "hooks"
-        ? (c.open.length ? `${c.open.length} live · ${c.listed} recorded` : `${c.listed} hook events recorded`)
-        : (c.loaded ? `${c.listed} listed · ${c.open.length} open in a Herdr tab` : "Counts come once this list has loaded"),
-      c.blocked.length ? `${tab.kind === "hooks" ? "Blocked" : "Needs you"}: ${names(c.blocked)}` : null,
-      c.working.length ? `${tab.kind === "hooks" ? "Running" : "Working"}: ${names(c.working)}` : null,
-      c.done.length ? `${tab.kind === "hooks" ? "Passed" : "Finished, not looked at yet"}: ${names(c.done)}` : null,
-      folded ? "Click: expand history & show this tab" : on ? null : "Click: show this list",
-    ].filter(Boolean).join("\n");
+    const tipOf = (tab, c, on) => {
+      const hkZh = tab.kind === "hooks" && zh;
+      return [
+        `${tab.label} · ${hkZh ? "已触发的 Hook 与日志" : tab.about}`,
+        tab.kind === "hooks"
+          ? (zh
+            ? (c.open.length ? `${c.open.length} 激活 · 共 ${c.listed} 条记录` : `共 ${c.listed} 条 Hook 记录`)
+            : (c.open.length ? `${c.open.length} live · ${c.listed} recorded` : `${c.listed} hook events recorded`))
+          : (c.loaded ? `${c.listed} listed · ${c.open.length} open in a Herdr tab` : "Counts come once this list has loaded"),
+        c.blocked.length ? `${tab.kind === "hooks" ? (zh ? "已拦截" : "Blocked") : "Needs you"}: ${names(c.blocked)}` : null,
+        c.working.length ? `${tab.kind === "hooks" ? (zh ? "触发中" : "Running") : "Working"}: ${names(c.working)}` : null,
+        c.done.length ? `${tab.kind === "hooks" ? (zh ? "已放行" : "Passed") : "Finished, not looked at yet"}: ${names(c.done)}` : null,
+        folded ? (hkZh ? "点击展开历史区并切换到此页签" : "Click: expand history & show this tab") : on ? null : (hkZh ? "点击切换到此页签" : "Click: show this list"),
+      ].filter(Boolean).join("\n");
+    };
     const icon = (tab, size) => (tab.svg ? svg(tab.svg).size(size).flex_none().text_color(tab.kind === "hooks" ? "#ffd35a" : t.accent) : image(tab.image).w(size).h(size).flex_none());
     const items = tabs.map((tab) => ({ tab, c: counts(tab.kind, live), on: tab.child === active }));
 
@@ -190,7 +196,7 @@ export default class UsagiSessionTabs extends View {
           .when(labelled(x), (el) => el.child(div().flex_none().child(tab.label)))
           .children(badges(c));
       }))
-      .when(items.length === 0, (el) => el.child(div().id("st-empty").font_family("Galmuri9").text_size(10).text_color(t.dim).child("页签已全部关闭")))
+      .when(items.length === 0, (el) => el.child(div().id("st-empty").font_family("Galmuri9").text_size(10).text_color(t.dim).child(zh ? "页签已全部关闭" : "All tabs hidden")))
       .child(div().flex_1().min_w(0))
       .when(showFold, (el) => el.child(
         div().id("st-fold").size(22).flex_none().flex().items_center().justify_center()
@@ -198,7 +204,7 @@ export default class UsagiSessionTabs extends View {
           .bg(folded ? alpha(t.accent, "1c") : alpha(t.background, "55"))
           .text_color(folded ? t.accent : t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.accent))
-          .tooltip(folded ? "Expand history panel (展开历史窗口)" : "Collapse history panel (收起历史窗口)")
+          .tooltip(folded ? (zh ? "展开历史会话区" : "Expand history panel") : (zh ? "收起历史会话区" : "Collapse history panel"))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click(() => toggleFold())
           .child(svg(ICON(folded ? "chevron-up" : "chevron-down")).size(10)),

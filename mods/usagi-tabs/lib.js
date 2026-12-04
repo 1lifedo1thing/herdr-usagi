@@ -248,21 +248,21 @@ export function screenStatus(screen) {
 }
 
 export function detectScreenHook(screen) {
-  const lines = String(screen ?? "").split(/\r?\n/).slice(-24).map((l) => l.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""));
+  const lines = String(screen ?? "").split(/\r?\n/).slice(-60).map((l) => l.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""));
   const excerpt = () => lines
     .map((l) => l.trimEnd())
     .filter((l) => l.trim())
-    .slice(-12)
+    .slice(-40)
     .join("\n") || null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
-    const blk = line.match(/(Stop|PreToolUse|PostToolUse|SessionStart|UserPromptSubmit)\s+hook\s+blocked(?:\s+termination)?(?::\s*([^\n]{1,90}))?/i);
+    const blk = line.match(/(Stop|PreToolUse|PostToolUse|SessionStart|UserPromptSubmit)\s+hook\s+blocked(?:\s+termination)?(?::\s*([^\n]{1,180}))?/i);
     if (blk) {
       const detail = clean(blk[2] ?? "");
       const tag = detail.match(/\[([A-Z0-9_-]{3,32})\]/);
       return { hook: tag ? tag[1].toLowerCase() : `${blk[1].toLowerCase()}-hook`, event: blk[1], status: "blocked", detail: detail || "Hook blocked termination", log: excerpt() };
     }
-    const runM = line.match(/Running\s+(Stop|PreToolUse|PostToolUse|SessionStart|UserPromptSubmit)\s+hook(?::\s*([^\n]{1,60}))?/i);
+    const runM = line.match(/Running\s+(Stop|PreToolUse|PostToolUse|SessionStart|UserPromptSubmit)\s+hook(?::\s*([^\n]{1,100}))?/i);
     if (runM) {
       return { hook: clean(runM[2] ?? "") || `${runM[1].toLowerCase()}-hook`, event: runM[1], status: "running", detail: "Running hook…", log: excerpt() };
     }

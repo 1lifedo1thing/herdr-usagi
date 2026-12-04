@@ -184,3 +184,70 @@ export function cut(s, max) {
   const t = [...String(s ?? "")];
   return t.length > max ? t.slice(0, max - 1).join("") + "…" : t.join("");
 }
+
+const pad2 = (n) => String(n).padStart(2, "0");
+function fmtTime(ms) {
+  const num = Number(ms);
+  if (!Number.isFinite(num) || num <= 0) return "—";
+  const d = new Date(num);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+// Formats full copyable plain text (for normal-font selectable Editor) and JSON
+// for a SQUAD HELP! dialog entry, merging any matching hook event with the full screen tail.
+export function formatHelpLog({ address, who, read, hook, lang = "en" }) {
+  const zh = lang === "zh-CN";
+  const where = [who?.space, who?.tab].filter(Boolean).join(" › ");
+  const winLabel = who?.ch?.name
+    ? `${who.ch.name}${where ? ` · ${where}` : ""}`
+    : (zh ? "未知窗口" : "Unknown window");
+  const lines = [];
+
+  if (hook) {
+    lines.push(`Hook: ${hook.hook || "hook"} (${hook.event || "Hook"})`);
+    lines.push(`${zh ? "状态" : "Status"}: ${String(hook.status || "blocked").toUpperCase()}${hook.ms != null ? ` · ${hook.ms}ms` : ""}${hook.exitCode != null ? ` · exit ${hook.exitCode}` : ""}`);
+    if (hook.at ?? hook.ts) lines.push(`${zh ? "时间" : "Time"}: ${fmtTime(hook.at ?? hook.ts)}`);
+    lines.push(`${zh ? "窗口" : "Window"}: ${winLabel}${address ? ` (${address})` : ""}`);
+    if (hook.cwd) lines.push(`${zh ? "目录" : "CWD"}: ${hook.cwd}`);
+    if (hook.cmd) lines.push(`${zh ? "命令" : "Command"}: ${hook.cmd}`);
+    if (hook.detail) lines.push(`${zh ? "说明" : "Detail"}: ${hook.detail}`);
+  } else {
+    lines.push(`${zh ? "窗口" : "Window"}: ${winLabel}${address ? ` (${address})` : ""}`);
+    if (who?.program) lines.push(`${zh ? "程序" : "Program"}: ${who.program}`);
+  }
+
+  const blocks = [];
+  if (hook?.stdout) blocks.push(`--- stdout ---\n${hook.stdout}`);
+  if (hook?.stderr) blocks.push(`--- stderr ---\n${hook.stderr}`);
+  if (read?.ask) {
+    const a = read.ask;
+    const askLines = [
+      a.heading,
+      a.question,
+      ...(a.body ?? []),
+      ...(a.options ?? []).map((o) => `${o.n}. ${o.label}${o.details?.length ? ` (${o.details.join(" ")})` : ""}`),
+    ].filter(Boolean);
+    if (askLines.length) blocks.push(`--- ${zh ? "当前询问" : "prompt"} ---\n${askLines.join("\n")}`);
+  }
+  const tailText = (read?.tail ?? []).join("\n").trim();
+  if (tailText && tailText !== hook?.stdout && tailText !== hook?.stderr) {
+    blocks.push(`--- ${zh ? "终端屏幕日志" : "terminal screen"} ---\n${tailText}`);
+  } else if (hook?.log && hook.log !== hook.stdout && hook.log !== hook.stderr) {
+    blocks.push(`--- ${zh ? "终端日志" : "screen log"} ---\n${hook.log}`);
+  }
+  if (!blocks.length && read?.error) {
+    blocks.push(`--- error ---\n${read.error}`);
+  }
+
+  const plain = blocks.length ? `${lines.join("\n")}\n\n${blocks.join("\n\n")}` : lines.join("\n");
+  const rawJson = JSON.stringify({
+    terminal: address ?? null,
+    window: { name: who?.ch?.name ?? null, space: who?.space ?? null, tab: who?.tab ?? null, program: who?.program ?? null },
+    hook: hook ?? null,
+    ask: read?.ask ?? null,
+    screen: tailText || null,
+    error: read?.error ?? null,
+  }, null, 2);
+
+  return { plain, rawJson };
+}

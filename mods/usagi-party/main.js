@@ -24,39 +24,60 @@ const kTok = (n) => (n >= 1000000 ? `${(n / 1000000).toFixed(n % 1000000 ? 1 : 0
 const deedsOf = (address) => shared("usagi.deeds")?.terminals?.[address] ?? null;
 const asks = (a, d) => Boolean(d?.question) && (a.status === "done" || a.status === "idle");
 
+const isZh = () => shared("usagi.prefs")?.lang === "zh-CN";
 const FX_FAMILY = "UsagiDot3 Fx";
 const HOOK_FX = {
   blocked: {
-    anim: "hurt", color: "#ff6b7f", glow: "#ff3b5c42", bg: "#1e0a16e6", chip: "! 被拦截",
-    banner: ["! HOOK HIT!", "⚡ 被拦截!"], pop: ["HAA?!", "!!"], status: "被拦截!",
+    anim: "hurt", color: "#ff6b7f", glow: "#ff3b5c42", bg: "#1e0a16e6",
+    chip: (zh) => (zh ? "! 被拦截" : "! BLOCKED"),
+    banner: (zh) => (zh ? ["! HOOK HIT!", "⚡ 被拦截!"] : ["! HOOK HIT!", "! BLOCKED!"]),
+    pop: ["HAA?!", "!!"],
+    status: (zh) => (zh ? "被拦截!" : "Blocked!"),
     shake: "x",
     fxLayer: { cps: [57675, 57676, 57677], w: 44, x: -8, y: 0, ms: 150 },
     wordLayer: { cps: [57588, 57589, 57590, 57591], w: 19, x: 18, y: -2, ms: 160 },
-    line: (h) => `Haa?! ${h.hook} 拦截了!${h.detail ? ` · ${h.detail}` : ""}`,
+    line: (h, zh) => (zh
+      ? `Haa?! ${h.hook} 拦截了!${h.detail ? ` · ${h.detail}` : ""}`
+      : `Haa?! ${h.hook} blocked!${h.detail ? ` · ${h.detail}` : ""}`),
   },
   error: {
-    anim: "hurt", color: "#ff6b7f", glow: "#ff3b5c42", bg: "#1e0a16e6", chip: "! 报错",
-    banner: ["! HOOK ERR!", "⚡ 执行失败!"], pop: ["ERR!", "!!"], status: "Hook报错",
+    anim: "hurt", color: "#ff6b7f", glow: "#ff3b5c42", bg: "#1e0a16e6",
+    chip: (zh) => (zh ? "! 报错" : "! ERROR"),
+    banner: (zh) => (zh ? ["! HOOK ERR!", "⚡ 执行失败!"] : ["! HOOK ERR!", "! FAILED!"]),
+    pop: ["ERR!", "!!"],
+    status: (zh) => (zh ? "Hook报错" : "Hook err"),
     shake: "x",
     fxLayer: { cps: [57653, 57654], w: 16, x: 20, y: 8, ms: 130 },
     wordLayer: { cps: [57568, 57569, 57570, 57571], w: 21, x: 14, y: -2, ms: 160 },
-    line: (h) => `${h.hook} 报错!${h.detail ? ` · ${h.detail}` : ""}`,
+    line: (h, zh) => (zh
+      ? `${h.hook} 报错!${h.detail ? ` · ${h.detail}` : ""}`
+      : `${h.hook} failed!${h.detail ? ` · ${h.detail}` : ""}`),
   },
   running: {
-    anim: "alert", color: "#ffd35a", glow: "#ffd35a38", bg: "#1c152ae6", chip: "⚡ 触发中",
-    banner: ["✦ HOOK 触发!", "✧ 校验中…"], pop: ["⚡", "✦"], status: "触发中!",
+    anim: "alert", color: "#ffd35a", glow: "#ffd35a38", bg: "#1c152ae6",
+    chip: (zh) => (zh ? "⚡ 触发中" : "⚡ FIRING"),
+    banner: (zh) => (zh ? ["✦ HOOK 触发!", "✧ 校验中…"] : ["✦ HOOK FIRE!", "✧ CHECKING…"]),
+    pop: ["⚡", "✦"],
+    status: (zh) => (zh ? "触发中!" : "Firing!"),
     shake: "y",
     fxLayer: { cps: [57668, 57669, 57670], w: 28, x: 8, y: 2, ms: 140 },
     wordLayer: { cps: [57642, 57643], w: 28, x: 8, y: 0, ms: 180 },
-    line: (h) => `触发 Hook: ${h.hook} (${h.event})…`,
+    line: (h, zh) => (zh
+      ? `触发 Hook: ${h.hook} (${h.event})…`
+      : `Running hook: ${h.hook} (${h.event})…`),
   },
   allow: {
-    anim: "guard", color: "#7fe0b8", glow: "#7fe0b834", bg: "#0d2024e6", chip: "✦ 放行",
-    banner: ["✦ 护盾放行!", "★ HOOK PASS"], pop: ["✦", "✧"], status: "已放行",
+    anim: "guard", color: "#7fe0b8", glow: "#7fe0b834", bg: "#0d2024e6",
+    chip: (zh) => (zh ? "✦ 放行" : "✦ PASS"),
+    banner: (zh) => (zh ? ["✦ 护盾放行!", "★ HOOK PASS"] : ["✦ SHIELD OK!", "★ HOOK PASS"]),
+    pop: ["✦", "✧"],
+    status: (zh) => (zh ? "已放行" : "Passed"),
     shake: "float",
     fxLayer: { cps: [57650, 57651, 57652], w: 24, x: 12, y: 2, ms: 160 },
     wordLayer: { cps: [57580, 57581, 57582, 57583], w: 19, x: 18, y: -2, ms: 180 },
-    line: (h) => `Hook 放行: ${h.hook}${h.ms != null ? ` (${h.ms}ms)` : ""}`,
+    line: (h, zh) => (zh
+      ? `Hook 放行: ${h.hook}${h.ms != null ? ` (${h.ms}ms)` : ""}`
+      : `Hook passed: ${h.hook}${h.ms != null ? ` (${h.ms}ms)` : ""}`),
   },
 };
 
@@ -93,9 +114,10 @@ function hookOf(address, now) {
 }
 
 function hookTip(h) {
+  const zh = isZh();
   return [
     `Hook: ${h.hook} (${h.event})`,
-    `结果: ${String(h.status ?? "allow").toUpperCase()}${h.ms != null ? ` · ${h.ms}ms` : ""}`,
+    `${zh ? "结果" : "Result"}: ${String(h.status ?? "allow").toUpperCase()}${h.ms != null ? ` · ${h.ms}ms` : ""}`,
     h.detail ? h.detail : null,
   ].filter(Boolean).join("\n");
 }
@@ -254,7 +276,7 @@ export default class UsagiParty extends View {
       const now = Date.now();
       await Promise.all(busy.map(async (a) => {
         try {
-          const r = await hc(["read", a.address]);
+          const r = await hc(["read", a.address, "--lines", "80"]);
           if (r.code === 0) {
             next[a.address] = classify(r.stdout);
             this.recordScreenHook(a.address, r.stdout, now, screenHooks);
@@ -264,7 +286,7 @@ export default class UsagiParty extends View {
       }));
       await Promise.all(quiet.map(async (a) => {
         try {
-          const r = await hc(["read", a.address]);
+          const r = await hc(["read", a.address, "--lines", "80"]);
           if (r.code !== 0) return;
           const status = screenStatus(r.stdout);
           next[a.address] = { ...(status === "working" ? classify(r.stdout) : { kind: "think", detail: null }), status };
@@ -423,17 +445,18 @@ export default class UsagiParty extends View {
     const g = gauges(f.usage, now);
     const who = [f.account ?? (f.pending ? "checking account" : null), f.model].filter(Boolean).join(" · ");
     const line = battleLine(ch, a.status, act);
+    const zh = isZh();
     const animName = hfx ? hfx.anim : line.anim;
-    const statusText = hfx && a.status !== "blocked" ? hfx.status
+    const statusText = hfx && a.status !== "blocked" ? hfx.status(zh)
       : a.status === "working" ? (ACTING[line.anim] ?? STATUS.working) : q ? STATUS.asks : (STATUS[a.status] ?? a.status ?? "");
-    const out = hfx ? [hfx.chip, hfx.color, hookTip(hk)] : outcomeChip(d, t, now);
+    const out = hfx ? [hfx.chip(zh), hfx.color, hookTip(hk)] : outcomeChip(d, t, now);
     const visualW = tiny ? 32 : compact ? 44 : SOLO_W;
     const gapX = compact ? 6 : 7;
     const textW = Math.max(72, width - 20 - 12 - visualW - gapX);
     const shortAction = line.text.startsWith(`${ch.name} · `) ? line.text.slice(ch.name.length + 3)
       : line.text.startsWith(`${ch.name}: `) ? line.text.slice(ch.name.length + 2)
         : line.text.startsWith(`${ch.name} `) ? line.text.slice(ch.name.length + 1) : line.text;
-    const subLine = hfx ? hfx.line(hk) : (who || (isAgent(a) ? "" : shortAction));
+    const subLine = hfx ? hfx.line(hk, zh) : (who || (isAgent(a) ? "" : shortAction));
     const innBtn = !tiny && d?.context ? this.inn(a, d, t) : null;
     const cellW = this.barCellW(textW, Boolean(innBtn));
     const showTag = !hfx && isAgent(a) && textW >= 200 && !/claude|codex/i.test(label);
@@ -465,7 +488,7 @@ export default class UsagiParty extends View {
               .loop("opacity", { from: 0.3, to: 1, period: hk.status === "allow" ? 600 : 300 }))
             .child(div().id(`hk-bar-${a.address}`).absolute().left(1).right(1).bottom(1).h(13).flex().items_center().justify_center()
               .bg(hfx.bg).border_t(1).border_color(alpha(hfx.color, "c0")).font_family("Galmuri9").text_size(9).text_color(hfx.color)
-              .frames(hfx.banner, 420));
+              .frames(hfx.banner(zh), 420));
         })
         .when(!hfx && q, (el) => el.child(div().id(`ask-${a.address}`).absolute().right(2).top(0).text_size(16).font_semibold().text_color(ASK)
           .loop("opacity", { from: 0.35, to: 1, period: 1100 }).child("?")));

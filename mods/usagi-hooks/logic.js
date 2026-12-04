@@ -13,8 +13,10 @@ const VALID_SCENES = new Set([
   "magical-forest", "festival-fireworks", "starlight-onsen", "omurice-dawn",
   "matcha-library", "obsidian-gold", "nordic-snow", "amber-cafe", "sakura-mist",
 ]);
+const VALID_LANGS = new Set(["en", "zh-CN"]);
 
 export const DEFAULT_PREFS = Object.freeze({
+  lang: "en",
   historyMenu: true,
   historyFoldButton: true,
   herdrTab: true,
@@ -31,7 +33,9 @@ export function normalizePrefs(raw) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const bool = (k) => (typeof src[k] === "boolean" ? src[k] : DEFAULT_PREFS[k]);
   const scene = typeof src.scene === "string" && VALID_SCENES.has(src.scene) ? src.scene : null;
+  const lang = typeof src.lang === "string" && VALID_LANGS.has(src.lang) ? src.lang : DEFAULT_PREFS.lang;
   return {
+    lang,
     historyMenu: bool("historyMenu"),
     historyFoldButton: bool("historyFoldButton"),
     herdrTab: bool("herdrTab"),
@@ -150,8 +154,7 @@ export function reduceHooks(rawEvents, now, panes = []) {
     const ttl = TTL_MS[rec.status] ?? TTL_MS.allow;
     const until = rec.at + ttl;
     if (until <= now) continue;
-    const cur = active[rec.terminal];
-    if (!cur || rec.at >= cur.at) {
+    if (!active[rec.terminal]) {
       active[rec.terminal] = { ...rec, until };
     }
   }
@@ -173,39 +176,35 @@ export function formatTimestamp(ms) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
-function safeFence(text) {
-  let len = 3;
-  for (const m of String(text ?? "").matchAll(/`+/g)) {
-    if (m[0].length >= len) len = m[0].length + 1;
-  }
-  return "`".repeat(len);
-}
-
-export function formatHookLog(ev, who = null) {
+export function formatHookLog(ev, who = null, lang = "en") {
+  const zh = lang === "zh-CN";
   const rec = ev && typeof ev === "object" ? ev : {};
+  const winLabel = who?.name ? `${who.name}${who.where ? ` · ${who.where}` : ""}` : (zh ? "未知窗口" : "Unknown window");
   const lines = [
     `Hook: ${rec.hook || "hook"} (${rec.event || "Hook"})`,
-    `Status: ${String(rec.status || "allow").toUpperCase()}${rec.ms != null ? ` · ${rec.ms}ms` : ""}${rec.exitCode != null ? ` · exit ${rec.exitCode}` : ""}`,
-    `Time: ${formatTimestamp(rec.at ?? rec.ts)}`,
-    `Window: ${who?.name ? `${who.name}${who.where ? ` · ${who.where}` : ""}` : "Unknown"}${rec.terminal ? ` (${rec.terminal})` : ""}`,
+    `${zh ? "状态" : "Status"}: ${String(rec.status || "allow").toUpperCase()}${rec.ms != null ? ` · ${rec.ms}ms` : ""}${rec.exitCode != null ? ` · exit ${rec.exitCode}` : ""}`,
+    `${zh ? "时间" : "Time"}: ${formatTimestamp(rec.at ?? rec.ts)}`,
+    `${zh ? "窗口" : "Window"}: ${winLabel}${rec.terminal ? ` (${rec.terminal})` : ""}`,
   ];
-  if (rec.cwd) lines.push(`CWD: ${rec.cwd}`);
-  if (rec.cmd) lines.push(`Command: ${rec.cmd}`);
-  if (rec.detail) lines.push(`Detail: ${rec.detail}`);
+  if (rec.cwd) lines.push(`${zh ? "目录" : "CWD"}: ${rec.cwd}`);
+  if (rec.cmd) lines.push(`${zh ? "命令" : "Command"}: ${rec.cmd}`);
+  if (rec.detail) lines.push(`${zh ? "说明" : "Detail"}: ${rec.detail}`);
 
   const blocks = [];
   if (rec.stdout) blocks.push(`--- stdout ---\n${rec.stdout}`);
   if (rec.stderr) blocks.push(`--- stderr ---\n${rec.stderr}`);
   if (rec.log && rec.log !== rec.stdout && rec.log !== rec.stderr) {
-    blocks.push(`--- screen log ---\n${rec.log}`);
+    blocks.push(`--- ${zh ? "终端日志" : "screen log"} ---\n${rec.log}`);
   }
   if (!blocks.length) {
-    blocks.push("(未捕获到额外 stdout/stderr 输出 · 使用 hook-tap.py 包装脚本可记录完整日志)");
+    blocks.push(
+      zh
+        ? "(未捕获到额外 stdout/stderr 输出 · 使用 hook-tap.py 包装脚本可记录完整日志)"
+        : "(No extra stdout/stderr captured · wrap hook commands with hook-tap.py for full logs)",
+    );
   }
 
   const plain = `${lines.join("\n")}\n\n${blocks.join("\n\n")}`;
-  const fence = safeFence(plain);
-  const markdown = `${fence}text\n${plain}\n${fence}`;
 
   const rawObj = {
     id: rec.id ?? null,
@@ -225,5 +224,5 @@ export function formatHookLog(ev, who = null) {
     log: rec.log ?? null,
   };
   const rawJson = JSON.stringify(rawObj, null, 2);
-  return { plain, markdown, rawJson };
+  return { plain, rawJson };
 }

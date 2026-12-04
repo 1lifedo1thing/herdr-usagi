@@ -120,13 +120,20 @@ function latestActiveHook(now) {
 }
 function hookFlash(name, h) {
   if (!h) return null;
+  const zh = shared("usagi.prefs")?.lang === "zh-CN";
   if (h.status === "blocked" || h.status === "error") {
-    return [`! HOOK 拦截! ${name} 被 ${h.hook} 拦下${h.detail ? `: ${short(h.detail, 36)}` : ""}`, "#ff6b7f", h.status === "error" ? "! 报错" : "! 拦截"];
+    return zh
+      ? [`! HOOK 拦截! ${name} 被 ${h.hook} 拦下${h.detail ? `: ${short(h.detail, 36)}` : ""}`, "#ff6b7f", h.status === "error" ? "! 报错" : "! 拦截"]
+      : [`! HOOK BLOCKED! ${name} stopped by ${h.hook}${h.detail ? `: ${short(h.detail, 36)}` : ""}`, "#ff6b7f", h.status === "error" ? "! ERR" : "! BLOCK"];
   }
   if (h.status === "running") {
-    return [`⚡ HOOK 触发中: ${h.hook} (${h.event})…`, "#ffd35a", "⚡ HOOK"];
+    return zh
+      ? [`⚡ HOOK 触发中: ${h.hook} (${h.event})…`, "#ffd35a", "✦ HOOK"]
+      : [`⚡ HOOK FIRING: ${h.hook} (${h.event})…`, "#ffd35a", "✦ HOOK"];
   }
-  return [`✦ HOOK 放行: ${h.hook}${h.ms != null ? ` (${h.ms}ms)` : ""}`, "#7fe0b8", "✦ 放行"];
+  return zh
+    ? [`✦ HOOK 放行: ${h.hook}${h.ms != null ? ` (${h.ms}ms)` : ""}`, "#7fe0b8", "✦ 放行"]
+    : [`✦ HOOK PASSED: ${h.hook}${h.ms != null ? ` (${h.ms}ms)` : ""}`, "#7fe0b8", "✦ PASS"];
 }
 const baseName = (p) => String(p ?? "").split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 const short = (s, n = 48) => (String(s ?? "").length > n ? `${String(s).slice(0, n - 1)}…` : String(s ?? ""));
@@ -466,9 +473,13 @@ export default class UsagiPane extends View {
         if (ag) run("agent.focus", { terminal: ag.address });
         else if (pn) run("pane.focus", { pane: pn.pane });
       };
+      const zh = shared("usagi.prefs")?.lang === "zh-CN";
+      const cutinTip = zh
+        ? `点击跳转到触发 Hook 的 SQUAD 窗口 (${ch.name}${where ? ` · ${where}` : ""})`
+        : `Click to focus the SQUAD window that fired this hook (${ch.name}${where ? ` · ${where}` : ""})`;
       return h_flex().id("stage-hook-cutin").absolute().left(10).top(14).max_w(Math.max(220, W * Z - 20)).h(44).px(8).gap(8).items_center()
         .bg(bg).border(2).border_color(color).cursor_pointer().hover((s) => s.bg(alpha(color, "28")))
-        .tooltip(`点击跳转到触发 Hook 的 SQUAD 窗口 (${ch.name}${where ? ` · ${where}` : ""})`)
+        .tooltip(cutinTip)
         .on_click(goHook)
         .child(div().id("cutin-face").relative().size(30).flex_none().border(2).border_color(ch.color)
           .when(activeHk.status === "blocked" || activeHk.status === "error", (el) => el.loop("left", { from: -2, to: 2, period: 120 }))

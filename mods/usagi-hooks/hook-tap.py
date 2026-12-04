@@ -9,7 +9,7 @@ Usage:
      python3 hook-tap.py --emit --name my-hook --event Stop --status blocked --detail "Missing test"
 
 Reads HC_TERMINAL_ID automatically when running inside Herdr and appends 1-line JSON
-records (including captured stdout/stderr snippets up to 4 KiB) to <herdr-sessions>/hooks.jsonl.
+records (including captured stdout/stderr snippets up to 32 KiB) to <herdr-sessions>/hooks.jsonl.
 """
 import argparse
 import json
@@ -21,7 +21,7 @@ import uuid
 
 MAX_LINES = 200
 TRIM_AT = 300
-MAX_LOG_CHARS = 4096
+MAX_LOG_CHARS = 32768
 
 
 def store_dir():
@@ -88,25 +88,40 @@ def classify_result(code, stdout_bytes, stderr_bytes):
     detail = ""
     status = "allow" if code == 0 else ("blocked" if code == 2 else "error")
 
+    candidates = []
+    if text.startswith("{") and text.endswith("}"):
+        candidates.append(text)
     for cand in reversed(text.splitlines()):
         cand = cand.strip()
-        if not cand.startswith("{"):
-            continue
+        if cand.startswith("{"):
+            candidates.append(cand)
+
+    for cand in candidates:
         try:
             obj = json.loads(cand)
         except ValueError:
             continue
         if isinstance(obj, dict):
             decision = str(obj.get("decision", "")).lower()
-            if decision in ("block", "deny") or obj.get("continue") is False:
+            raw_hso = obj.get("hookSpecificOutput")
+            hso = raw_hso if isinstance(raw_hso, dict) else {}
+            perm = str(hso.get("permissionDecision", "")).lower()
+            if decision in ("block", "deny") or perm == "deny" or obj.get("continue") is False:
                 status = "blocked"
-            detail = str(obj.get("reason") or obj.get("stopReason") or obj.get("systemMessage") or obj.get("message") or "").strip()
+            detail = str(
+                obj.get("reason")
+                or obj.get("stopReason")
+                or hso.get("permissionDecisionReason")
+                or obj.get("systemMessage")
+                or obj.get("message")
+                or ""
+            ).strip()
             break
 
     if not detail and err:
         detail = err.splitlines()[-1].strip()
-    if len(detail) > 120:
-        detail = detail[:119] + "…"
+    if len(detail) > 180:
+        detail = detail[:179] + "…"
     return status, detail or None
 
 

@@ -18,9 +18,12 @@ export const SCENE_LIST = Object.freeze([
 ]);
 
 const VALID_SCENES = new Set(SCENE_LIST.map((s) => s.id));
+export const VALID_LANGS = Object.freeze(["en", "zh-CN"]);
+const VALID_LANG_SET = new Set(VALID_LANGS);
 export const HISTORY_TAB_KEYS = Object.freeze(["herdrTab", "claudeTab", "codexTab", "hooksTab"]);
 
 export const DEFAULT_PREFS = Object.freeze({
+  lang: "en",
   historyMenu: true,
   historyFoldButton: true,
   herdrTab: true,
@@ -37,7 +40,9 @@ export function normalizePrefs(raw) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const bool = (k) => (typeof src[k] === "boolean" ? src[k] : DEFAULT_PREFS[k]);
   const scene = typeof src.scene === "string" && VALID_SCENES.has(src.scene) ? src.scene : null;
+  const lang = typeof src.lang === "string" && VALID_LANG_SET.has(src.lang) ? src.lang : DEFAULT_PREFS.lang;
   return {
+    lang,
     historyMenu: bool("historyMenu"),
     historyFoldButton: bool("historyFoldButton"),
     herdrTab: bool("herdrTab"),
