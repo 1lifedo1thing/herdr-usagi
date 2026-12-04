@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, spaces, appHome, home, exec, readTextFile, run, theme, shared, setShared, props, openOverlay, closeOverlay, checking, window } from "herdr";
-import { ROSTER, character, facePath, agentKey, isAgentPane, alpha } from "./lib.js";
+import { ROSTER, character, protagonistOf, facePath, agentKey, isAgentPane, alpha } from "./lib.js";
 
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
 const PY = () => (platform() === "windows" ? "python" : "python3");
@@ -259,7 +259,7 @@ export default class UsagiChronicle extends View {
     const body = v_flex().flex_1().min_h(0).child(bar)
       .child(v_flex().id("log-list").flex_1().min_h(0).overflow_y_scrollbar().pb(6)
         .children(ev.length ? this.list(t, ev)
-          : [div().p(16).text_size(12).text_color(t.dim).child(all.length ? "Nothing of this kind yet." : "Yaha! The adventure log starts filling as your squad works.")]));
+          : [div().p(16).text_size(12).text_color(t.dim).child(all.length ? "Nothing of this kind yet." : `${protagonistOf(shared("usagi.prefs")?.protagonist).cry} The adventure log starts filling as your squad works.`)]));
     return this.frame(t, "USAGI ADVENTURE LOG", `${all.length} events · every space`, body, null);
   }
 

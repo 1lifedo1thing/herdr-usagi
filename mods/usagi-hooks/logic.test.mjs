@@ -82,8 +82,15 @@ test("formatHookLog defaults to pure English (zero stray CJK), preserves literal
   assert.equal(parsed.stderr, "ERR: check failed");
   assert.deepEqual(normalizePrefs(undefined), DEFAULT_PREFS);
   assert.equal(DEFAULT_PREFS.lang, "en");
-  assert.equal(normalizePrefs({ lang: "zh-CN" }).lang, "zh-CN");
+  assert.equal(DEFAULT_PREFS.protagonist, "chiikawa");
+  assert.equal(normalizePrefs({ lang: "zh-CN", protagonist: "hachiware" }).lang, "zh-CN");
+  assert.equal(normalizePrefs({ lang: "zh-CN", protagonist: "hachiware" }).protagonist, "hachiware");
+  assert.equal(normalizePrefs({ protagonist: "yoroi" }).protagonist, "yoroi-pochette");
+  assert.equal(normalizePrefs({ protagonist: "unknown" }).protagonist, "chiikawa");
   assert.equal(normalizePrefs({ lang: "fr" }).lang, "en");
+  assert.equal(normalizePrefs({ scene: "sakura-mist" }).scene, "siren-cove");
+  assert.equal(normalizePrefs({ scene: "obsidian-gold" }).scene, "yoroi-bureau");
+  assert.equal(normalizePrefs({ scene: "hachiware-cave" }).scene, "hachiware-cave");
 });
 
 console.log(`all passed (${ok})`);

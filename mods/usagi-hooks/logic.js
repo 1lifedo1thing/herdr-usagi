@@ -1,4 +1,6 @@
 // Pure Hook log parser, reducer, and copyable log formatter (tested by `node logic.test.mjs`).
+import { DEFAULT_PREFS, normalizeProtagonist, normalizePrefs } from "./prefs-schema.js";
+export { DEFAULT_PREFS, normalizeProtagonist, normalizePrefs };
 
 export const TTL_MS = Object.freeze({
   running: 30000,
@@ -7,47 +9,6 @@ export const TTL_MS = Object.freeze({
   allow: 6000,
 });
 export const MAX_RECENT = 80;
-
-const VALID_SCENES = new Set([
-  "starry-meadow", "rou-ramen", "pudding-hill", "pajama-stage",
-  "magical-forest", "festival-fireworks", "starlight-onsen", "omurice-dawn",
-  "matcha-library", "obsidian-gold", "nordic-snow", "amber-cafe", "sakura-mist",
-]);
-const VALID_LANGS = new Set(["en", "zh-CN"]);
-
-export const DEFAULT_PREFS = Object.freeze({
-  lang: "en",
-  historyMenu: true,
-  historyFoldButton: true,
-  herdrTab: true,
-  claudeTab: true,
-  codexTab: true,
-  hooksTab: true,
-  hookEffects: true,
-  hookStageCutin: true,
-  hookPaneFlash: true,
-  scene: null,
-});
-
-export function normalizePrefs(raw) {
-  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  const bool = (k) => (typeof src[k] === "boolean" ? src[k] : DEFAULT_PREFS[k]);
-  const scene = typeof src.scene === "string" && VALID_SCENES.has(src.scene) ? src.scene : null;
-  const lang = typeof src.lang === "string" && VALID_LANGS.has(src.lang) ? src.lang : DEFAULT_PREFS.lang;
-  return {
-    lang,
-    historyMenu: bool("historyMenu"),
-    historyFoldButton: bool("historyFoldButton"),
-    herdrTab: bool("herdrTab"),
-    claudeTab: bool("claudeTab"),
-    codexTab: bool("codexTab"),
-    hooksTab: bool("hooksTab"),
-    hookEffects: bool("hookEffects"),
-    hookStageCutin: bool("hookStageCutin"),
-    hookPaneFlash: bool("hookPaneFlash"),
-    scene,
-  };
-}
 
 export function normalizeStatus(raw, phase) {
   const s = String(raw ?? "").toLowerCase();

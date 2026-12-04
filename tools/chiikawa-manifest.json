@@ -1,0 +1,506 @@
+{
+  "version": 4,
+  "groups": [
+    {
+      "id": "core-trio",
+      "en": "Core Trio",
+      "zh": "核心三人组",
+      "color": "#ffe066",
+      "descEn": "Chiikawa, Usagi, and Hachiware — the heart of every Tōbatsu & weeding adventure.",
+      "descZh": "吉伊卡哇、乌萨奇与小八——日常除草与讨伐冒险的灵魂铁三角。"
+    },
+    {
+      "id": "squad-pals",
+      "en": "Tōbatsu Pals & Allies",
+      "zh": "讨伐伙伴与盟友",
+      "color": "#8ef0b8",
+      "descEn": "Ranked hunters, Ramen Rou apprentice, Pajama Parties, Chiikabu, and gentle giant Ode.",
+      "descZh": "讨伐榜强者、郎拉面学徒、睡衣派对、小独角仙与牢狱篇温柔巨人盟友奥德。"
+    },
+    {
+      "id": "yoroi-org",
+      "en": "Yoroi Management Bureau",
+      "zh": "铠甲管理部",
+      "color": "#c2d0e6",
+      "descEn": "The armored administrators running jobs, rewards, handmade gear, and Ramen Rou.",
+      "descZh": "支撑吉伊卡哇世界运转的铠甲组织：手工小包、劳动派工、郎拉面与高层管理。"
+    },
+    {
+      "id": "special",
+      "en": "Special Usagi Variants",
+      "zh": "特别收藏变体",
+      "color": "#ff98de",
+      "descEn": "Two beloved Usagi costume variants placed at the back of the roster (#17–18).",
+      "descZh": "保留 2 款高人气乌萨奇变体置后收藏，不挤占前 16 位真实角色槽位。"
+    }
+  ],
+  "characters": [
+    {
+      "id": "chiikawa",
+      "group": "core-trio",
+      "name": "Chiikawa",
+      "zh": "吉伊卡哇",
+      "role": "Brave Heart · Lv.5 Weeding",
+      "zhRole": "勇敢主角 · 除草5级",
+      "color": "#ffb8cf",
+      "style": "slash",
+      "melee": "pink sasumata",
+      "cry": "Wa!",
+      "magic": ["#fff0f6", "#ff9ec2", "#d45082"],
+      "special": { "name": "PINK SASUMATA!", "how": "skysplit" },
+      "aliases": ["吉伊", "吉伊卡哇", "ちいかわ"]
+    },
+    {
+      "id": "usagi",
+      "group": "core-trio",
+      "name": "Usagi",
+      "zh": "乌萨奇",
+      "role": "Tōbatsu Ace · Lv.2 Weeding",
+      "zhRole": "讨伐王牌 · 除草2级",
+      "color": "#ffe066",
+      "style": "bolt",
+      "melee": null,
+      "cry": "Yaha!",
+      "magic": ["#fffce0", "#ffe066", "#e6951c"],
+      "special": { "name": "YAHA FIREWORKS!", "how": "barrage" },
+      "aliases": ["乌萨奇", "兔兔", "うさぎ", "537", "usagi-chef", "usagi-devil", "usagi-pajama", "usagi-angel", "usagi-pumpkin", "usagi-squid", "usagi-king"]
+    },
+    {
+      "id": "hachiware",
+      "group": "core-trio",
+      "name": "Hachiware",
+      "zh": "小八",
+      "role": "Loyal Friend · Lv.5 Weeding",
+      "zhRole": "暖心挚友 · 除草5级",
+      "color": "#7cc4ff",
+      "style": "slash",
+      "melee": "blue sasumata",
+      "cry": "Eii!",
+      "magic": ["#eaf6ff", "#7cc4ff", "#2c72d4"],
+      "special": { "name": "NANTOKA NARE!", "how": "flash" },
+      "aliases": ["小八", "哈奇瓦雷", "ハチワレ"]
+    },
+    {
+      "id": "momonga",
+      "group": "squad-pals",
+      "name": "Momonga",
+      "zh": "飞鼠",
+      "role": "Fluffy Menace",
+      "zhRole": "任性装可爱",
+      "color": "#c8b4ff",
+      "style": "bolt",
+      "melee": null,
+      "cry": "Mite!",
+      "magic": ["#f4eeff", "#c4a8ff", "#7852d8"],
+      "special": { "name": "LOOK AT ME!", "how": "tornado" },
+      "aliases": ["飞鼠", "莫莫伽", "モモンガ"]
+    },
+    {
+      "id": "rakko",
+      "group": "squad-pals",
+      "name": "Rakko",
+      "zh": "海獭师傅",
+      "role": "Rank #1 Tōbatsu Master",
+      "zhRole": "讨伐榜第1名",
+      "color": "#e2cca6",
+      "style": "slash",
+      "melee": "hunter sword",
+      "cry": "Hah!",
+      "magic": ["#ffffff", "#e6d8b8", "#8a7652"],
+      "special": { "name": "HUNTER SLASH!", "how": "skysplit" },
+      "aliases": ["海獭", "海獭师傅", "ラッコ"]
+    },
+    {
+      "id": "kurimanju",
+      "group": "squad-pals",
+      "name": "Kurimanju",
+      "zh": "栗子馒头",
+      "role": "Licensed Snack Senior",
+      "zhRole": "持证美食前辈",
+      "color": "#f6c252",
+      "style": "holy",
+      "melee": null,
+      "cry": "Haa~!",
+      "magic": ["#fff8e0", "#f6c252", "#b8681c"],
+      "special": { "name": "SODA SPLASH!", "how": "tide" },
+      "aliases": ["栗子馒头", "くりまんじゅう", "kuri"]
+    },
+    {
+      "id": "shisa",
+      "group": "squad-pals",
+      "name": "Shisa",
+      "zh": "狮萨",
+      "role": "Super Part-Timer · Rou",
+      "zhRole": "超级打工证 · 郎学徒",
+      "color": "#ffbc5c",
+      "style": "slash",
+      "melee": "ramen ladle",
+      "cry": "Rou!",
+      "magic": ["#fff6dc", "#ffbc5c", "#d86620"],
+      "special": { "name": "LION THUNDER!", "how": "thunder" },
+      "aliases": ["狮萨", "风狮", "シーサー", "ramen-apprentice"]
+    },
+    {
+      "id": "furuhonya",
+      "group": "squad-pals",
+      "name": "Furuhonya",
+      "zh": "古本屋",
+      "role": "Bookshop Pal (Kani-chan)",
+      "zhRole": "旧书摊伙伴 · 螃蟹酱",
+      "color": "#ff94b8",
+      "style": "bolt",
+      "melee": null,
+      "cry": "Kani!",
+      "magic": ["#fff0f6", "#ff94b8", "#d84266"],
+      "special": { "name": "CRAB RIBBON!", "how": "chains" },
+      "aliases": ["古本屋", "螃蟹酱", "カニちゃん", "kani"]
+    },
+    {
+      "id": "pajama-green",
+      "group": "squad-pals",
+      "name": "Pajama Green",
+      "zh": "睡衣派对·绿",
+      "role": "Pajama Parties Leader",
+      "zhRole": "睡衣派对领队",
+      "color": "#8ef0b8",
+      "style": "holy",
+      "melee": null,
+      "cry": "Uwa-wa!",
+      "magic": ["#e8fff2", "#8ef0b8", "#2fa072"],
+      "special": { "name": "PAJAMA GROOVE!", "how": "sanctuary" },
+      "aliases": ["睡衣派对", "睡衣绿", "みどり", "パジャマパーティーズ", "pajama"]
+    },
+    {
+      "id": "chiikabu",
+      "group": "squad-pals",
+      "name": "Chiikabu",
+      "zh": "小独角仙",
+      "role": "Horned Tiny Friend",
+      "zhRole": "友好萌宠 · 小甲虫",
+      "color": "#ffd2a8",
+      "style": "slash",
+      "melee": "tiny horn",
+      "cry": "Kii!",
+      "magic": ["#fff4e8", "#ffc48c", "#c8743c"],
+      "special": { "name": "BEETLE BONK!", "how": "quake" },
+      "aliases": ["小独角仙", "独角仙", "小甲虫", "ちいかぶ", "カブトムシ", "kabutomushi"]
+    },
+    {
+      "id": "ode",
+      "group": "squad-pals",
+      "name": "Ode",
+      "zh": "奥德",
+      "role": "Gentle Prison Ally",
+      "zhRole": "牢狱篇温柔巨人盟友",
+      "color": "#d8b4e8",
+      "style": "slash",
+      "melee": "giant fist",
+      "cry": "Ode!",
+      "magic": ["#f8eeff", "#d4a8f0", "#7c52a8"],
+      "special": { "name": "ODE SMASH!", "how": "quake" },
+      "aliases": ["奥德", "オデ", "goblin-ally"]
+    },
+    {
+      "id": "yoroi-pochette",
+      "group": "yoroi-org",
+      "name": "Pochette Yoroi",
+      "zh": "便携包之铠",
+      "role": "Yoroi Org · Crafts & Pouches",
+      "zhRole": "铠甲部 · 手工小包与睡衣",
+      "color": "#c8d6ec",
+      "style": "slash",
+      "melee": "craft shears",
+      "cry": "Yosh!",
+      "magic": ["#f2f6ff", "#c8d6ec", "#6b7a98"],
+      "special": { "name": "POCHETTE FLASH!", "how": "flash" },
+      "aliases": ["便携包之铠", "小包铠甲", "铠甲先生", "ポシェットの鎧さん", "鎧さん", "yoroi", "pochette"]
+    },
+    {
+      "id": "yoroi-labor",
+      "group": "yoroi-org",
+      "name": "Labor Yoroi",
+      "zh": "劳动之铠",
+      "role": "Yoroi Org · Quests & Rewards",
+      "zhRole": "铠甲部 · 派工与报酬结算",
+      "color": "#a8c8b8",
+      "style": "holy",
+      "melee": null,
+      "cry": "Otsukare!",
+      "magic": ["#ecfff4", "#a8d8bc", "#4a7866"],
+      "special": { "name": "PAYDAY STAMP!", "how": "judgment" },
+      "aliases": ["劳动之铠", "劳动铠甲", "労働の鎧さん", "labor-yoroi"]
+    },
+    {
+      "id": "yoroi-ramen",
+      "group": "yoroi-org",
+      "name": "Ramen Yoroi",
+      "zh": "拉面之铠",
+      "role": "Yoroi Org · Ramen Rou Master",
+      "zhRole": "铠甲部 · 郎拉面店主",
+      "color": "#ffbe68",
+      "style": "slash",
+      "melee": "ramen strainer",
+      "cry": "Ninniku?!",
+      "magic": ["#fff4dc", "#ffbe68", "#c4621c"],
+      "special": { "name": "GARLIC MAX!", "how": "inferno" },
+      "aliases": ["拉面之铠", "拉面铠甲", "郎店主", "ラーメンの鎧さん", "ramen-yoroi"]
+    },
+    {
+      "id": "yoroi-great",
+      "group": "yoroi-org",
+      "name": "Great Yoroi",
+      "zh": "伟大之铠",
+      "role": "Yoroi Org · Chief Supervisor",
+      "zhRole": "铠甲部 · 王冠高层上司",
+      "color": "#ffd86a",
+      "style": "holy",
+      "melee": null,
+      "cry": "Hm!",
+      "magic": ["#fffbe0", "#ffd86a", "#a8681c"],
+      "special": { "name": "ROYAL ORDER!", "how": "judgment" },
+      "aliases": ["伟大之铠", "伟大铠甲", "上司铠甲", "偉い鎧さん", "上司さん", "great-yoroi"]
+    },
+    {
+      "id": "pajama-pink",
+      "group": "squad-pals",
+      "name": "Pajama Pink",
+      "zh": "睡衣派对·粉",
+      "role": "Pajama Parties Chorus",
+      "zhRole": "睡衣派对和声",
+      "color": "#ffa8cc",
+      "style": "holy",
+      "melee": null,
+      "cry": "Uwaa!",
+      "magic": ["#fff0f6", "#ffa8cc", "#c84c82"],
+      "special": { "name": "STAR CHORUS!", "how": "rain" },
+      "aliases": ["睡衣粉", "ぴんく"]
+    },
+    {
+      "id": "usagi-lop",
+      "group": "special",
+      "name": "Lop Usagi",
+      "zh": "垂耳乌萨奇",
+      "role": "Special · Fluffy Lop-Ear",
+      "zhRole": "收藏变体 · 垂耳乌萨奇",
+      "color": "#ffd68c",
+      "style": "bolt",
+      "melee": null,
+      "cry": "Puruya!",
+      "magic": ["#fff8e2", "#ffd278", "#d47f2a"],
+      "special": { "name": "FLOPPY METEOR!", "how": "rain" },
+      "aliases": ["垂耳乌萨奇", "垂耳", "lop", "taremimi"]
+    },
+    {
+      "id": "usagi-magical",
+      "group": "special",
+      "name": "Magical Usagi",
+      "zh": "魔法乌萨奇",
+      "role": "Special · Super Magical",
+      "zhRole": "收藏变体 · 超魔法少女",
+      "color": "#ff98de",
+      "style": "bolt",
+      "melee": null,
+      "cry": "Yaha!",
+      "magic": ["#fff0fa", "#ff94dc", "#c63d9a"],
+      "special": { "name": "MAGICAL YAHA!", "how": "beam" },
+      "aliases": ["魔法乌萨奇", "魔法少女", "magical"]
+    }
+  ],
+  "legacyCharacters": {
+    "yoroi": "yoroi-pochette"
+  },
+  "monsters": [
+    { "id": "chimera",       "name": "Pink Chimera",  "zh": "粉色奇美拉",   "hover": 1, "bob": false, "kind": "fire"  },
+    { "id": "goblin",        "name": "Prison Goblin", "zh": "牢狱哥布林",   "hover": 0, "bob": false, "kind": "thorn" },
+    { "id": "mimic_bug",     "name": "Giant Beetle",  "zh": "讨伐大甲虫",   "hover": 0, "bob": false, "kind": "rock"  },
+    { "id": "parasite",      "name": "Mushroom Fiend","zh": "寄生蘑菇怪",   "hover": 0, "bob": false, "kind": "goo"   },
+    { "id": "witch",         "name": "Doll Witch",    "zh": "玩偶魔女",     "hover": 3, "bob": true,  "kind": "wisp"  },
+    { "id": "dekatsuyo",     "name": "Dekatsuyo",     "zh": "大强",         "hover": 0, "bob": false, "kind": "rock"  },
+    { "id": "siren",         "name": "Island Siren",  "zh": "塞壬人鱼",     "hover": 2, "bob": true,  "kind": "water" },
+    { "id": "pudding_slime", "name": "Mimic Pudding", "zh": "拟态布丁怪",   "hover": 0, "bob": true,  "kind": "goo"   },
+    { "id": "anoko",         "name": "Anoko",         "zh": "那孩子",       "hover": 0, "bob": false, "kind": "fire", "boss": true }
+  ],
+  "scenes": [
+    {
+      "id": "starry-meadow",
+      "en": "Starry Weeding Meadow",
+      "zh": "星夜除草草原",
+      "hue": 228, "sat": 0.90,
+      "frame": "#f6ebc4", "accent": "#ffe066", "working": "#8ec5ff",
+      "monster": "chimera", "anchor": 0.5, "bandStart": 242, "bandBright": 1.05, "water": true,
+      "stage": {
+        "sky": ["#283078", "#3e489a", "#6e62a8"], "glow": "#f2b8a0", "ridge": "#2e5468", "hill": "#1e3c52",
+        "ground": ["#1e5a54", "#297062"], "tuft": "#4fa67a", "star": "#fff2b8", "flowers": ["#ffe066", "#ffffff", "#9ef0c8"]
+      }
+    },
+    {
+      "id": "rou-ramen",
+      "en": "Ramen Rou Lantern Alley",
+      "zh": "郎拉面灯笼巷",
+      "hue": 18, "sat": 0.68,
+      "frame": "#fae5c6", "accent": "#ffbe55", "working": "#86e0c8",
+      "monster": "goblin", "anchor": 0.6, "bandStart": 240, "bandBright": 1.15,
+      "stage": {
+        "sky": ["#4a221c", "#6c3424", "#985030"], "glow": "#ffc468", "ridge": "#542c24", "hill": "#3c1e1a",
+        "ground": ["#6e4230", "#7e4e36"], "tuft": "#b87644", "star": "#ffe08a", "flowers": ["#ffbe55", "#ff7854", "#fff0c8"]
+      }
+    },
+    {
+      "id": "pudding-hill",
+      "en": "Giant Pudding Twilight",
+      "zh": "巨型布丁黄昏",
+      "hue": 296, "sat": 0.58,
+      "frame": "#fae4d4", "accent": "#ffc864", "working": "#a6c4ff",
+      "monster": "mimic_bug", "anchor": 0.5, "bandStart": 240, "bandBright": 1.10,
+      "stage": {
+        "sky": ["#4c2c6e", "#764688", "#b26894"], "glow": "#ffd088", "ridge": "#5e3c68", "hill": "#42284e",
+        "ground": ["#3e4c52", "#4e6058"], "tuft": "#88a678", "star": "#ffe8c4", "flowers": ["#ffe066", "#ff9ec4", "#ffffff"]
+      }
+    },
+    {
+      "id": "pajama-stage",
+      "en": "Pajama Party Night Stage",
+      "zh": "睡衣派对夜舞台",
+      "hue": 262, "sat": 0.76,
+      "frame": "#ece4ff", "accent": "#95f0c0", "working": "#9ec4ff",
+      "monster": "parasite", "anchor": 0.5, "bandStart": 236, "bandBright": 1.15,
+      "stage": {
+        "sky": ["#261c68", "#3d2c8a", "#5c42a8"], "glow": "#9ef0c8", "ridge": "#2e2a6e", "hill": "#1c1a50",
+        "ground": ["#1e4c58", "#2a6066"], "tuft": "#64b89a", "star": "#fff4cc", "flowers": ["#95f0c0", "#ffe066", "#ffffff"],
+        "extra": "aurora", "aurora": ["#95f0c0", "#a69cff"]
+      }
+    },
+    {
+      "id": "magical-forest",
+      "en": "Magical Starlight Forest",
+      "zh": "魔法星光森林",
+      "hue": 192, "sat": 0.82,
+      "frame": "#e2f6f0", "accent": "#86f2d4", "working": "#ffe07a",
+      "monster": "witch", "anchor": 0.5, "bandStart": 242, "bandBright": 1.10,
+      "stage": {
+        "sky": ["#143652", "#1e506e", "#2e728a"], "glow": "#90f2dc", "ridge": "#1c4a52", "hill": "#12363e",
+        "ground": ["#18524a", "#226858"], "tuft": "#50b48c", "star": "#d8fff6", "flowers": ["#86f2d4", "#ffe066", "#ffffff"]
+      }
+    },
+    {
+      "id": "festival-fireworks",
+      "en": "Yaha Fireworks Festival",
+      "zh": "呀哈夏日烟火祭",
+      "hue": 252, "sat": 0.86,
+      "frame": "#f9ebd8", "accent": "#ffa466", "working": "#8cb8ff",
+      "monster": "dekatsuyo", "anchor": 0.5, "bandStart": 244, "bandBright": 1.15,
+      "stage": {
+        "sky": ["#1e1658", "#342274", "#542e88"], "glow": "#ff9e66", "ridge": "#2c1e5c", "hill": "#1c1442",
+        "ground": ["#4e3852", "#624658"], "tuft": "#b88472", "star": "#ffe8a8", "flowers": ["#ffa466", "#ffe066", "#ff8eb8"],
+        "extra": "fireworks"
+      }
+    },
+    {
+      "id": "starlight-onsen",
+      "en": "Kurimanju Starlight Onsen",
+      "zh": "栗子馒头星空温泉",
+      "hue": 198, "sat": 0.78,
+      "frame": "#e4f2f8", "accent": "#ffd478", "working": "#8ce8f0",
+      "monster": "siren", "anchor": 0.5, "bandStart": 244, "bandBright": 1.15, "water": true,
+      "stage": {
+        "sky": ["#10283c", "#1a3c54", "#28586e"], "glow": "#7ce8e0", "ridge": "#1e3c4c", "hill": "#142a38",
+        "ground": ["#4a3e38", "#5c4c42"], "tuft": "#78a69a", "star": "#e4f8ff", "flowers": ["#ffffff", "#ffd478", "#8ce8f0"]
+      }
+    },
+    {
+      "id": "omurice-dawn",
+      "en": "Giant Omurice Dawn Meadow",
+      "zh": "巨型蛋包饭晨曦",
+      "hue": 336, "sat": 0.62,
+      "frame": "#fce8dc", "accent": "#ffd86a", "working": "#96c4ff",
+      "monster": "pudding_slime", "anchor": 0.5, "bandStart": 244, "bandBright": 1.05, "water": true,
+      "stage": {
+        "sky": ["#301e4a", "#5c345c", "#a4586a"], "glow": "#ffc484", "ridge": "#4e624e", "hill": "#34483a",
+        "ground": ["#446c44", "#588250"], "tuft": "#8ec074", "star": "#fff0cc", "flowers": ["#ffffff", "#ffe066", "#ff9eb8"]
+      }
+    },
+    {
+      "id": "hachiware-cave",
+      "en": "Hachiware's Starry Cave",
+      "zh": "小八的星空洞穴之家",
+      "legacyId": "nordic-snow",
+      "hue": 214, "sat": 0.80,
+      "frame": "#e2f0ff", "accent": "#7cc4ff", "working": "#ffe082",
+      "monster": "dekatsuyo", "anchor": 0.5, "bandStart": 244, "bandBright": 1.10,
+      "stage": {
+        "sky": ["#1a2c64", "#2c4688", "#4868aa"], "glow": "#a8d8ff", "ridge": "#284266", "hill": "#1a2e4c",
+        "ground": ["#245464", "#326c76"], "tuft": "#62b4a8", "star": "#fff4cc", "flowers": ["#7cc4ff", "#ffe082", "#ffffff"]
+      }
+    },
+    {
+      "id": "yoroi-bureau",
+      "en": "Yoroi Labor & Quest Plaza",
+      "zh": "铠甲先生讨伐劳动所",
+      "legacyId": "obsidian-gold",
+      "hue": 224, "sat": 0.68,
+      "frame": "#f4ead2", "accent": "#ffd966", "working": "#80e5be",
+      "monster": "chimera", "anchor": 0.5, "bandStart": 244, "bandBright": 1.12,
+      "stage": {
+        "sky": ["#1e2654", "#323c74", "#56588c"], "glow": "#ffd98c", "ridge": "#343a5c", "hill": "#242844",
+        "ground": ["#5a4a42", "#705c4e"], "tuft": "#a68c6c", "star": "#fff0c0", "flowers": ["#ffd966", "#80e5be", "#fff6e0"]
+      }
+    },
+    {
+      "id": "furuhonya-stall",
+      "en": "Furuhonya's Moonlit Bookshop",
+      "zh": "古本屋暖灯旧书摊",
+      "legacyId": "matcha-library",
+      "hue": 324, "sat": 0.64,
+      "frame": "#fce4ee", "accent": "#ff94b8", "working": "#ffe49e",
+      "monster": "witch", "anchor": 0.5, "bandStart": 244, "bandBright": 1.10,
+      "stage": {
+        "sky": ["#3a1e44", "#582c5e", "#844472"], "glow": "#ffb8cc", "ridge": "#482848", "hill": "#321c36",
+        "ground": ["#3e5848", "#506e58"], "tuft": "#84b888", "star": "#fff0f6", "flowers": ["#ff94b8", "#ffe49e", "#ffffff"]
+      }
+    },
+    {
+      "id": "rice-fountain",
+      "en": "Infinite White Rice Spring",
+      "zh": "无限白米涌泉广场",
+      "legacyId": "amber-cafe",
+      "hue": 168, "sat": 0.72,
+      "frame": "#eef6e0", "accent": "#ffe68a", "working": "#ff9e74",
+      "monster": "pudding_slime", "anchor": 0.5, "bandStart": 244, "bandBright": 1.08, "water": true,
+      "stage": {
+        "sky": ["#14383a", "#1e5252", "#34726a"], "glow": "#fff2c2", "ridge": "#224e44", "hill": "#163832",
+        "ground": ["#2c6444", "#3a7c52"], "tuft": "#78c27a", "star": "#fffbe0", "flowers": ["#ffe68a", "#ffffff", "#ff9e74"]
+      }
+    },
+    {
+      "id": "siren-cove",
+      "en": "Siren Island Moonlit Cove",
+      "zh": "人鱼岛星海港湾",
+      "legacyId": "sakura-mist",
+      "hue": 202, "sat": 0.80,
+      "frame": "#ddf5f8", "accent": "#7ef0dc", "working": "#ffb0cc",
+      "monster": "siren", "anchor": 0.5, "bandStart": 244, "bandBright": 1.12, "water": true,
+      "stage": {
+        "sky": ["#102a52", "#1a4274", "#2e6496"], "glow": "#8cf2e4", "ridge": "#1a3c62", "hill": "#122a48",
+        "ground": ["#5c524c", "#74685c"], "tuft": "#a49c88", "star": "#e8ffff", "flowers": ["#7ef0dc", "#ffb0cc", "#ffe8a4"]
+      }
+    }
+  ],
+  "prefsSchema": {
+    "validLangs": ["en", "zh-CN"],
+    "historyTabKeys": ["herdrTab", "claudeTab", "codexTab", "hooksTab"],
+    "defaults": {
+      "lang": "en",
+      "protagonist": "chiikawa",
+      "historyMenu": true,
+      "historyFoldButton": true,
+      "herdrTab": true,
+      "claudeTab": true,
+      "codexTab": true,
+      "hooksTab": true,
+      "hookEffects": true,
+      "hookStageCutin": true,
+      "hookPaneFlash": true,
+      "scene": null
+    }
+  }
+}

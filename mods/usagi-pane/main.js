@@ -6,7 +6,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { panes, agents, props, run, theme, home, appHome, terminals, shared, exec, checking, focused, spaces, layout, openOverlay, readTextFile, window } from "herdr";
-import { battleLine, partyFor, isAgentPane, launched, modelName, ART, alpha, mix, ACTING, ROSTER, character, facePath, agentKey, layerFile, layered } from "./lib.js";
+import { battleLine, partyFor, isAgentPane, launched, modelName, ART, alpha, mix, ACTING, ROSTER, LEGACY_SCENES, character, protagonistOf, facePath, agentKey, layerFile, layered } from "./lib.js";
 import { STAGE } from "./stage.js";
 import { plan, glyphs, isNight, hash, MAX_PARTY, STEP, SLOT_MS } from "./plan.js";
 import { agentIconFor } from "./agent-icons.js";
@@ -72,14 +72,24 @@ const STAGE_DATA = new Map();
 let NEXT_SID = 0;
 
 class StageSprite extends View {
-  init(p) { this.sid = p?.sid ?? 0; this.idx = p?.idx ?? -1; }
+  init(p) { this.sid = p?.sid ?? 0; this.idx = p?.idx ?? -1; this.cachedRaw = null; this.cachedStack = null; }
   update(p) { this.sid = p?.sid ?? 0; this.idx = p?.idx ?? -1; }
+  close() { this.cachedRaw = null; this.cachedStack = null; }
   render() {
     const raw = STAGE_DATA.get(this.sid)?.[this.idx];
-    if (!raw) return div();
+    if (!raw) { this.cachedRaw = null; this.cachedStack = null; return div(); }
     const list = glyphs(raw);
     const isMacDot = !raw.text && platform() === "macos" && raw.family?.startsWith("UsagiDot");
-    const stack = raw.text ? null : stackOf(raw.family, list, raw.ms);
+    let stack = null;
+    if (!raw.text) {
+      if (this.cachedRaw === raw && this.cachedStack) {
+        stack = this.cachedStack;
+      } else {
+        stack = stackOf(raw.family, list, raw.ms);
+        this.cachedRaw = raw;
+        this.cachedStack = stack;
+      }
+    }
     if (isMacDot && !stack) return div();
     let el = div().id("sprite").absolute().left(raw.x * Z).top(raw.y * Z).w(raw.w * Z).h(GLYPH_H).overflow_hidden()
       .font_family(raw.family).text_size(raw.text ? raw.size * Z : GLYPH_H).line_height(1).whitespace_nowrap();
@@ -151,9 +161,13 @@ function flash(name, d, t, now) {
   fresh.sort((a, b) => b[0] - a[0]);
   return fresh[0] ? [fresh[0][1], fresh[0][2]] : null;
 }
-const sceneNow = () => (STAGE.scenes[shared("usagi.scene")] ? shared("usagi.scene") : "starry-meadow");
+const sceneNow = () => {
+  const raw = shared("usagi.scene");
+  const s = LEGACY_SCENES[raw] ?? raw;
+  return STAGE.scenes[s] ? s : "starry-meadow";
+};
 const tabParty = (tab, ownPane) => partyFor(panes().filter((q) => q.tab === tab), agents(), shared("usagi.party") ?? {},
-  shared("usagi.activity") ?? {}, ownPane, MAX_PARTY);
+  shared("usagi.activity") ?? {}, ownPane, MAX_PARTY, shared("usagi.prefs")?.protagonist);
 
 export default class UsagiPane extends View {
   init(_props, cx) {
@@ -243,7 +257,8 @@ export default class UsagiPane extends View {
           : items[i];
         this.slots[i] = item;
         cx.notify(this.pool[i]);
-        if (batch < items.length && (i + 1) % batch === 0 && i + 1 < items.length) {
+        const heavy = (item.frames?.length ?? 0) > 120 && !item.text;
+        if (i + 1 < items.length && (heavy || (batch < items.length && (i + 1) % batch === 0))) {
           await cx.sleep(16);
         }
       }
@@ -463,7 +478,7 @@ export default class UsagiPane extends View {
       const pn = allP.find((x) => x.terminal === activeHk.terminal);
       const hkTab = ag?.tab ?? pn?.tab ?? null;
       const picks = shared("usagi.party") ?? {};
-      const ch = character(ag ? picks[agentKey(ag, allA)] : picks[`agent:${activeHk.terminal}`] ?? (hkTab ? picks[`tab:${hkTab}`] : null)) ?? ROSTER[0];
+      const ch = character(ag ? picks[agentKey(ag, allA)] : picks[`agent:${activeHk.terminal}`] ?? (hkTab ? picks[`tab:${hkTab}`] : null)) ?? protagonistOf(shared("usagi.prefs")?.protagonist);
       const spObj = spaces().find((s) => (s.tabs ?? []).some((tb) => tb.id === hkTab));
       const where = [ag?.space_name || spObj?.name, ag?.tab_name || spObj?.tabs?.find((x) => x.id === hkTab)?.name].filter(Boolean).join(" · ");
       const fl = hookFlash(ch.name, activeHk);
@@ -508,7 +523,8 @@ export default class UsagiPane extends View {
     const color = !sc ? t.dim : sc.mode === "battle" ? t.working : sc.mode === "victory" ? t.done : sc.mode === "question" ? ASK : t.muted;
     const news = members.map((m) => flash(m.ch.name, deedsOf(m.terminal), t, ms)).find(Boolean) ?? null;
     this.newsShown = Boolean(news);
-    const [now, before] = sc?.log ?? [["Yaha! Open a terminal to assemble the Usagi squad."], [""]];
+    const lead = protagonistOf(shared("usagi.prefs")?.protagonist);
+    const [now, before] = sc?.log ?? [[`${lead.cry} Open a terminal to assemble the Chiikawa squad.`], [""]];
     const text = (id, list, el) => (list.length > 1 ? el.id(id).frames(list, STEP) : el.id(id).child(list[0] ?? ""));
     const doing = party.filter((m) => m.st === "working" || m.st === "blocked").map((m) =>
       `${m.ch.name}: ${m.st === "blocked" ? "needs you" : ACTING[m.anim] ?? "Acting"}${m.act?.detail && m.st === "working" ? ` ${m.act.detail}` : ""}`);

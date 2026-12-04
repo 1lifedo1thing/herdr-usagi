@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_PREFS,
   SCENE_LIST,
+  LEGACY_SCENES,
+  GROUPS,
+  ROSTER_META,
   normalizePrefs,
+  normalizeProtagonist,
+  promoteProtagonist,
   countEnabledTabs,
   canToggleTab,
   readPrefsFromSettingsText,
@@ -27,14 +32,19 @@ function collectStrings(obj, out = []) {
   return out;
 }
 
-test("normalizePrefs falls back to defaults (lang='en') and validates scene and lang", () => {
+test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') and validates scene, lang, and protagonist", () => {
   assert.deepEqual(normalizePrefs(null), DEFAULT_PREFS);
   assert.equal(DEFAULT_PREFS.lang, "en");
+  assert.equal(DEFAULT_PREFS.protagonist, "chiikawa");
+  assert.equal(normalizeProtagonist("usagi"), "usagi");
+  assert.equal(normalizeProtagonist("yoroi"), "yoroi-pochette");
+  assert.equal(normalizeProtagonist("invalid-char"), "chiikawa");
   assert.deepEqual(
-    normalizePrefs({ lang: "zh-CN", historyMenu: false, hookEffects: "no", hooksTab: false, claudeTab: false, hookStageCutin: false, scene: "rou-ramen" }),
+    normalizePrefs({ lang: "zh-CN", protagonist: "hachiware", historyMenu: false, hookEffects: "no", hooksTab: false, claudeTab: false, hookStageCutin: false, scene: "rou-ramen" }),
     {
       ...DEFAULT_PREFS,
       lang: "zh-CN",
+      protagonist: "hachiware",
       historyMenu: false,
       hooksTab: false,
       claudeTab: false,
@@ -42,8 +52,24 @@ test("normalizePrefs falls back to defaults (lang='en') and validates scene and 
       scene: "rou-ramen",
     },
   );
-  assert.equal(normalizePrefs({ scene: "nonexistent-scene", lang: "ja" }).scene, null);
-  assert.equal(normalizePrefs({ scene: "nonexistent-scene", lang: "ja" }).lang, "en");
+  assert.equal(normalizePrefs({ scene: "nonexistent-scene", lang: "ja", protagonist: "usagi-devil" }).scene, null);
+  assert.equal(normalizePrefs({ scene: "nonexistent-scene", lang: "ja", protagonist: "usagi-devil" }).lang, "en");
+  assert.equal(normalizePrefs({ scene: "nonexistent-scene", lang: "ja", protagonist: "usagi-devil" }).protagonist, "chiikawa");
+});
+
+test("promoteProtagonist swaps protagonist cleanly into focused slot without duplicating or shuffling others", () => {
+  const before = { "tab:1": "usagi", "tab:2": "chiikawa", "tab:3": "hachiware" };
+  assert.deepEqual(promoteProtagonist(before, "hachiware", "tab:1"), {
+    "tab:1": "hachiware",
+    "tab:2": "chiikawa",
+    "tab:3": "usagi",
+  });
+  assert.deepEqual(promoteProtagonist(before, "ode", "tab:2"), {
+    "tab:1": "usagi",
+    "tab:2": "ode",
+    "tab:3": "hachiware",
+  });
+  assert.deepEqual(promoteProtagonist({}, "chiikawa", "tab:1"), {});
 });
 
 test("canToggleTab keeps at least one history tab enabled", () => {
@@ -54,19 +80,24 @@ test("canToggleTab keeps at least one history tab enabled", () => {
   assert.equal(canToggleTab(onlyHooks, "historyMenu"), true);
 });
 
-test("readPrefsFromSettingsText handles missing, empty, invalid, and populated settings.json", () => {
+test("readPrefsFromSettingsText handles missing, empty, invalid, legacy-scene migration, and populated settings.json", () => {
   assert.deepEqual(readPrefsFromSettingsText(null), DEFAULT_PREFS);
   assert.deepEqual(readPrefsFromSettingsText(""), DEFAULT_PREFS);
   assert.deepEqual(readPrefsFromSettingsText("{broken"), DEFAULT_PREFS);
+  // Legacy retired scene IDs seamlessly migrate to the redesigned Chiikawa scenes
   assert.deepEqual(
     readPrefsFromSettingsText(JSON.stringify({ zoom: 1, usagi: { lang: "zh-CN", historyMenu: false, hookEffects: false, scene: "sakura-mist" } })),
-    { ...DEFAULT_PREFS, lang: "zh-CN", historyMenu: false, hookEffects: false, scene: "sakura-mist" },
+    { ...DEFAULT_PREFS, lang: "zh-CN", historyMenu: false, hookEffects: false, scene: "siren-cove" },
   );
+  for (const [oldId, newId] of Object.entries(LEGACY_SCENES)) {
+    assert.equal(normalizePrefs({ scene: oldId }).scene, newId);
+  }
+  assert.equal(normalizePrefs({ scene: "hachiware-cave" }).scene, "hachiware-cave");
 });
 
 test("mergeSettingsText preserves all existing Herdr keys and refuses malformed JSON", () => {
   const existing = JSON.stringify({ zoom: 1, font: "Andale Mono", sounds: { enabled: true } }, null, 2);
-  const out = mergeSettingsText(existing, { ...DEFAULT_PREFS, lang: "zh-CN", historyMenu: false, hooksTab: false, scene: "obsidian-gold" });
+  const out = mergeSettingsText(existing, { ...DEFAULT_PREFS, lang: "zh-CN", historyMenu: false, hooksTab: false, scene: "yoroi-bureau" });
   const parsed = JSON.parse(out);
   assert.equal(parsed.zoom, 1);
   assert.equal(parsed.font, "Andale Mono");
@@ -74,7 +105,7 @@ test("mergeSettingsText preserves all existing Herdr keys and refuses malformed 
   assert.equal(parsed.usagi.lang, "zh-CN");
   assert.equal(parsed.usagi.historyMenu, false);
   assert.equal(parsed.usagi.hooksTab, false);
-  assert.equal(parsed.usagi.scene, "obsidian-gold");
+  assert.equal(parsed.usagi.scene, "yoroi-bureau");
   assert.ok(out.endsWith("\n"));
 
   const fresh = JSON.parse(mergeSettingsText("", { hookEffects: false }));
@@ -84,11 +115,17 @@ test("mergeSettingsText preserves all existing Herdr keys and refuses malformed 
   assert.throws(() => mergeSettingsText("[]", DEFAULT_PREFS));
 });
 
-test("SCENE_LIST and DEFAULT_PREFS match usagi-chrome and usagi-hooks, and English dictionary has zero stray CJK", () => {
+test("SCENE_LIST, GROUPS, ROSTER_META, and DEFAULT_PREFS match manifest, and English dictionary has zero stray CJK", () => {
   assert.deepEqual(SCENE_LIST.map((s) => s.id), SCENES.map((s) => s.id));
   assert.deepEqual(DEFAULT_PREFS, HOOK_DEFAULT_PREFS);
+  assert.equal(GROUPS.length, 4);
+  assert.equal(ROSTER_META.length, 18);
+  const groupIds = new Set(GROUPS.map((g) => g.id));
+  for (const ch of ROSTER_META) {
+    assert.ok(groupIds.has(ch.group), `unknown org group ${ch.group} for ${ch.id}`);
+  }
   const enStrings = collectStrings(SETTINGS_STR.en);
-  assert.ok(enStrings.length > 50);
+  assert.ok(enStrings.length > 55);
   for (const s of enStrings) {
     assert.doesNotMatch(s, /[\u4e00-\u9fff]/, `stray CJK in English settings string: ${s}`);
   }

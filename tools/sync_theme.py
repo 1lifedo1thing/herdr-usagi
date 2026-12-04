@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Single-source-of-truth generator & drift checker for herdr-usagi.
+
+Reads ONLY `tools/chiikawa-manifest.json` (plus `mods/usagi-party/lib.js` as the
+canonical pure-logic template for the 4 sandboxed mods that cannot import outside
+their folder) and generates/syncs every derived data module cleanly.
+
+Usage:
+  python3 tools/sync_theme.py --write   # generate & sync all derived mod files
+  python3 tools/sync_theme.py --check   # exit non-zero if any file drifted
+"""
+import argparse
+import json
+import os
+import sys
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+ART_DIR = os.path.join(SCRIPT_DIR, "art")
+sys.path.insert(0, ART_DIR)
+from manifest_loader import REPO_ROOT, load_manifest  # noqa: E402
+from palettes import compute_all_palettes  # noqa: E402
+
+HEADER = "// AUTO-GENERATED from tools/chiikawa-manifest.json by tools/sync_theme.py — DO NOT HAND-EDIT.\n"
+
+
+def js_str(v):
+    return json.dumps(v, ensure_ascii=False)
+
+
+def one_line_obj(d):
+    return "{ " + ", ".join(f'{js_str(k)}: {js_str(v)}' for k, v in d.items()) + " }"
+
+
+def render_chrome_scenes(man, pals):
+    rows = []
+    for sc in man["scenes"]:
+        p = pals[sc["id"]]
+        rows.append(
+            f'  {{\n'
+            f'    id: {js_str(sc["id"])}, name: {js_str(sc["en"])}, zh: {js_str(sc["zh"])},\n'
+            f'    layout: {one_line_obj(p["layout"])},\n'
+            f'    colors: {one_line_obj(p["colors"])},\n'
+            f'  }},'
+        )
+    legacy_scenes = {sc["legacyId"]: sc["id"] for sc in man["scenes"] if sc.get("legacyId")}
+    default_lead = man["prefsSchema"]["defaults"]["protagonist"]
+    leads = {
+        c["id"]: {
+            "id": c["id"],
+            "name": c["name"],
+            "zh": c["zh"],
+            "cry": c["cry"],
+            "color": c["color"],
+        }
+        for c in man["characters"]
+    }
+    legacy_chars = man.get("legacyCharacters", {})
+    return (
+        HEADER
+        + "export const SCENES = [\n"
+        + "\n".join(rows)
+        + "\n];\n"
+        + f"export const LEGACY_SCENES = Object.freeze({json.dumps(legacy_scenes, ensure_ascii=False)});\n"
+        + f"export const DEFAULT_PROTAGONIST = {js_str(default_lead)};\n"
+        + f"export const PROTAGONISTS = Object.freeze({json.dumps(leads, ensure_ascii=False, indent=2)});\n"
+        + f"export const LEGACY_CHARACTERS = Object.freeze({json.dumps(legacy_chars, ensure_ascii=False)});\n"
+        + "export const protagonistOf = (id) => PROTAGONISTS[LEGACY_CHARACTERS[id] ?? id] ?? PROTAGONISTS[DEFAULT_PROTAGONIST];\n"
+    )
+
+
+def render_manifest_data(man):
+    groups = [
+        {
+            "id": g["id"],
+            "en": g["en"],
+            "zh": g["zh"],
+            "color": g["color"],
+            "descEn": g["descEn"],
+            "descZh": g["descZh"],
+        }
+        for g in man["groups"]
+    ]
+    roster = [
+        {
+            "id": c["id"],
+            "group": c["group"],
+            "name": c["name"],
+            "zh": c["zh"],
+            "role": c["role"],
+            "zhRole": c["zhRole"],
+            "color": c["color"],
+            "style": c["style"],
+            "cry": c["cry"],
+            "aliases": c["aliases"],
+        }
+        for c in man["characters"]
+    ]
+    melee = {c["id"]: c["melee"] for c in man["characters"] if c.get("melee")}
+    scene_ids = [sc["id"] for sc in man["scenes"]]
+    water_scenes = [sc["id"] for sc in man["scenes"] if sc.get("water")]
+    legacy_scenes = {sc["legacyId"]: sc["id"] for sc in man["scenes"] if sc.get("legacyId")}
+    legacy_chars = man.get("legacyCharacters", {})
+    default_lead = man["prefsSchema"]["defaults"]["protagonist"]
+    return (
+        HEADER
+        + f"export const FONT_VERSION = {int(man['version'])};\n"
+        + f"export const DEFAULT_PROTAGONIST = {js_str(default_lead)};\n"
+        + f"export const GROUPS = Object.freeze({json.dumps(groups, ensure_ascii=False, indent=2)});\n"
+        + f"export const ROSTER = Object.freeze({json.dumps(roster, ensure_ascii=False, indent=2)});\n"
+        + f"export const LEGACY_CHARACTERS = Object.freeze({json.dumps(legacy_chars, ensure_ascii=False)});\n"
+        + f"export const MELEE = Object.freeze({json.dumps(melee, ensure_ascii=False)});\n"
+        + f"export const SCENE_IDS = Object.freeze({json.dumps(scene_ids, ensure_ascii=False)});\n"
+        + f"export const WATER_SCENES = Object.freeze({json.dumps(water_scenes, ensure_ascii=False)});\n"
+        + f"export const LEGACY_SCENES = Object.freeze({json.dumps(legacy_scenes, ensure_ascii=False)});\n"
+    )
+
+
+def render_help_party(man):
+    roster = [
+        {
+            "id": c["id"],
+            "group": c["group"],
+            "name": c["name"],
+            "zh": c["zh"],
+            "role": c["role"],
+            "zhRole": c["zhRole"],
+            "color": c["color"],
+            "cry": c["cry"],
+        }
+        for c in man["characters"]
+    ]
+    legacy_chars = man.get("legacyCharacters", {})
+    default_lead = man["prefsSchema"]["defaults"]["protagonist"]
+    return (
+        HEADER
+        + f"export const DEFAULT_PROTAGONIST = {js_str(default_lead)};\n"
+        + f"export const ROSTER = Object.freeze({json.dumps(roster, ensure_ascii=False, indent=2)});\n"
+        + f"export const LEGACY_CHARACTERS = Object.freeze({json.dumps(legacy_chars, ensure_ascii=False)});\n"
+        + "const BY_ID = new Map(ROSTER.map((c) => [c.id, c]));\n"
+        + "export const character = (id) => BY_ID.get(LEGACY_CHARACTERS[id] ?? id) ?? null;\n"
+        + "export const protagonistOf = (id) => character(id) ?? character(DEFAULT_PROTAGONIST) ?? ROSTER[0];\n"
+        + "export const facePath = (c) => (c ? `mods/usagi-party/faces/${c.id}.png` : null);\n"
+        + 'export const isAgentPane = (q) => /claude|codex/i.test(`${q?.app ?? ""} ${q?.program?.key ?? ""}`);\n'
+        + "export function agentKey(a, agents) {\n"
+        + "  const first = (agents ?? []).find((x) => x.tab === a.tab);\n"
+        + "  return first && first.address !== a.address ? `agent:${a.address}` : `tab:${a.tab}`;\n"
+        + "}\n"
+        + 'export const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;\n'
+        + "export function mix(a, b, k) {\n"
+        + "  const ch = (c, i) => parseInt(String(c).slice(1 + i * 2, 3 + i * 2), 16) || 0;\n"
+        + '  return `#${[0, 1, 2].map((i) => Math.round(ch(a, i) * (1 - k) + ch(b, i) * k).toString(16).padStart(2, "0")).join("")}`;\n'
+        + "}\n"
+    )
+
+
+def render_hooks_roster(man):
+    meta = {
+        c["id"]: {
+            "id": c["id"],
+            "group": c["group"],
+            "name": c["name"],
+            "zh": c["zh"],
+            "role": c["role"],
+            "zhRole": c["zhRole"],
+            "color": c["color"],
+        }
+        for c in man["characters"]
+    }
+    legacy_chars = man.get("legacyCharacters", {})
+    default_lead = man["prefsSchema"]["defaults"]["protagonist"]
+    return (
+        HEADER
+        + f"export const DEFAULT_PROTAGONIST = {js_str(default_lead)};\n"
+        + f"export const CHAR_META = Object.freeze({json.dumps(meta, ensure_ascii=False, indent=2)});\n"
+        + f"export const LEGACY_CHARACTERS = Object.freeze({json.dumps(legacy_chars, ensure_ascii=False)});\n"
+        + "export const charMetaFor = (id, fallbackId = DEFAULT_PROTAGONIST) =>\n"
+        + "  CHAR_META[LEGACY_CHARACTERS[id] ?? id]\n"
+        + "  ?? CHAR_META[LEGACY_CHARACTERS[fallbackId] ?? fallbackId]\n"
+        + "  ?? CHAR_META[DEFAULT_PROTAGONIST];\n"
+    )
+
+
+def render_prefs_schema(man, pals):
+    scenes = [
+        {
+            "id": sc["id"],
+            "name": sc["zh"],
+            "en": sc["en"],
+            "bg": pals[sc["id"]]["bgSwatch"],
+            "accent": sc["accent"],
+            "frame": sc["frame"],
+        }
+        for sc in man["scenes"]
+    ]
+    legacy_scenes = {sc["legacyId"]: sc["id"] for sc in man["scenes"] if sc.get("legacyId")}
+    groups = [
+        {
+            "id": g["id"],
+            "en": g["en"],
+            "zh": g["zh"],
+            "color": g["color"],
+            "descEn": g["descEn"],
+            "descZh": g["descZh"],
+        }
+        for g in man["groups"]
+    ]
+    roster = [
+        {
+            "id": c["id"],
+            "group": c["group"],
+            "name": c["name"],
+            "zh": c["zh"],
+            "role": c["role"],
+            "zhRole": c["zhRole"],
+            "color": c["color"],
+            "cry": c["cry"],
+            "special": c["special"]["name"],
+        }
+        for c in man["characters"]
+    ]
+    ps = man["prefsSchema"]
+    return (
+        HEADER
+        + f"export const SCENE_LIST = Object.freeze({json.dumps(scenes, ensure_ascii=False, indent=2)});\n"
+        + f"export const LEGACY_SCENES = Object.freeze({json.dumps(legacy_scenes, ensure_ascii=False)});\n"
+        + f"export const VALID_LANGS = Object.freeze({json.dumps(ps['validLangs'], ensure_ascii=False)});\n"
+        + f"export const HISTORY_TAB_KEYS = Object.freeze({json.dumps(ps['historyTabKeys'], ensure_ascii=False)});\n"
+        + f"export const DEFAULT_PREFS = Object.freeze({json.dumps(ps['defaults'], ensure_ascii=False, indent=2)});\n"
+        + f"export const GROUPS = Object.freeze({json.dumps(groups, ensure_ascii=False, indent=2)});\n"
+        + f"export const ROSTER_META = Object.freeze({json.dumps(roster, ensure_ascii=False, indent=2)});\n"
+        + f"export const LEGACY_CHARACTERS = Object.freeze({json.dumps(man.get('legacyCharacters', {}), ensure_ascii=False)});\n"
+        + "const VALID_SCENE_SET = new Set(SCENE_LIST.map((s) => s.id));\n"
+        + "const VALID_LANG_SET = new Set(VALID_LANGS);\n"
+        + "const VALID_CHAR_SET = new Set(ROSTER_META.map((c) => c.id));\n"
+        + "export function normalizeProtagonist(raw) {\n"
+        + '  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";\n'
+        + "  const mapped = LEGACY_CHARACTERS[clean] ?? clean;\n"
+        + "  return VALID_CHAR_SET.has(mapped) ? mapped : DEFAULT_PREFS.protagonist;\n"
+        + "}\n"
+        + "export function normalizePrefs(raw) {\n"
+        + '  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};\n'
+        + '  const bool = (k) => (typeof src[k] === "boolean" ? src[k] : DEFAULT_PREFS[k]);\n'
+        + '  const mappedScene = typeof src.scene === "string" ? (LEGACY_SCENES[src.scene] ?? src.scene) : null;\n'
+        + "  const scene = mappedScene && VALID_SCENE_SET.has(mappedScene) ? mappedScene : null;\n"
+        + '  const lang = typeof src.lang === "string" && VALID_LANG_SET.has(src.lang) ? src.lang : DEFAULT_PREFS.lang;\n'
+        + "  const protagonist = normalizeProtagonist(src.protagonist);\n"
+        + "  return {\n"
+        + "    lang,\n"
+        + "    protagonist,\n"
+        + '    historyMenu: bool("historyMenu"),\n'
+        + '    historyFoldButton: bool("historyFoldButton"),\n'
+        + '    herdrTab: bool("herdrTab"),\n'
+        + '    claudeTab: bool("claudeTab"),\n'
+        + '    codexTab: bool("codexTab"),\n'
+        + '    hooksTab: bool("hooksTab"),\n'
+        + '    hookEffects: bool("hookEffects"),\n'
+        + '    hookStageCutin: bool("hookStageCutin"),\n'
+        + '    hookPaneFlash: bool("hookPaneFlash"),\n'
+        + "    scene,\n"
+        + "  };\n"
+        + "}\n"
+    )
+
+
+def build_targets():
+    man = load_manifest()
+    pals = compute_all_palettes(man)
+    manifest_data = render_manifest_data(man)
+    prefs_schema = render_prefs_schema(man, pals)
+
+    party_lib_path = os.path.join(REPO_ROOT, "mods", "usagi-party", "lib.js")
+    with open(party_lib_path, "r", encoding="utf-8") as fh:
+        party_lib = fh.read()
+
+    targets = {
+        "mods/usagi-chrome/scenes.js": render_chrome_scenes(man, pals),
+        "mods/usagi-party/manifest-data.js": manifest_data,
+        "mods/usagi-pane/manifest-data.js": manifest_data,
+        "mods/usagi-tabs/manifest-data.js": manifest_data,
+        "mods/usagi-chronicle/manifest-data.js": manifest_data,
+        "mods/usagi-pane/lib.js": party_lib,
+        "mods/usagi-tabs/lib.js": party_lib,
+        "mods/usagi-chronicle/lib.js": party_lib,
+        "mods/usagi-help/party.js": render_help_party(man),
+        "mods/usagi-hooks/roster-data.js": render_hooks_roster(man),
+        "mods/usagi-settings/prefs-schema.js": prefs_schema,
+        "mods/usagi-hooks/prefs-schema.js": prefs_schema,
+    }
+    return targets
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--write", action="store_true")
+    mode.add_argument("--check", action="store_true")
+    args = ap.parse_args()
+
+    targets = build_targets()
+    drifted = []
+    for rel, content in sorted(targets.items()):
+        full = os.path.join(REPO_ROOT, rel)
+        existing = None
+        if os.path.exists(full):
+            with open(full, "r", encoding="utf-8") as fh:
+                existing = fh.read()
+        if existing != content:
+            drifted.append(rel)
+            if args.write:
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(content)
+                print(f"wrote  {rel}")
+        else:
+            if args.write:
+                print(f"ok     {rel}")
+
+    if args.check:
+        if drifted:
+            print("DRIFT DETECTED (run `python3 tools/sync_theme.py --write`):", file=sys.stderr)
+            for rel in drifted:
+                print(f"  - {rel}", file=sys.stderr)
+            return 1
+        print(f"ALL {len(targets)} SYNCED MOD FILES MATCH MANIFEST")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

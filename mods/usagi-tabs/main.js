@@ -3,7 +3,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, panes, terminals, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, appHome, home, readTextFile, exec, checking } from "herdr";
-import { character, facePath, entriesFor, settle, alpha, mix } from "./lib.js";
+import { character, facePath, entriesFor, canCommitParty, settle, alpha, mix } from "./lib.js";
 import { isUnnamed, tabFacts, projectColor, unnamedTip } from "./names.js";
 
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
@@ -38,6 +38,8 @@ export default class UsagiTabs extends View {
     this.tabW = {};
     this.jobs = {};
     this.jobsLoaded = false;
+    this.prefsWaitDone = false;
+    if (!checking()) cx.timer.after(600, (cx) => { this.prefsWaitDone = true; cx.notify(); });
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOBS_FILE).catch(() => null);
       try { const parsed = JSON.parse(text); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) this.jobs = parsed; } catch {}
@@ -148,9 +150,12 @@ export default class UsagiTabs extends View {
       argvOf: (a) => argvs.get(a), rootOf: (cwd) => this.rootOf(machine, cwd, cx),
       claude: this.claude, codex: this.codex, home: machine ? null : home(), machine,
     });
+    const prefs = shared("usagi.prefs");
     const stored = shared("usagi.party") ?? {};
-    const picks = settle(stored, entriesFor(sp, list), this.jobs);
-    if (this.jobsLoaded && JSON.stringify(picks) !== JSON.stringify(stored)) setShared("usagi.party", picks);
+    const picks = settle(stored, entriesFor(sp, list), this.jobs, prefs?.protagonist);
+    if (canCommitParty(this.jobsLoaded, stored, prefs, this.prefsWaitDone) && JSON.stringify(picks) !== JSON.stringify(stored)) {
+      setShared("usagi.party", picks);
+    }
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, icon, action, tip) => div().id(id).size(30).flex_none().flex().items_center().justify_center().text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.accent)).when(Boolean(tip), (el) => el.tooltip(tip))

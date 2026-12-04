@@ -4,7 +4,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
 import { agents, panes, spaces, hc, run, theme, shared, props, closeOverlay, checking, home, window } from "herdr";
-import { ROSTER, character, facePath, isAgentPane, agentKey, alpha, mix } from "./party.js";
+import { ROSTER, character, protagonistOf, facePath, isAgentPane, agentKey, alpha, mix } from "./party.js";
 import { readPrompt, sameAsk, askKey, keyFor, tailLines, cut, formatHelpLog } from "./prompt.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -35,7 +35,7 @@ const STR = {
     copyFail: (m) => `Copy failed: ${m}`,
     hintAnswer: "1–9 · ↑↓ Enter · Tab · Esc",
     hintLog: "Selectable · Enter · Tab · Esc",
-    nobodyTitle: "Yaha! No one needs you right now",
+    nobodyTitle: (cry) => `${cry} No one needs you right now`,
     nobodySub: "The Chiikawa squad is vibing at camp — Esc to close.",
     escClose: "Esc close",
     moreLines: (n) => `… ${n} more line${n > 1 ? "s" : ""}`,
@@ -66,8 +66,8 @@ const STR = {
     copyFail: (m) => `复制失败: ${m}`,
     hintAnswer: "1–9 · ↑↓ 回车 · Tab · Esc",
     hintLog: "可划选 · 回车 · Tab · Esc",
-    nobodyTitle: "Yaha! 当前没有窗口需要你处理",
-    nobodySub: "乌萨奇小队正在营地摸鱼 — 按 Esc 关闭。",
+    nobodyTitle: (cry) => `${cry} 当前没有窗口需要你处理`,
+    nobodySub: "吉伊卡哇小队正在营地摸鱼 — 按 Esc 关闭。",
     escClose: "Esc 关闭",
     moreLines: (n) => `… 还有 ${n} 行`,
     qChanged: "问题已更新 — 请重新阅读",
@@ -176,7 +176,7 @@ export default class UsagiHelp extends View {
     const tab = space?.tabs.find((t) => t.id === tabId) ?? null;
     const picks = shared("usagi.party") ?? {};
     const key = a ? agentKey(a, list) : address && picks[`agent:${address}`] ? `agent:${address}` : tabId ? `tab:${tabId}` : null;
-    const ch = character(picks[key]) ?? ROSTER[0];
+    const ch = character(picks[key]) ?? protagonistOf(shared("usagi.prefs")?.protagonist);
     const app = a?.app ?? pane?.app ?? null;
     const program = a?.program?.name ?? pane?.program?.name ?? null;
     return { a, pane, ch, space: a?.space_name || space?.name || "", tab: a?.tab_name || tab?.name || "", app, program, agent: Boolean(a && !a.unreported) };
@@ -573,11 +573,11 @@ export default class UsagiHelp extends View {
 
   nobody(t) {
     const s = STR[currentLang()];
-    const ch = ROSTER[0];
+    const ch = protagonistOf(shared("usagi.prefs")?.protagonist);
     return v_flex().flex_1().min_h(0).gap(10).items_center().justify_center()
       .child(div().relative().size(84).border(2).border_color(alpha(ch.color, "a0")).bg(alpha(t.background, "c0"))
         .child(image(facePath(ch)).absolute().left(4).top(4).size(72).opacity(0.9)))
-      .child(div().text_size(14).text_color(t.foreground).child(s.nobodyTitle))
+      .child(div().text_size(14).text_color(t.foreground).child(s.nobodyTitle(ch.cry)))
       .child(div().font_family("Galmuri9").text_size(10).text_color(t.dim).child(s.nobodySub));
   }
 

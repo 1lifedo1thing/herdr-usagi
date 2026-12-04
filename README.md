@@ -8,9 +8,9 @@ A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macO
 
 **What it brings to Herdr:**
 
-- **18 native-HD (`H=64`) Usagi & Chiikawa squad members** (10 Usagi forms + 8 Chiikawa companions), each with 10+ animated motions, custom portraits, Chinese/Japanese/English tab-name aliases, and a unique signature special move.
-- **Live Tōbatsu Battle Stage** above your terminals: 3-wave fights against 8 scene monsters + Boss **Anoko**, 15 distinct tool-activity animations, SP gauges, **18 signature specials**, **8 camp pastimes** (including a Chiikawa-exclusive **Ramen Rou Feast**), and **4 victory scenes** (including **Giant Caramel Pudding**, **Weeding Exam Lv.3**, and **Giant Beetle Mimic**).
-- **13 hourly rotating pixel scenes & dynamic palettes**: every hour (or click **Usagi · Day N** in the top-left corner), the 2560×1440 background, every RPG window gradient, accent color, stage strip, card backdrop, and scene monster shift together.
+- **18 native-HD (`H=64`) canonical Chiikawa & Usagi squad members** (16 distinct canonical characters across 4 worldbuilding groups + 2 classic Usagi variants at slots #17–18, with selectable protagonist defaulting to **Chiikawa**), each with 10+ animated motions, custom portraits, Chinese/Japanese/English tab-name aliases, and a unique signature special move.
+- **Live Tōbatsu Battle Stage** above your terminals: 3-wave fights against 8 canonical scene monsters + Boss **Anoko**, 15 distinct tool-activity animations, SP gauges, **18 signature specials**, **8 camp pastimes** (including a Chiikawa-exclusive **Ramen Rou Feast**), and **4 victory scenes** (including **Giant Caramel Pudding**, **Weeding Exam Lv.3**, and **Giant Beetle Mimic**).
+- **13 hourly rotating pixel scenes & dynamic palettes**: every hour (or click **Chiikawa · Day N** / `<Protagonist> · Day N` in the top-left corner), the 2560×1440 background, every RPG window gradient, accent color, stage strip, card backdrop, and scene monster shift together.
 - **Full `CHO-kr/frieren` tool parity — on BOTH macOS and Windows**:
   - **Tabbed Session Stack (`[Herdr] [Claude] [Codex]`)** with live badges, date/kind filters, space sorting (`spaces.json`), Remote Control, pane-set restoration (`◫ +N`), account switching, Claude↔Codex handover (`⇄`), and safe deletion (Trash / Recycle Bin).
   - **Usagi Chronicle (`usagi-chronicle`)**: reads live agent transcripts incrementally every 2s for **MEM** context bars, **INN** (`/compact`), **Asks you `?`**, real battle hits/tests/loot, **Since you left** away report, and **Usagi Log** (`Ctrl+Shift+J`).
@@ -25,7 +25,7 @@ A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macO
 | Dimension | `CHO-kr/frieren` (`main`) | `herdr-usagi` |
 |---|---|---|
 | Platforms | Windows only | **macOS & Windows** (COLRv0 + optimized macOS layered fonts & POSIX scripts) |
-| Characters | 16 (Frieren party) | **18** (10 Usagi forms + 8 Chiikawa companions, native `H=64` HD) |
+| Characters | 16 (Frieren party) | **18** (16 distinct canonical Chiikawa characters + 2 Usagi variants, native `H=64` HD, selectable protagonist) |
 | Signature Specials | 16 | **18** unique specials with custom banners & FX |
 | Hourly Scenes & Palettes | 7 | **13** (`2560×1440` scenes + 13 stage strips + 26 card backdrops) |
 | Monsters & Boss | 8 (7 + Stone Golem) | **9** (8 scene monsters + Boss **Anoko**) |
@@ -84,26 +84,26 @@ Every turn fills each member's **SP gauge**. When full (blinking) or on a wave's
 
 All 18 at once as peak-impact stills: [docs/specials.png](docs/specials.png).
 
-| Character | Role | Signature Special | What happens |
-|---|---|---|---|
-| **Usagi** | Tōbatsu Ace | **YAHA FIREWORKS!** | barrage of exploding golden fireworks |
-| **Devil Usagi** | Mischief Imp | **URA DEVIL FORK!** | rapid multi-slash crimson trident cuts |
-| **Pajama Usagi** | Pajama Party | **PAJAMA GROOVE!** | sanctuary circle heals the squad & rains starlight |
-| **Angel Usagi** | Chaos Angel | **HALO PURUYA!** | pillar of golden heaven light & party heal |
-| **Magical Usagi** | Super Magical | **MAGICAL YAHA!** | giant magic circle & full-width pink laser beam |
-| **Chef Usagi** | Ramen Master | **MEGA PUDDING!** | ground slam erupting caramel shockwaves |
-| **Lop Usagi** | Fluffy Lop-Ear | **FLOPPY METEOR!** | rain of glowing light spears from the sky |
-| **Pumpkin Usagi** | Halloween Imp | **PUMPKIN BOOM!** | blazing jack-o'-lantern fire pillars |
-| **Squid Usagi** | Ocean Chaos | **FROST SQUID!** | frozen crystal lances bursting across the stage |
-| **Crown Usagi** | Chaos Monarch | **MIRROR USAGI!** | four Usagi clones appear and unleash a volley |
-| **Chiikawa** | Brave Heart | **PINK SASUMATA!** | sky-high leap & downward sasumata finisher |
-| **Hachiware** | Loyal Friend | **NANTOKA NARE!** | vanishes in a flash; delayed slash bursts open |
-| **Rakko** | Rank #1 Hunter | **HUNTER SLASH!** | master swordsman sky-splitting downward cleave |
-| **Momonga** | Fluffy Menace | **LOOK AT ME!** | giant whirlwind tempest swallowing the foe |
-| **Kurimanju** | Snack Senior | **SODA SPLASH!** | fizzy tidal wave crashing across the stage |
-| **Shisa** | Ramen Apprentice | **LION THUNDER!** | triple golden lightning bolts from above |
-| **Furuhonya** | Bookshop Pal | **CRAB RIBBON!** | binds the monster in ribbons, then fires bolts |
-| **Yoroi-san** | Craft Knight | **ARMOR FLASH!** | lightning-fast armored dash & delayed slashes |
+| Character | Org Group | Role | Signature Special | What happens |
+|---|---|---|---|---|
+| **Chiikawa** | Core Trio | Brave Heart | **PINK SASUMATA!** | sky-high leap & downward sasumata finisher |
+| **Usagi** | Core Trio | Tōbatsu Ace | **YAHA FIREWORKS!** | barrage of exploding golden fireworks |
+| **Hachiware** | Core Trio | Loyal Friend | **NANTOKA NARE!** | vanishes in a flash; delayed slash bursts open |
+| **Momonga** | Tōbatsu Pals & Allies | Fluffy Menace | **LOOK AT ME!** | giant whirlwind tempest swallowing the foe |
+| **Rakko** | Tōbatsu Pals & Allies | Rank #1 Hunter | **HUNTER SLASH!** | master swordsman sky-splitting downward cleave |
+| **Kurimanju** | Tōbatsu Pals & Allies | Snack Senior | **SODA SPLASH!** | fizzy tidal wave crashing across the stage |
+| **Shisa** | Tōbatsu Pals & Allies | Ramen Apprentice | **LION THUNDER!** | triple golden lightning bolts from above |
+| **Furuhonya** | Tōbatsu Pals & Allies | Bookshop Pal | **CRAB RIBBON!** | binds the monster in ribbons, then fires bolts |
+| **Pajama Green** | Tōbatsu Pals & Allies | Pajama Leader | **PAJAMA GROOVE!** | sanctuary circle heals the squad & rains starlight |
+| **Chiikabu** | Tōbatsu Pals & Allies | Horned Tiny Friend | **BEETLE BONK!** | earth-shaking ground slam shockwave |
+| **Ode** | Tōbatsu Pals & Allies | Gentle Prison Ally | **ODE SMASH!** | earth-shaking boulder shockwave |
+| **Pochette Yoroi** | Yoroi Management Bureau | Crafts & Pouches | **POCHETTE FLASH!** | lightning-fast dash & delayed cross-cut |
+| **Labor Yoroi** | Yoroi Management Bureau | Quests & Rewards | **PAYDAY STAMP!** | pillar of golden justice & squad heal |
+| **Ramen Yoroi** | Yoroi Management Bureau | Ramen Rou Master | **GARLIC MAX!** | blazing garlic broth fire pillars |
+| **Great Yoroi** | Yoroi Management Bureau | Chief Supervisor | **ROYAL ORDER!** | pillar of golden authority & squad heal |
+| **Pajama Pink** | Tōbatsu Pals & Allies | Pajama Chorus | **STAR CHORUS!** | rain of glowing starlight spears from above |
+| **Lop Usagi** | Special Usagi Variants | Fluffy Lop-Ear | **FLOPPY METEOR!** | rain of glowing light spears from the sky |
+| **Magical Usagi** | Special Usagi Variants | Super Magical | **MAGICAL YAHA!** | giant magic circle & full-width pink laser beam |
 
 ### 8 camp pastimes, 4 victory scenes, and "Asks you `?`"
 
@@ -113,29 +113,29 @@ When no agent is actively working, the squad relaxes through 8 camp pastimes (ro
 
 ### 18 squad members
 
-Characters are assigned in roster order and persist per tab. Rename any tab to an English, Chinese, or Japanese name/alias (e.g. `Usagi` / `乌萨奇`, `Chiikawa` / `吉伊`, `Hachiware` / `小八`, `Kurimanju` / `栗子馒头`, `Shisa` / `狮萨`, `Furuhonya` / `古本屋`, `Yoroi-san` / `铠甲先生`, `Crown Usagi` / `王冠乌萨奇`, `Squid Usagi` / `乌贼乌萨奇`) to pick that character!
+Characters are assigned in canonical Chiikawa roster order (default protagonist: **Chiikawa**; configurable in **Usagi Settings → Protagonist & Cast** to any of the 18 characters; slots #1–#16 are all distinct characters before the 2 Usagi variants appear) and persist per tab. Rename any tab to an English, Chinese, or Japanese name/alias (e.g. `Chiikawa` / `吉伊`, `Usagi` / `乌萨奇`, `Hachiware` / `小八`, `Kurimanju` / `栗子馒头`, `Shisa` / `狮萨`, `Furuhonya` / `古本屋`, `Ode` / `奥德`, `Pochette Yoroi` / `铠甲先生`, `Ramen Yoroi` / `拉面铠甲`, `Pajama Green` / `睡衣派对`) to pick that character!
 
 ![All 18 squad members animated](docs/roster.gif)
 
 ### 13 hourly rotating pixel scenes
 
-Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **Usagi · Day N** in the top-left corner or bind `usagi-chrome.next-scene` to cycle manually). Every panel gradient, border, accent color, stage strip, card backdrop, and scene monster follows the active scene:
+Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **Chiikawa · Day N** / `<Protagonist> · Day N` in the top-left corner or bind `usagi-chrome.next-scene` to cycle manually). Every panel gradient, border, accent color, stage strip, card backdrop, and scene monster follows the active scene:
 
 ![Pixel scenes and dynamic palettes](docs/scenes.gif)
 
-1. **Starry Weeding Meadow** (`starry-meadow`) — Wild Chimera
-2. **Ramen Rou Lantern Alley** (`rou-ramen`) — Forest Goblin
+1. **Starry Weeding Meadow** (`starry-meadow`) — Pink Chimera
+2. **Ramen Rou Lantern Alley** (`rou-ramen`) — Prison Goblin
 3. **Giant Pudding Twilight** (`pudding-hill`) — Giant Beetle
 4. **Pajama Party Night Stage** (`pajama-stage`) — Mushroom Fiend
-5. **Magical Starlight Forest** (`magical-forest`) — Star Witch
-6. **Yaha Fireworks Festival** (`festival-fireworks`) — Ode Giant
-7. **Kurimanju Starlight Onsen** (`starlight-onsen`) — Sheet Ghost
-8. **Giant Omurice Dawn Meadow** (`omurice-dawn`) — Caramel Slime
-9. **Matcha Bookshop Courtyard** (`matcha-library`) — Deep matcha-pine & antique brass — Sheet Ghost
-10. **Obsidian Moon Terrace** (`obsidian-gold`) — Minimalist ink-obsidian & kintsugi gold — Wild Chimera
-11. **Silver Pine Snow Cabin** (`nordic-snow`) — Desaturated glacier slate & warm hearth apricot — Ode Giant
-12. **Nocturne Espresso Café** (`amber-cafe`) — Smoked walnut espresso & satin honey-copper — Caramel Slime
-13. **Dusk Sakura Courtyard** (`sakura-mist`) — Smoky haizakura slate & muted shell blossom — Star Witch
+5. **Magical Starlight Forest** (`magical-forest`) — Doll Witch
+6. **Yaha Fireworks Festival** (`festival-fireworks`) — Dekatsuyo
+7. **Kurimanju Starlight Onsen** (`starlight-onsen`) — Island Siren
+8. **Giant Omurice Dawn Meadow** (`omurice-dawn`) — Mimic Pudding
+9. **Hachiware's Starry Cave** (`hachiware-cave`) — Starlight cobalt & Hachiware sky-blue — Dekatsuyo
+10. **Yoroi Labor & Quest Plaza** (`yoroi-bureau`) — Twilight indigo, warm lantern gold & mint — Pink Chimera
+11. **Furuhonya's Moonlit Bookshop** (`furuhonya-stall`) — Plum velvet night & crab-blossom rose — Doll Witch
+12. **Infinite White Rice Spring** (`rice-fountain`) — Jade starlight spring, warm butter cream & terracotta — Mimic Pudding
+13. **Siren Island Moonlit Cove** (`siren-cove`) — Deep sapphire cove, seafoam aqua & shell coral — Island Siren
 *(Wave 3 Boss across all scenes: **Anoko**)*
 
 ### Top bar, usage gauges, tabbed sessions & Chronicle
@@ -244,7 +244,8 @@ herdr-app do layout.switch --name usagi-pixel
 | Shortcut / Action | What happens |
 |---|---|
 | `Cmd+Shift+L` (macOS) / `Ctrl+Shift+L` (Win) | Switch layouts (`usagi-pixel`, `main`, or alongside `frieren-pixel`!) |
-| Click **Usagi · Day N** (top-left) | Cycle immediately through all 13 pixel scenes & dynamic palettes |
+| Click **Chiikawa · Day N** (top-left) | Cycle immediately through all 13 pixel scenes & dynamic palettes |
+| `Ctrl+Shift+U` or **Usagi Settings** | Open two-column theme settings (protagonist picker, scenes, hooks, history, language) |
 | Rename a tab to `Usagi` / `乌萨奇` / `Chiikawa` / `小八` / `栗子馒头` … | Pin that tab to that squad member |
 | `Ctrl+Shift+H` or red `HELP!` chip | Open **Tōbatsu Quest Board** to answer waiting agents' prompts |
 | `Ctrl+Shift+J` or quill icon in `SQUAD` | Open **Usagi Log** (quests, hits, tests, questions, loot) |
@@ -267,9 +268,9 @@ herdr-app do layout.switch --name usagi-pixel
 
 `herdr-usagi` 是一套专为 [Herdr](https://herdr.dev) 桌面端打造的 **乌萨奇 & 吉伊卡哇 16-bit 像素风主题布局**，同时原生支持 **macOS 与 Windows**，基于 [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren) 与 [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1) 改造并全面扩容升级：
 
-- **18 位原生高清 (`H=64`) 角色**：10 种乌萨奇形态（原版、恶魔、睡衣、天使、魔法、厨师、垂耳、南瓜、乌贼、王冠）+ 8 位吉伊卡哇伙伴（吉伊、小八、海獭师傅、飞鼠、栗子馒头、狮萨、古本屋、铠甲先生），支持中/日/英标签名别名指定角色。
-- **18 种专属必杀技 + 9 种讨伐怪物 + 15 种工具动作**：满 SP 或终结波次时全屏暗场拉出金色横幅释放专属必杀技，Wave 3 迎战大 Boss **那孩子（Anoko）**。
-- **13 张 2560×1440 像素场景每小时自动轮换**：星夜除草草地、郎拉面灯笼巷、大布丁暮色山坡、睡衣派对夜舞台、魔法星光森林、烟花祭典、栗子馒头星夜温泉、大蛋包饭晨曦草地，以及 5 套低饱和设计感主题（深抹茶书院庭院、墨曜黑曜石月台、北欧雾凇雪松木屋、深焙胡桃深夜喫茶店、灰樱暮色庭院），点击左上角 `Usagi · Day N` 即可立刻切下一场景，全窗口配色、舞台、卡片背景与怪物同步联动。
+- **18 位原生高清 (`H=64`) 正统吉伊卡哇角色与组织架构**：前 16 席全部为互不重复的原著经典角色（核心三人组：吉伊卡哇、乌萨奇、小八；讨伐伙伴与盟友：飞鼠、海獭师傅、栗子馒头、狮萨、古本屋、睡衣派对·绿、小独角仙、奥德、睡衣派对·粉；铠甲管理部：便携包之铠、劳动之铠、拉面之铠、伟大之铠），后 2 席保留经典乌萨奇形态（垂耳、魔法）；支持在「乌萨奇设置 → 主角与角色」中任选主角（默认吉伊卡哇）及中/日/英标签名别名指定单窗口角色。
+- **18 种专属必杀技 + 9 种原著反派怪物 + 15 种工具动作**：满 SP 或终结波次时全屏暗场拉出金色横幅释放专属必杀技，对抗粉色奇美拉、大强（Dekatsuyo）、塞壬人鱼等原著反派，Wave 3 迎战大 Boss **那孩子（Anoko）**。
+- **13 张 2560×1440 吉伊卡哇原著地标像素场景每小时自动轮换**：星夜除草草地、郎拉面灯笼巷、大布丁暮色山坡、睡衣派对夜舞台、魔法星光森林、烟花祭典、栗子馒头星夜温泉、大蛋包饭晨曦草地，以及 5 套重绘原著地标场景（小八的星空洞穴之家、铠甲先生讨伐劳动所、古本屋暖灯旧书摊、无限白米涌泉广场、人鱼岛星海港湾），点击左上角 `Chiikawa · Day N`（或当前主角名）即可立刻切下一场景，全窗口配色、舞台、卡片背景与怪物同步联动。
 - **8 种营地休闲 + 4 种胜利彩蛋**：独家加入 **郎拉面大餐** 与 **巨大焦糖布丁胜利**、除草 3 级考试、大甲虫宝箱怪，以及 Agent 提问时的金色 `?` 提示。
 - **全功能完整同步 + 双平台支持**：`usagi-chronicle`（MEM 上下文条、`INN` `/compact`、真实报错/测试/掉落战利品、离开报告与 `Ctrl+Shift+J` 日志）、`usagi-help`（`Ctrl+Shift+H` 快速回复弹窗）、`[Herdr] [Claude] [Codex]` 标签页式会话栈、21 款 16×16 像素 CLI 厂商图标、精准对齐的 52px 顶栏与 28px 标题栏，且在 macOS 下内置分层字体去重优化避免 QuickJS 内存溢出。
 - **与 `frieren-pixel` 完全解耦并行**：所有专属 mod 均采用 `usagi-*` 独立命名和独立共享键（`usagi.*`），可与 `frieren-pixel` 并存随时切换，互不覆盖。

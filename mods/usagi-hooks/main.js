@@ -10,6 +10,7 @@ import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
 import { agents, panes, spaces, appHome, home, readTextFile, watchFolder, run, theme, shared, setShared, props, layout, openOverlay, closeOverlay, checking, window } from "herdr";
 import { MAX_RECENT, parseHookLines, reduceHooks, formatHookLog, formatTimestamp, normalizePrefs, DEFAULT_PREFS } from "./logic.js";
+import { charMetaFor } from "./roster-data.js";
 
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
 const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
@@ -28,27 +29,7 @@ const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 const currentLang = () => (shared("usagi.prefs")?.lang === "zh-CN" ? "zh-CN" : "en");
-
-const CHAR_META = {
-  usagi: { name: "Usagi", color: "#ffe066" },
-  "usagi-devil": { name: "Devil Usagi", color: "#ff7aa8" },
-  "usagi-pajama": { name: "Pajama Usagi", color: "#8ef0b8" },
-  "usagi-angel": { name: "Angel Usagi", color: "#b8e8ff" },
-  "usagi-magical": { name: "Magical Usagi", color: "#ff98de" },
-  "usagi-chef": { name: "Chef Usagi", color: "#ffae5c" },
-  "usagi-lop": { name: "Lop Usagi", color: "#ffd68c" },
-  "usagi-pumpkin": { name: "Pumpkin Usagi", color: "#ff9248" },
-  "usagi-squid": { name: "Squid Usagi", color: "#96ecff" },
-  "usagi-king": { name: "Crown Usagi", color: "#ffd85a" },
-  chiikawa: { name: "Chiikawa", color: "#ffb8cf" },
-  hachiware: { name: "Hachiware", color: "#7cc4ff" },
-  rakko: { name: "Rakko", color: "#e2cca6" },
-  momonga: { name: "Momonga", color: "#c8b4ff" },
-  kurimanju: { name: "Kurimanju", color: "#f6c252" },
-  shisa: { name: "Shisa", color: "#ffbc5c" },
-  furuhonya: { name: "Furuhonya", color: "#ff94b8" },
-  yoroi: { name: "Yoroi-san", color: "#c2d0e6" },
-};
+const leadId = () => shared("usagi.prefs")?.protagonist ?? DEFAULT_PREFS.protagonist;
 
 const EVENT_ZH = {
   Stop: "结束检查",
@@ -289,11 +270,10 @@ export default class UsagiHooks extends View {
     for (const s of sps) for (const tb of s.tabs ?? []) spaceByTab.set(tb.id, { s, tb });
     return all.map((a) => {
       const key = firstByTab.get(a.tab) === a.address ? `tab:${a.tab}` : `agent:${a.address}`;
-      const charId = picks[key] ?? "usagi";
-      const meta = CHAR_META[charId] ?? CHAR_META.usagi;
+      const meta = charMetaFor(picks[key], leadId());
       const loc = spaceByTab.get(a.tab);
       const where = [a.space_name || loc?.s?.name, a.tab_name || loc?.tb?.name].filter(Boolean).join(" › ");
-      return { address: a.address, charId, name: meta.name, color: meta.color, where: where || a.address, focused: Boolean(a.focused) };
+      return { address: a.address, charId: meta.id, name: meta.name, color: meta.color, where: where || a.address, focused: Boolean(a.focused) };
     });
   }
 
@@ -304,12 +284,11 @@ export default class UsagiHooks extends View {
     const pn = panes().find((p) => p.terminal === terminal);
     if (!pn) return { live: false, charId: null, name: null, color: "#a5a8ce", where: terminal };
     const picks = shared("usagi.party") ?? {};
-    const charId = picks[`agent:${pn.terminal}`] ?? picks[`tab:${pn.tab}`] ?? "usagi";
-    const meta = CHAR_META[charId] ?? CHAR_META.usagi;
+    const meta = charMetaFor(picks[`agent:${pn.terminal}`] ?? picks[`tab:${pn.tab}`], leadId());
     const sp = spaces().find((s) => (s.tabs ?? []).some((tb) => tb.id === pn.tab));
     const tb = sp?.tabs?.find((x) => x.id === pn.tab);
     const where = [sp?.name, tb?.name].filter(Boolean).join(" › ") || pn.title || terminal;
-    return { live: true, charId, name: meta.name, color: meta.color, where };
+    return { live: true, charId: meta.id, name: meta.name, color: meta.color, where };
   }
 
   openLog(ev, who) {
@@ -386,10 +365,11 @@ export default class UsagiHooks extends View {
       .on_mouse_down("left", () => this.handle.focus())
       .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.dismiss(); } });
 
+    const lead = charMetaFor(leadId());
     if (!ev) {
       return this.frame(t, root)
         .child(h_flex().h(32).flex_none().gap(8).items_center()
-          .child(div().size(30).flex_none().border(2).border_color(t.accent).child(image("mods/usagi-party/faces/usagi.png").size(26)))
+          .child(div().size(30).flex_none().border(2).border_color(t.accent).child(image(`mods/usagi-party/faces/${lead.id}.png`).size(26)))
           .child(div().flex_1().font_family("Galmuri14").text_size(14).text_color(t.accent).child("HOOK LOG"))
           .child(div().id("hkd-esc").px(6).py(2).border(1).border_color(alpha(t.border, "80"))
             .font_family("Galmuri9").text_size(10).text_color(t.dim).cursor_pointer()
@@ -406,7 +386,7 @@ export default class UsagiHooks extends View {
     const evLabel = zh && EVENT_ZH[ev.event] ? `${ev.event} (${EVENT_ZH[ev.event]})` : ev.event;
     const live = this.isLive(ev.terminal);
     const formatted = formatHookLog(ev, who, lang);
-    const face = who?.charId ? `mods/usagi-party/faces/${who.charId}.png` : "mods/usagi-party/faces/usagi.png";
+    const face = who?.charId ? `mods/usagi-party/faces/${who.charId}.png` : `mods/usagi-party/faces/${lead.id}.png`;
     if (this.logEditor && this.lastLogText !== formatted.plain) {
       this.lastLogText = formatted.plain;
       this.logEditor.set_value(formatted.plain);

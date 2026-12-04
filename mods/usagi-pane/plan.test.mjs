@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ROSTER, SCENE_IDS, characterFor, familyOf, frames, layered, detectScreenHook } from "./lib.js";
+import { FONT_VERSION, DEFAULT_PROTAGONIST, GROUPS, ROSTER, SCENE_IDS, character, protagonistOf, orderedRoster, characterFor, canCommitParty, settle, familyOf, frames, layered, detectScreenHook, backdrop } from "./lib.js";
 import { STAGE } from "./stage.js";
 import { plan, pastime } from "./plan.js";
 import { SCENES } from "../usagi-chrome/scenes.js";
@@ -16,13 +16,29 @@ function test(name, fn) {
   ok++;
 }
 
-test("roster has 18 characters, 13 scenes, 9 monsters, and 18 signature specials", () => {
+test("roster has 18 canonical Chiikawa characters, 4 org groups, 13 scenes, 9 monsters, and 18 signature specials", () => {
+  assert.equal(FONT_VERSION, 4);
+  assert.equal(STAGE.version, 4);
+  assert.equal(DEFAULT_PROTAGONIST, "chiikawa");
+  assert.equal(protagonistOf(null).id, "chiikawa");
+  assert.equal(protagonistOf("hachiware").id, "hachiware");
+  assert.equal(protagonistOf("yoroi").id, "yoroi-pochette");
+  assert.equal(orderedRoster("hachiware")[0].id, "hachiware");
+  assert.equal(GROUPS.length, 4);
   assert.equal(ROSTER.length, 18);
+  assert.deepEqual(ROSTER.slice(0, 3).map((c) => c.id), ["chiikawa", "usagi", "hachiware"]);
+  for (let i = 0; i < 16; i++) {
+    assert.ok(!ROSTER[i].id.startsWith("usagi-"), `slot #${i + 1} must be a distinct canonical character, got ${ROSTER[i].id}`);
+  }
+  assert.deepEqual(ROSTER.slice(16).map((c) => c.id), ["usagi-lop", "usagi-magical"]);
   assert.equal(SCENE_IDS.length, 13);
   assert.equal(SCENES.length, 13);
   assert.equal(Object.keys(STAGE.scenes).length, 13);
   assert.equal(Object.keys(STAGE.anchor).length, 13);
   assert.equal(Object.keys(STAGE.monsters).length, 9);
+  for (const m of ["anoko", "chimera", "dekatsuyo", "siren", "goblin", "mimic_bug", "parasite", "witch", "pudding_slime"]) {
+    assert.ok(STAGE.monsters[m], `missing canonical monster ${m}`);
+  }
   assert.equal(Object.keys(STAGE.sp.moves).length, 18);
   assert.ok(STAGE.props.ramen, "missing ramen prop");
   assert.ok(STAGE.props.pudding, "missing pudding prop");
@@ -50,14 +66,49 @@ test("roster has 18 characters, 13 scenes, 9 monsters, and 18 signature specials
   }
 });
 
-test("aliases resolve Chinese/Japanese/English character names", () => {
+test("aliases resolve Chinese/Japanese/English character names and settle migrates legacy picks cleanly", () => {
   assert.equal(characterFor("乌萨奇", {}), "usagi");
+  assert.equal(characterFor("吉伊", {}), "chiikawa");
+  assert.equal(characterFor("小八", {}), "hachiware");
   assert.equal(characterFor("栗子馒头", {}), "kurimanju");
   assert.equal(characterFor("狮萨", {}), "shisa");
   assert.equal(characterFor("古本屋", {}), "furuhonya");
-  assert.equal(characterFor("乌贼乌萨奇", {}), "usagi-squid");
-  assert.equal(characterFor("王冠乌萨奇", {}), "usagi-king");
-  assert.equal(characterFor("铠甲先生", {}), "yoroi");
+  assert.equal(characterFor("睡衣派对", {}), "pajama-green");
+  assert.equal(characterFor("小甲虫", {}), "chiikabu");
+  assert.equal(characterFor("奥德", {}), "ode");
+  assert.equal(characterFor("铠甲先生", {}), "yoroi-pochette");
+  assert.equal(characterFor("yoroi", {}), "yoroi-pochette");
+  assert.equal(characterFor("劳动铠甲", {}), "yoroi-labor");
+  assert.equal(characterFor("拉面铠甲", {}), "yoroi-ramen");
+  assert.equal(characterFor("伟大铠甲", {}), "yoroi-great");
+  assert.equal(character("yoroi")?.id, "yoroi-pochette");
+  assert.equal(backdrop("sakura-mist", true), "mods/usagi-party/backdrops/siren-cove-solo.png");
+
+  // Retired Usagi cosplay picks automatically upgrade to canonical slots (default protagonist: chiikawa); legacy "yoroi" migrates to "yoroi-pochette"
+  const migrated = settle(
+    { "tab:1": "usagi", "tab:2": "usagi-devil", "tab:3": "usagi-chef", "tab:4": "yoroi" },
+    [{ key: "tab:1", name: "a" }, { key: "tab:2", name: "b" }, { key: "tab:3", name: "c" }, { key: "tab:4", name: "d" }],
+    {},
+  );
+  assert.deepEqual(migrated, {
+    "tab:1": "usagi",
+    "tab:2": "chiikawa",
+    "tab:3": "hachiware",
+    "tab:4": "yoroi-pochette",
+  });
+
+  // Fresh settle uses chosen protagonist first (default: chiikawa)
+  const freshDefault = settle({}, [{ key: "tab:a", name: "1" }, { key: "tab:b", name: "2" }], {});
+  assert.deepEqual(freshDefault, { "tab:a": "chiikawa", "tab:b": "usagi" });
+  const freshHachi = settle({}, [{ key: "tab:a", name: "1" }, { key: "tab:b", name: "2" }], {}, "hachiware");
+  assert.deepEqual(freshHachi, { "tab:a": "hachiware", "tab:b": "chiikawa" });
+
+  // Cold-start race guard: wait for usagi.prefs hydration (or fallback timeout) before committing empty stored party
+  assert.equal(canCommitParty(false, {}, { protagonist: "hachiware" }, false), false);
+  assert.equal(canCommitParty(true, {}, undefined, false), false);
+  assert.equal(canCommitParty(true, {}, { protagonist: "hachiware" }, false), true);
+  assert.equal(canCommitParty(true, {}, undefined, true), true);
+  assert.equal(canCommitParty(true, { "tab:1": "chiikawa" }, undefined, false), true);
 });
 
 test("all 18 characters plan clean 3-wave battles across all 13 scenes and 15 work kinds", () => {
@@ -86,7 +137,7 @@ test("all 8 camp pastimes, 4 victory scenes, and question mode plan cleanly", ()
   const m = [{ ch: ROSTER[0], st: "idle", anim: "rest", own: true, key: "p0" }, { ch: ROSTER[10], st: "idle", anim: "rest", own: false, key: "p1" }];
   const seenCamp = new Set();
   for (let pick = 0; pick < 12; pick++) {
-    for (const sc of ["starry-meadow", "rou-ramen", "starlight-onsen", "obsidian-gold"]) {
+    for (const sc of ["starry-meadow", "rou-ramen", "starlight-onsen", "siren-cove", "rice-fountain"]) {
       for (const night of [false, true]) {
         const res = plan(m, sc, night, 512, pick);
         assert.equal(res.mode, "camp");

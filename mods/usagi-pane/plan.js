@@ -29,6 +29,7 @@
 // a beam reaches the monster on the step the monster flinches. Moving is done by boxes at each spot, blank (" ") when
 // nobody is there.
 import { familyOf, frames, ROSTER } from "./lib.js";
+import { MELEE, WATER_SCENES } from "./manifest-data.js";
 import { STAGE } from "./stage.js";
 
 export const STEP = 90;
@@ -44,15 +45,6 @@ const FAMILY = {
   props: `UsagiDot${STAGE.version} Props`,
   special: `UsagiDot${STAGE.version} Special`,
 };
-const MELEE = {
-  "usagi-devil": "devil fork",
-  "usagi-chef": "ramen ladle",
-  chiikawa: "sasumata",
-  hachiware: "sasumata",
-  rakko: "hunter sword",
-  shisa: "ramen ladle",
-  yoroi: "craft blade",
-}; // they run up and strike; the rest launch fireworks / starlight from afar
 const FOES = Object.keys(STAGE.monsters).filter((k) => k !== STAGE.boss);
 export const isNight = (d = new Date()) => d.getHours() >= 22 || d.getHours() < 7;
 export const glyphs = (it) => it.frames;
@@ -82,10 +74,11 @@ function rng(seed) {
 // Something drawn over time: at step t it is at (x, y) showing glyph g, or absent. `ambient(t)` fills the steps a turn
 // didn't set (a member standing ready at home).
 class Actor {
-  constructor(family, w, ambient = null) {
+  constructor(family, w, ambient = null, tag = "") {
     this.family = family;
     this.w = w;
     this.ambient = ambient;
+    this.tag = tag;
     this.at = new Map();
   }
   set(t, x, y, g) { this.at.set(t, g == null ? null : [Math.round(x), Math.round(y), g]); }
@@ -104,7 +97,7 @@ function boxes(actors, L) {
       last.b.frames[t] = g;
       return;
     }
-    const key = `${a.family}|${x}|${y}|${a.w}`;
+    const key = `${a.family}|${x}|${y}|${a.w}${a.tag ? `|${a.tag}` : ""}`;
     let b = out.get(key);
     if (!b) {
       b = { key, family: a.family, x, y, w: a.w, frames: Array(L).fill(BLANK), ms: STEP };
@@ -1074,14 +1067,17 @@ function battle(members, sceneId, W, seed) {
     for (let s = 6 + i * 5; s + 6 < L; s += 26) word(s, "HELP!", b.head - 10, overHead(b), [0, 0, 0, 1, 1, 1]);
   });
 
-  // the monster of each wave: what turns set, else its idle bob while alive; its HP bar drains hit by hit
-  const mon = new Actor(FAMILY.monsters, STAGE.monsterWidth);
-  const bar = new Actor(FAMILY.fx, STAGE.fx.hp.w);
-  spans.forEach((sp_, w) => {
+  // each wave's monster gets its own Actor/box so layered() on macOS never merges 3 waves (~150+ colors) into one StageSprite
+  const mons = spans.map((sp_, w) => {
+    const a = new Actor(FAMILY.monsters, STAGE.monsterWidth, null, `w${w}`);
     for (let s = sp_.spawn; s < sp_.ko; s++) {
       const [x, g] = monAt.get(s) ?? [gx, S(sp_.M.idle[Math.floor(s / 3) % sp_.M.idle.length])];
-      mon.set(s, x, Y0, g);
+      a.set(s, x, Y0, g);
     }
+    return a;
+  });
+  const bar = new Actor(FAMILY.fx, STAGE.fx.hp.w);
+  spans.forEach((sp_, w) => {
     const mine = hits.filter(([, , hw]) => hw === w);
     const max = mine.reduce((a, [, n]) => a + n, 0) || 1;
     const byStep = new Map();
@@ -1109,7 +1105,7 @@ function battle(members, sceneId, W, seed) {
     const p = STAGE.props.ring;
     props.push({ key: "ring", family: FAMILY.props, x: party[ownAt].head - 11, y: Y0, w: p.w, frames: p.cps.map(S), ms: p.ms });
   }
-  const items = [...props, ...boxes([shade, shadeTop, mon, bar, ...bodies, ...gauges, ...fxs], L)];
+  const items = [...props, ...boxes([shade, shadeTop, ...mons, bar, ...bodies, ...gauges, ...fxs], L)];
   return {
     mode: "battle", monster: waves[0].key, foe: STAGE.monsters[waves[0].key].name, L, items,
     heads: party.map((b) => b.head),
@@ -1147,7 +1143,7 @@ function logTracks(log, L) {
 // and 4 victory gags (pudding, treasure, grimoire / Weeding Exam pass, mimic / Giant Beetle)!
 const DAY = ["ramen", "meal", "flowers", "training", "reading"];
 const NIGHT = ["sleep", "stargaze"];
-const WATER = new Set(["starlight-onsen", "starry-meadow", "omurice-dawn", "obsidian-gold"]);
+const WATER = new Set(WATER_SCENES);
 const VICTORY = ["pudding", "treasure", "grimoire", "mimic"];
 export function pastime(sceneId, night, pick) {
   const list = night ? NIGHT : WATER.has(sceneId) ? [...DAY, "fishing"] : DAY;

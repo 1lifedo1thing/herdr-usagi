@@ -3,8 +3,8 @@
 // Usagi RPG frame, portrait, and emblem header. Supports English (default) & Simplified Chinese live switch.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { layout, run, theme, shared, setShared, props, openOverlay, closeOverlay, appHome, home, readTextFile, writeTextFile, checking, window } from "herdr";
-import { DEFAULT_PREFS, SCENE_LIST, normalizePrefs, canToggleTab, readPrefsFromSettingsText, mergeSettingsText } from "./prefs.js";
+import { agents, spaces, layout, run, theme, shared, setShared, props, openOverlay, closeOverlay, appHome, home, readTextFile, writeTextFile, checking, window } from "herdr";
+import { DEFAULT_PREFS, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, promoteProtagonist, canToggleTab, readPrefsFromSettingsText, mergeSettingsText } from "./prefs.js";
 import { SETTINGS_STR } from "./i18n.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -47,6 +47,7 @@ const PAGE_DEFS = [
   { id: "hook-log",  icon: "quill" },
   { id: "lang",      icon: "cursor" },
   { id: "scenes",    icon: "sun" },
+  { id: "cast",      icon: "heart" },
   { id: "shortcuts", icon: "settings" },
 ];
 
@@ -155,6 +156,28 @@ export default class UsagiSettings extends View {
   pickScene(sceneId, cx) {
     setShared("usagi.scene.offset", 0);
     this.applyPrefs({ scene: sceneId }, cx);
+  }
+
+  focusPartyKey() {
+    const all = agents();
+    const focusedAg = all.find((a) => a.focused);
+    if (focusedAg) {
+      const first = all.find((a) => a.tab === focusedAg.tab);
+      return first && first.address !== focusedAg.address ? `agent:${focusedAg.address}` : `tab:${focusedAg.tab}`;
+    }
+    const activeTab = spaces().find((s) => s.active)?.tabs?.find((tb) => tb.active);
+    return activeTab ? `tab:${activeTab.id}` : null;
+  }
+
+  pickProtagonist(charId, cx) {
+    const id = normalizeProtagonist(charId);
+    const currentParty = shared("usagi.party");
+    if (currentParty && typeof currentParty === "object") {
+      const nextParty = promoteProtagonist(currentParty, id, this.focusPartyKey());
+      if (JSON.stringify(nextParty) !== JSON.stringify(currentParty)) setShared("usagi.party", nextParty);
+    }
+    if (this.prefs.protagonist !== id) this.applyPrefs({ protagonist: id }, cx);
+    else cx.notify();
   }
 
   stepPage(delta, cx) {
@@ -315,9 +338,9 @@ export default class UsagiSettings extends View {
       .child(this.toggleRow(t, "hookPaneFlash", hk.paneTitle, hk.paneDesc, dim))
       .child(v_flex().w_full().pt(2).gap(5)
         .child(div().text_size(11).font_semibold().text_color(t.accent).child(hk.legendTitle))
-        .child(legend("usagi-magical", hk.firingBadge, "#ffd35a", hk.firingTitle, hk.firingDesc))
-        .child(legend("usagi-pajama", hk.blockedBadge, "#ff6b7f", hk.blockedTitle, hk.blockedDesc))
-        .child(legend("usagi-chef", hk.passBadge, "#7fe0b8", hk.passTitle, hk.passDesc)));
+        .child(legend("usagi", hk.firingBadge, "#ffd35a", hk.firingTitle, hk.firingDesc))
+        .child(legend("chiikawa", hk.blockedBadge, "#ff6b7f", hk.blockedTitle, hk.blockedDesc))
+        .child(legend("hachiware", hk.passBadge, "#7fe0b8", hk.passTitle, hk.passDesc)));
   }
 
   pageHookLog(t) {
@@ -437,6 +460,121 @@ export default class UsagiSettings extends View {
         .when(pair.length === 1, (el) => el.child(div().flex_1()))));
   }
 
+  activeCharWindows() {
+    const picks = shared("usagi.party") ?? {};
+    const tabNames = new Map();
+    for (const s of spaces()) {
+      for (const tb of s.tabs ?? []) tabNames.set(tb.id, tb.name || s.name || "");
+    }
+    const agentByAddr = new Map(agents().map((a) => [a.address, a.tab_name || a.space_name || a.address]));
+    const liveTabs = new Set(tabNames.keys());
+    const liveAgents = new Set(agentByAddr.keys());
+    const active = new Map();
+    for (const [k, rawId] of Object.entries(picks)) {
+      const id = LEGACY_CHARACTERS[rawId] ?? rawId;
+      let where = null;
+      if (k.startsWith("tab:")) {
+        const tid = k.slice(4);
+        if (!liveTabs.has(tid)) continue;
+        where = tabNames.get(tid) || tid;
+      } else if (k.startsWith("agent:")) {
+        const addr = k.slice(6);
+        if (!liveAgents.has(addr)) continue;
+        where = agentByAddr.get(addr) || addr;
+      }
+      if (where && !active.has(id)) active.set(id, where);
+    }
+    return active;
+  }
+
+  pageCast(t) {
+    const cs = this.s().cast;
+    const zh = this.prefs.lang === "zh-CN";
+    const leadId = normalizeProtagonist(this.prefs.protagonist);
+    const leadMeta = ROSTER_META.find((c) => c.id === leadId) ?? ROSTER_META[0];
+    const activeMap = this.activeCharWindows();
+    const byGroup = new Map(GROUPS.map((g) => [g.id, []]));
+    ROSTER_META.forEach((c, idx) => {
+      const list = byGroup.get(c.group);
+      if (list) list.push({ ...c, slot: idx + 1 });
+    });
+
+    const leadBanner = h_flex().id("us-cast-lead").w_full().px(10).py(8).gap(10).items_center()
+      .border(2).border_color(leadMeta.color).bg(alpha(leadMeta.color, "16"))
+      .child(div().size(38).flex_none().border(2).border_color(leadMeta.color).bg(alpha(t.background, "d0"))
+        .child(image(`mods/usagi-party/faces/${leadMeta.id}.png`).size(34)))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(h_flex().gap(6).items_center()
+          .child(div().text_size(10).font_semibold().text_color(leadMeta.color).child(cs.leadLabel))
+          .when(leadMeta.id === DEFAULT_PREFS.protagonist, (el) => el.child(div().px(5).h(15).flex().items_center()
+            .border(1).border_color(alpha(leadMeta.color, "90")).text_size(9.5).text_color(leadMeta.color).child(cs.leadDefault))))
+        .child(div().w_full().truncate().text_size(13.5).font_semibold().text_color(t.foreground)
+          .child(zh ? `${leadMeta.zh} · ${leadMeta.name}` : leadMeta.name))
+        .child(div().w_full().truncate().text_size(11).text_color(t.muted)
+          .child(`${zh ? leadMeta.zhRole : leadMeta.role} · "${leadMeta.cry}" · ${cs.specialLabel}: ${leadMeta.special}`)))
+      .when(leadMeta.id !== DEFAULT_PREFS.protagonist, (el) => el.child(
+        div().id("us-cast-reset").flex_none().px(8).h(24).flex().items_center().cursor_pointer()
+          .border(1).border_color(alpha(t.accent, "90")).bg(alpha(t.accent, "18"))
+          .text_size(11).font_medium().text_color(t.accent)
+          .hover((st) => st.bg(alpha(t.accent, "32")).border_color(t.accent))
+          .on_click((_e, cx) => this.pickProtagonist(DEFAULT_PREFS.protagonist, cx))
+          .child(cs.resetDefault),
+      ));
+
+    const charCard = (c) => {
+      const isLead = c.id === leadId;
+      const liveWhere = activeMap.get(c.id) ?? null;
+      const title = zh ? `${c.zh} · ${c.name}` : c.name;
+      const role = zh ? c.zhRole : c.role;
+      return h_flex().id(`us-cast-${c.id}`).flex_1().min_w(0).px(8).py(6).gap(8).items_center().cursor_pointer()
+        .border(isLead ? 2 : 1).border_color(isLead ? t.accent : liveWhere ? alpha(c.color, "b0") : alpha(t.border, "55"))
+        .bg(isLead ? alpha(t.accent, "1c") : liveWhere ? alpha(c.color, "12") : alpha(t.background, "55"))
+        .hover((st) => st.bg(alpha(c.color, "24")).border_color(c.color))
+        .on_click((_e, cx) => this.pickProtagonist(c.id, cx))
+        .tooltip(`${title} (#${c.slot})\n${role} · "${c.cry}"\n${cs.specialLabel}: ${c.special}${liveWhere ? `\n${cs.activeInSquad}: ${liveWhere}` : ""}\n${cs.clickToPick}`)
+        .child(div().size(32).flex_none().border(2).border_color(c.color).bg(alpha(t.background, "c8"))
+          .child(image(`mods/usagi-party/faces/${c.id}.png`).size(28)))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(h_flex().w_full().min_w(0).gap(4).items_center()
+            .child(div().flex_none().text_size(10).text_color(t.dim).child(`#${c.slot}`))
+            .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(c.color).child(title))
+            .when(isLead, (el) => el.child(div().flex_none().px(4).h(15).flex().items_center()
+              .border(1).border_color(t.accent).bg(t.accent).text_size(9.5).font_semibold().text_color(t.accent_foreground)
+              .child(cs.leadBadge)))
+            .when(!isLead && Boolean(liveWhere), (el) => el.child(div().flex_none().px(4).h(15).flex().items_center()
+              .border(1).border_color(c.color).bg(alpha(c.color, "22")).text_size(9.5).font_semibold().text_color(c.color)
+              .child(cs.activeInSquad))))
+          .child(div().w_full().truncate().text_size(11).text_color(t.muted).child(`${role} · "${c.cry}"`))
+          .child(h_flex().w_full().min_w(0).gap(4).items_center()
+            .child(div().flex_none().px(4).h(14).flex().items_center().border(1).border_color(alpha(t.border, "70"))
+              .text_size(9.5).text_color(t.dim).child(cs.specialLabel))
+            .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(c.special))));
+    };
+
+    const groupBlock = (g) => {
+      const members = byGroup.get(g.id) ?? [];
+      const rows = [];
+      for (let i = 0; i < members.length; i += 2) rows.push(members.slice(i, i + 2));
+      return v_flex().id(`us-grp-${g.id}`).w_full().gap(5).pt(2)
+        .child(h_flex().w_full().gap(6).items_center()
+          .child(div().size(8).flex_none().bg(g.color))
+          .child(div().text_size(12.5).font_semibold().text_color(g.color).child(zh ? g.zh : g.en))
+          .child(div().flex_none().px(5).h(16).flex().items_center().border(1).border_color(alpha(g.color, "80"))
+            .text_size(10).text_color(g.color).child(cs.members(members.length))))
+        .child(div().w_full().text_size(11).text_color(t.dim).child(zh ? g.descZh : g.descEn))
+        .children(rows.map((pair, rIdx) => h_flex().id(`us-grp-${g.id}-r${rIdx}`).w_full().gap(6)
+          .children(pair.map(charCard))
+          .when(pair.length === 1, (el) => el.child(div().flex_1()))));
+    };
+
+    return v_flex().w_full().gap(8)
+      .child(this.pageHead(t, cs.badge, cs.title, cs.desc))
+      .child(leadBanner)
+      .child(div().w_full().px(9).py(6).border(1).border_color(alpha(t.border, "55")).bg(alpha(t.background, "55"))
+        .text_size(11.5).text_color(t.dim).child(cs.tip))
+      .children(GROUPS.map(groupBlock));
+  }
+
   pageShortcuts(t) {
     const sh = this.s().shortcuts;
     return v_flex().w_full().gap(8)
@@ -468,6 +606,7 @@ export default class UsagiSettings extends View {
     if (this.page === "hook-log") return this.pageHookLog(t);
     if (this.page === "lang") return this.pageLang(t);
     if (this.page === "scenes") return this.pageScenes(t);
+    if (this.page === "cast") return this.pageCast(t);
     if (this.page === "shortcuts") return this.pageShortcuts(t);
     return this.pageHistory(t);
   }
@@ -494,8 +633,9 @@ export default class UsagiSettings extends View {
         .child(label);
     };
 
+    const headLead = normalizeProtagonist(this.prefs.protagonist);
     const head = h_flex().flex_none().h(40).pb(6).gap(8).items_center().border_b(1).border_color(alpha(t.border, "55"))
-      .child(div().size(32).flex_none().border(2).border_color(t.accent).child(image("mods/usagi-party/faces/usagi.png").size(28)))
+      .child(div().size(32).flex_none().border(2).border_color(t.accent).child(image(`mods/usagi-party/faces/${headLead}.png`).size(28)))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().font_family("Galmuri14").text_size(14).text_color(t.accent).child("USAGI SETTINGS"))
         .child(div().truncate().text_size(11).text_color(t.muted).child(s.subtitle)))

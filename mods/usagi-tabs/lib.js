@@ -1,34 +1,23 @@
 // Usagi & Chiikawa pixel party: pure functions only (no herdr / gpui-kit calls).
-// usagi-party, usagi-tabs, usagi-pane and usagi-chronicle each keep a copy of this file (a mod can't import outside its folder). Change all four.
-// usagi-help/party.js holds a subset (ROSTER, character, facePath, agentKey, isAgentPane, alpha, mix): change it too.
+// Roster, org groups, font version, and scene IDs come from tools/chiikawa-manifest.json via ./manifest-data.js.
+// tools/sync_theme.py keeps this file identical across usagi-party, usagi-tabs, usagi-pane, and usagi-chronicle,
+// and generates usagi-help/party.js, usagi-chrome/scenes.js, usagi-hooks/{roster-data,prefs-schema}.js, and usagi-settings/prefs-schema.js.
 // Character picks use shared("usagi.party") and mods/usagi-party/jobs.json so they never collide with frieren-pixel.
 
-export const ROSTER = [
-  { id: "usagi",         name: "Usagi",         role: "Tōbatsu Ace",      color: "#ffe066", style: "bolt",  cry: "Yaha!",    aliases: ["乌萨奇", "兔兔", "うさぎ", "537"] },
-  { id: "usagi-devil",   name: "Devil Usagi",   role: "Mischief Imp",     color: "#ff7aa8", style: "slash", cry: "Ura!",     aliases: ["恶魔乌萨奇", "小恶魔", "devil", "akuma"] },
-  { id: "usagi-pajama",  name: "Pajama Usagi",  role: "Pajama Party",     color: "#8ef0b8", style: "holy",  cry: "Puruya!",  aliases: ["睡衣乌萨奇", "睡衣", "pajama"] },
-  { id: "usagi-angel",   name: "Angel Usagi",   role: "Chaos Angel",      color: "#b8e8ff", style: "holy",  cry: "Fuun!",    aliases: ["天使乌萨奇", "天使", "angel", "tenshi"] },
-  { id: "usagi-magical", name: "Magical Usagi", role: "Super Magical",    color: "#ff98de", style: "bolt",  cry: "Yaha!",    aliases: ["魔法乌萨奇", "魔法少女", "magical"] },
-  { id: "usagi-chef",    name: "Chef Usagi",    role: "Ramen Master",     color: "#ffae5c", style: "slash", cry: "Haa?!",    aliases: ["厨师乌萨奇", "拉面", "chef", "ramen"] },
-  { id: "usagi-lop",     name: "Lop Usagi",     role: "Fluffy Lop-Ear",   color: "#ffd68c", style: "bolt",  cry: "Puruya!",  aliases: ["垂耳乌萨奇", "垂耳", "lop", "taremimi"] },
-  { id: "usagi-pumpkin", name: "Pumpkin Usagi", role: "Halloween Imp",    color: "#ff9248", style: "bolt",  cry: "Ura!",     aliases: ["南瓜乌萨奇", "南瓜", "pumpkin"] },
-  { id: "usagi-squid",   name: "Squid Usagi",   role: "Ocean Chaos",      color: "#96ecff", style: "bolt",  cry: "Ika Yaha!", aliases: ["乌贼乌萨奇", "鱿鱼乌萨奇", "イカうさぎ", "squid", "ika"] },
-  { id: "usagi-king",    name: "Crown Usagi",   role: "Chaos Monarch",    color: "#ffd85a", style: "bolt",  cry: "Yahaha!",  aliases: ["王冠乌萨奇", "国王乌萨奇", "王様うさぎ", "king", "crown"] },
-  { id: "chiikawa",      name: "Chiikawa",      role: "Brave Heart",      color: "#ffb8cf", style: "slash", cry: "Wa!",      aliases: ["吉伊", "吉伊卡哇", "ちいかわ"] },
-  { id: "hachiware",     name: "Hachiware",     role: "Loyal Friend",     color: "#7cc4ff", style: "slash", cry: "Eii!",     aliases: ["小八", "ハチワレ"] },
-  { id: "rakko",         name: "Rakko",         role: "Rank #1 Hunter",   color: "#e2cca6", style: "slash", cry: "Hah!",     aliases: ["海獭", "海獭师傅", "ラッコ"] },
-  { id: "momonga",       name: "Momonga",       role: "Fluffy Menace",    color: "#c8b4ff", style: "bolt",  cry: "Mite!",    aliases: ["飞鼠", "モモンガ"] },
-  { id: "kurimanju",     name: "Kurimanju",     role: "Snack Senior",     color: "#f6c252", style: "holy",  cry: "Haa~!",    aliases: ["栗子馒头", "くりまんじゅう", "kuri"] },
-  { id: "shisa",         name: "Shisa",         role: "Ramen Apprentice", color: "#ffbc5c", style: "slash", cry: "Rou!",     aliases: ["狮萨", "シーサー", "ramen-apprentice"] },
-  { id: "furuhonya",     name: "Furuhonya",     role: "Bookshop Pal",     color: "#ff94b8", style: "bolt",  cry: "Kani!",    aliases: ["古本屋", "螃蟹酱", "カニちゃん", "kani"] },
-  { id: "yoroi",         name: "Yoroi-san",     role: "Craft Knight",     color: "#c2d0e6", style: "slash", cry: "Yosh!",    aliases: ["铠甲先生", "小包铠甲", "鎧さん", "pochette"] },
-];
+import { FONT_VERSION, DEFAULT_PROTAGONIST, GROUPS, ROSTER, LEGACY_CHARACTERS, SCENE_IDS, LEGACY_SCENES } from "./manifest-data.js";
+export { FONT_VERSION, DEFAULT_PROTAGONIST, GROUPS, ROSTER, LEGACY_CHARACTERS, SCENE_IDS, LEGACY_SCENES };
 
 const BY_ID = new Map(ROSTER.map((c) => [c.id, c]));
-export const character = (id) => BY_ID.get(id) ?? null;
+const GROUP_BY_ID = new Map(GROUPS.map((g) => [g.id, g]));
+export const character = (id) => BY_ID.get(LEGACY_CHARACTERS[id] ?? id) ?? null;
+export const protagonistOf = (id) => character(id) ?? character(DEFAULT_PROTAGONIST) ?? ROSTER[0];
+export function orderedRoster(leadId = DEFAULT_PROTAGONIST) {
+  const lead = protagonistOf(leadId);
+  return [lead, ...ROSTER.filter((r) => r.id !== lead.id)];
+}
+export const groupOf = (c) => GROUP_BY_ID.get(c?.group) ?? null;
 export const facePath = (c) => (c ? `mods/usagi-party/faces/${c.id}.png` : null);
 // Each character's native-HD (H=64) animations live in mods/usagi-party/fonts/UsagiDot<v>-<id>.ttf (+ .layers.json for macOS).
-export const FONT_VERSION = 3;
 export const familyOf = (c) => `UsagiDot${FONT_VERSION} ${c.id}`;
 
 // Sprite animations: one glyph per frame. Stage glyphs are 80x32 art-grid units (160x64 native HD),
@@ -115,14 +104,12 @@ export function mix(a, b, k) {
   return `#${[0, 1, 2].map((i) => Math.round(ch(a, i) * (1 - k) + ch(b, i) * k).toString(16).padStart(2, "0")).join("")}`;
 }
 
-export const SCENE_IDS = [
-  "starry-meadow", "rou-ramen", "pudding-hill", "pajama-stage",
-  "magical-forest", "festival-fireworks", "starlight-onsen", "omurice-dawn",
-  "matcha-library", "obsidian-gold", "nordic-snow", "amber-cafe", "sakura-mist",
-];
-export const backdrop = (scene, solo) => (SCENE_IDS.includes(scene)
-  ? `mods/usagi-party/backdrops/${scene}-${solo ? "solo" : "stage"}.png`
-  : `mods/usagi-party/backdrop-${solo ? "solo" : "stage"}.png`);
+export function backdrop(scene, solo) {
+  const id = LEGACY_SCENES[scene] ?? scene;
+  return SCENE_IDS.includes(id)
+    ? `mods/usagi-party/backdrops/${id}-${solo ? "solo" : "stage"}.png`
+    : `mods/usagi-party/backdrop-${solo ? "solo" : "stage"}.png`;
+}
 
 export function animFor(status, activity) {
   if (status === "blocked") return "alert";
@@ -161,7 +148,7 @@ export function battleLine(ch, status, activity) {
     search: `${who} sniffs out snacks & clues`,
     plan: `${who} sketches the Tōbatsu map`,
     wait: `${who} guards the snacks on watch`,
-    media: `${who} conjures twin Usagi clones`,
+    media: `${who} conjures twin mirror clones`,
   };
   return { anim, text: lines[anim] ?? lines.stand, detail: anim === "think" || anim === "rest" || anim === "stand" ? null : activity?.detail ?? null };
 }
@@ -273,13 +260,14 @@ export function detectScreenHook(screen) {
 export const isAgentPane = (q) => /claude|codex/i.test(`${q?.app ?? ""} ${q?.program?.key ?? ""}`);
 const pick = (s) => [...String(s)].reduce((h, c) => (Math.imul(h, 31) + c.codePointAt(0)) >>> 0, 7);
 
-export function partyFor(qs, all, picks, acts, ownPane, max = 4) {
+export function partyFor(qs, all, picks, acts, ownPane, max = 4, leadId = DEFAULT_PROTAGONIST) {
+  const order = orderedRoster(leadId);
   const used = new Set();
   let out = (qs ?? []).filter((q) => q.terminal).map((q) => {
     const ag = (all ?? []).find((a) => a.address === q.terminal) ?? null;
-    let c = character(picks?.[ag ? agentKey(ag, all) : `tab:${q.tab}`]) ?? ROSTER[0];
+    let c = character(picks?.[ag ? agentKey(ag, all) : `tab:${q.tab}`]) ?? order[0];
     if (used.has(c.id)) {
-      const pool = ROSTER.filter((r) => !used.has(r.id));
+      const pool = order.filter((r) => !used.has(r.id));
       c = pool[pick(q.pane) % pool.length] ?? c;
     }
     used.add(c.id);
@@ -304,11 +292,13 @@ export function characterFor(name, jobs) {
   if (jobs && typeof jobs === "object" && !Array.isArray(jobs)) {
     for (const key of Object.keys(jobs)) {
       if (norm(key) !== wanted) continue;
-      const c = BY_ID.get(norm(jobs[key]));
+      const mapped = norm(jobs[key]);
+      const c = BY_ID.get(LEGACY_CHARACTERS[mapped] ?? mapped);
       if (c) return c.id;
     }
   }
-  const named = ROSTER.find((c) => norm(c.name) === wanted || c.id === wanted || (c.aliases ?? []).some((a) => norm(a) === wanted));
+  const direct = LEGACY_CHARACTERS[wanted] ?? wanted;
+  const named = ROSTER.find((c) => norm(c.name) === wanted || norm(c.zh) === wanted || c.id === direct || (c.aliases ?? []).some((a) => norm(a) === wanted));
   return named ? named.id : null;
 }
 
@@ -332,7 +322,14 @@ export function agentKey(a, agents) {
   return first && first.address !== a.address ? `agent:${a.address}` : `tab:${a.tab}`;
 }
 
-export function settle(prev, entries, jobs) {
+export function canCommitParty(jobsLoaded, stored, prefs, prefsWaitDone = false) {
+  if (!jobsLoaded) return false;
+  if (stored && typeof stored === "object" && Object.keys(stored).length > 0) return true;
+  return prefs !== undefined || Boolean(prefsWaitDone);
+}
+
+export function settle(prev, entries, jobs, leadId = DEFAULT_PROTAGONIST) {
+  const order = orderedRoster(leadId);
   const next = {};
   const used = new Set();
   for (const e of entries) {
@@ -341,13 +338,14 @@ export function settle(prev, entries, jobs) {
   }
   for (const e of entries) {
     if (next[e.key]) continue;
-    const c = prev?.[e.key];
+    const rawPrev = prev?.[e.key];
+    const c = LEGACY_CHARACTERS[rawPrev] ?? rawPrev;
     if (BY_ID.has(c) && !used.has(c)) { next[e.key] = c; used.add(c); }
   }
   for (const e of entries) {
     if (next[e.key]) continue;
-    if (used.size >= ROSTER.length) used.clear();
-    const c = ROSTER.find((r) => !used.has(r.id)).id;
+    if (used.size >= order.length) used.clear();
+    const c = order.find((r) => !used.has(r.id)).id;
     next[e.key] = c;
     used.add(c);
   }

@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, spaces, terminals, appHome, home, readTextFile, exec, hc, run, setAgentOrder, theme, shared, setShared, layout, checking, openOverlay, window } from "herdr";
-import { ROSTER, character, facePath, familyOf, frames, battleLine, classify, screenStatus, detectScreenHook, isAgentPane, entriesFor, agentKey, settle, launched, modelName, cleanText, gauges, ART, alpha, backdrop, ACTING, layerFile, layered } from "./lib.js";
+import { FONT_VERSION, ROSTER, character, protagonistOf, groupOf, facePath, familyOf, frames, battleLine, classify, screenStatus, detectScreenHook, isAgentPane, entriesFor, agentKey, canCommitParty, settle, launched, modelName, cleanText, gauges, ART, alpha, backdrop, ACTING, layerFile, layered } from "./lib.js";
 import { agentIconFor, displayNameFor } from "./agent-icons.js";
 
 const HOME = appHome();
@@ -25,7 +25,7 @@ const deedsOf = (address) => shared("usagi.deeds")?.terminals?.[address] ?? null
 const asks = (a, d) => Boolean(d?.question) && (a.status === "done" || a.status === "idle");
 
 const isZh = () => shared("usagi.prefs")?.lang === "zh-CN";
-const FX_FAMILY = "UsagiDot3 Fx";
+const FX_FAMILY = `UsagiDot${FONT_VERSION} Fx`;
 const HOOK_FX = {
   blocked: {
     anim: "hurt", color: "#ff6b7f", glow: "#ff3b5c42", bg: "#1e0a16e6",
@@ -197,6 +197,7 @@ export default class UsagiParty extends View {
   init(_props, cx) {
     this.jobs = {};
     this.jobsLoaded = false;
+    this.prefsWaitDone = false;
     this.width = null;
     this.usage = null;
     this.claude = [];
@@ -219,6 +220,7 @@ export default class UsagiParty extends View {
     cx.timer.every(30000, (cx) => { if (shared("usagi.deeds")) cx.notify(); });
     this.resting = new Set();
     if (checking()) return;
+    cx.timer.after(600, (cx) => { this.prefsWaitDone = true; cx.notify(); });
     cx.timer.every(1500, (cx) => this.watch(cx));
   }
 
@@ -460,7 +462,10 @@ export default class UsagiParty extends View {
     const innBtn = !tiny && d?.context ? this.inn(a, d, t) : null;
     const cellW = this.barCellW(textW, Boolean(innBtn));
     const showTag = !hfx && isAgent(a) && textW >= 200 && !/claude|codex/i.test(label);
-    const tip = `${label} · ${ch.name} (${ch.role}) "${ch.cry}"\n${hfx ? hookTip(hk) : q ? `Asks you: ${d.question.text}` : line.detail ? `${line.text}  ${line.detail}` : line.text}`;
+    const grp = groupOf(ch);
+    const roleText = zh && ch.zhRole ? ch.zhRole : ch.role;
+    const grpText = grp ? ` · ${zh ? grp.zh : grp.en}` : "";
+    const tip = `${label} · ${ch.name} (${roleText}${grpText}) "${ch.cry}"\n${hfx ? hookTip(hk) : q ? `Asks you: ${d.question.text}` : line.detail ? `${line.text}  ${line.detail}` : line.text}`;
     const avatar = compact
       ? div().relative().flex_none().size(visualW).border(hfx ? 2 : 1).border_color(hfx ? hfx.color : alpha(frame, "a0")).overflow_hidden()
         .child(image(facePath(ch)).size(visualW - (hfx ? 4 : 2)))
@@ -544,7 +549,11 @@ export default class UsagiParty extends View {
     const showName = width >= 244;
     const showMetrics = width >= 340;
     const showStatus = width >= 195;
-    const tip = `${label} · ${ch.name} (${ch.role})\n${[f.account, f.model].filter(Boolean).join(" · ") || battleLine(ch, a.status, null).text}${g.hp?.tip ? `\n${g.hp.tip}` : ""}${m ? `\n${m.tip}` : ""}`;
+    const zh = isZh();
+    const grp = groupOf(ch);
+    const roleText = zh && ch.zhRole ? ch.zhRole : ch.role;
+    const grpText = grp ? ` · ${zh ? grp.zh : grp.en}` : "";
+    const tip = `${label} · ${ch.name} (${roleText}${grpText})\n${[f.account, f.model].filter(Boolean).join(" · ") || battleLine(ch, a.status, null).text}${g.hp?.tip ? `\n${g.hp.tip}` : ""}${m ? `\n${m.tip}` : ""}`;
     return h_flex().id(`party-${a.address}`).w_full().min_w(0).flex_none().h(26).px(4).gap(5).items_center().overflow_hidden().tooltip(tip)
       .bg(a.focused ? alpha(t.accent, "14") : alpha(t.background, "33")).border(1).border_color(a.focused ? t.accent : alpha(t.border, "50"))
       .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => this.go(a))
@@ -596,14 +605,19 @@ export default class UsagiParty extends View {
     const list = [...reported, ...unreported().map((a) => ({ ...a, status: this.activity[a.address]?.status ?? shared("usagi.activity")?.[a.address]?.status ?? "idle" }))]
       .map((a, i) => [a, i]).sort(([a, i], [b, j]) => (spaceAt.get(a.space) ?? 0) - (spaceAt.get(b.space) ?? 0) || a.tab_index - b.tab_index || i - j).map(([a]) => a);
     setAgentOrder(reported.map((a) => a.address));
+    const prefs = shared("usagi.prefs");
+    const leadId = prefs?.protagonist;
+    const lead = protagonistOf(leadId);
     const stored = shared("usagi.party") ?? {};
-    const picks = settle(stored, entriesFor(sp, list), this.jobs);
-    if (this.jobsLoaded && JSON.stringify(picks) !== JSON.stringify(stored)) setShared("usagi.party", picks);
+    const picks = settle(stored, entriesFor(sp, list), this.jobs, leadId);
+    if (canCommitParty(this.jobsLoaded, stored, prefs, this.prefsWaitDone) && JSON.stringify(picks) !== JSON.stringify(stored)) {
+      setShared("usagi.party", picks);
+    }
     const brief = JSON.stringify(shared("usage.accounts") ?? null);
     if (this.lastShared !== null && brief !== this.lastShared) this.load(cx);
     this.lastShared = brief;
     const now = Date.now();
-    const chOf = (a) => character(picks[agentKey(a, list)]) ?? ROSTER[0];
+    const chOf = (a) => character(picks[agentKey(a, list)]) ?? lead;
     const onResize = (size, cx) => { if (Math.abs((this.width ?? -9) - size.width) > 0.5) { this.width = size.width; cx.notify(); } };
     if (narrow()) {
       return v_flex().id("usagi-party").size_full().min_h(0).items_center().gap(5).py(6).overflow_y_scrollbar()
@@ -640,7 +654,7 @@ export default class UsagiParty extends View {
             .map(([a]) => (rank(a) in ORDER
               ? this.card(a, chOf(a), now, t, this.activity[a.address] ?? shared("usagi.activity")?.[a.address], cx, width, paneOf(a), tabOf(a))
               : this.row(a, chOf(a), now, t, width, paneOf(a), tabOf(a)))))
-          .when(list.length === 0, (el) => el.child(div().p(10).text_size(12).text_color(t.dim).child("Yaha! Start an agent in a tab to join the Usagi squad."))),
+          .when(list.length === 0, (el) => el.child(div().p(10).text_size(12).text_color(t.dim).child(`${lead.cry} Start an agent in a tab to join the Chiikawa squad.`))),
       );
   }
 }

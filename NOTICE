@@ -20,17 +20,18 @@ Changes in herdr-usagi
 ----------------------
 - Independent usagi-* namespace (usagi-chrome, usagi-spaces, usagi-party,
   usagi-tabs, usagi-pane, usagi-new-menu, usagi-chronicle, usagi-help,
-  usagi-session-tabs) and usagi.* shared state keys so herdr-usagi coexists
-  cleanly alongside frieren-pixel without collisions.
-- Expanded native-HD (H=64) UsagiDot3 sprite font pipeline: 18 Nagano-style
-  Usagi & Chiikawa characters, 18 signature specials, 13 hourly 2560x1440
-  scenes & palettes, 9 monsters including Boss Anoko, 8 camp pastimes
+  usagi-session-tabs, usagi-hooks, usagi-settings) and usagi.* shared state
+  keys so herdr-usagi coexists cleanly alongside frieren-pixel without collisions.
+- Expanded native-HD (H=64) UsagiDot4 sprite font pipeline: 18 Nagano-style
+  canonical Chiikawa & Usagi characters (4 org groups, selectable protagonist
+  defaulting to Chiikawa), 18 signature specials, 13 hourly 2560x1440 scenes
+  & palettes, 9 canonical monsters including Boss Anoko, 8 camp pastimes
   (adding Ramen Rou Feast), and 4 victory scenes (adding Giant Caramel
-  Pudding).
+  Pudding), driven from tools/chiikawa-manifest.json + tools/sync_theme.py.
 - Unified pixel alignment fixes (52px brand/topbar, flush right edge via
   tabs-wrap, 76px stage, 28px pane/session headers) and 21 crisp 16x16
   pixel-art CLI vendor logos in mods/usagi-chrome/icons/agents/.
-- Cross-platform macOS + Windows support across all 18 mods (including
+- Cross-platform macOS + Windows support across all 20 mods (including
   POSIX Trash / process checks in session-menu/forget.py and
   herdr-sessions/list.py) plus unique-frame string interning and on-demand
   layer caching in lib.js / usagi-pane to prevent QuickJS OOM on macOS.
