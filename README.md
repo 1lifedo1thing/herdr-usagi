@@ -1,22 +1,48 @@
 # Herdr Usagi (`herdr-usagi`)
 
-A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macOS & Windows**), built for running multiple **Claude Code**, **Codex**, **Antigravity**, and other CLI agents side by side — dressed as an 18-member *Chiikawa* & Usagi Tōbatsu squad.
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-> Built upon and adapted from [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren) (Apache-2.0) and [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH`'s macOS/POSIX compatibility), expanded into an independent *Chiikawa* / Usagi pixel universe with **18 native-HD characters**, **18 signature special moves**, **13 hourly rotating scenes**, **9 monsters**, **8 camp pastimes**, **4 victory scenes**, **21 pixel CLI vendor logos**, and full **macOS + Windows** support.
+A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macOS & Windows**), built for running multiple **Claude Code**, **Codex**, **Antigravity**, and other CLI agents side by side — dressed as an 18-member *Chiikawa* & Usagi Tōbatsu squad, with full **English / 简体中文** live UI switching.
+
+> Built upon and adapted from [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren) (Apache-2.0) and [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH`'s macOS/POSIX compatibility), expanded into an independent *Chiikawa* / Usagi pixel universe with **18 native-HD characters**, **18 signature special moves**, **13 hourly rotating scenes with 0%–100% live blur**, **9 monsters**, **8 camp pastimes**, **4 victory scenes**, **21 pixel agent & shell icons (19 CLI vendor logos + 2 fallbacks)**, **multi-agent Usage Chronicle analytics**, **stacked multi-provider Quota cards**, **interactive `HELP!` reply modal with auto-clear on focus**, **unsent draft tracking**, **in-place pane collapse**, and full **macOS + Windows** + **EN / 简体中文** support.
 
 ![Usagi Pixel layout in Herdr](docs/usagi-pixel.png)
 
-**What it brings to Herdr:**
+## What It Brings to Herdr
 
-- **18 native-HD (`H=64`) canonical Chiikawa & Usagi squad members** (16 distinct canonical characters across 4 worldbuilding groups + 2 classic Usagi variants at slots #17–18, with selectable protagonist defaulting to **Chiikawa**), each with 10+ animated motions, custom portraits, Chinese/Japanese/English tab-name aliases, and a unique signature special move.
-- **Live Tōbatsu Battle Stage** above your terminals: 3-wave fights against 8 canonical scene monsters + Boss **Anoko**, 15 distinct tool-activity animations, SP gauges, **18 signature specials**, **8 camp pastimes** (including a Chiikawa-exclusive **Ramen Rou Feast**), and **4 victory scenes** (including **Giant Caramel Pudding**, **Weeding Exam Lv.3**, and **Giant Beetle Mimic**).
-- **13 hourly rotating pixel scenes & dynamic palettes**: every hour (or click **Chiikawa · Day N** / `<Protagonist> · Day N` in the top-left corner), the 2560×1440 background, every RPG window gradient, accent color, stage strip, card backdrop, and scene monster shift together.
-- **Full `CHO-kr/frieren` tool parity — on BOTH macOS and Windows**:
-  - **Tabbed Session Stack (`[Herdr] [Claude] [Codex]`)** with live badges, date/kind filters, space sorting (`spaces.json`), Remote Control, pane-set restoration (`◫ +N`), account switching, Claude↔Codex handover (`⇄`), and safe deletion (Trash / Recycle Bin).
-  - **Usagi Chronicle (`usagi-chronicle`)**: reads live agent transcripts incrementally every 2s for **MEM** context bars, **INN** (`/compact`), **Asks you `?`**, real battle hits/tests/loot, **Since you left** away report, and **Usagi Log** (`Ctrl+Shift+J`).
-  - **Tōbatsu Quest Board (`usagi-help`, `Ctrl+Shift+H`)**: answer waiting agents' single-choice prompts across all spaces.
-  - **Aligned pixel chrome + 21 pixel CLI vendor logos**: crisp 16×16 pixel logos for Claude Code, Codex, Antigravity, Gemini, Cursor, Copilot, Grok, Pi, OpenCode, Amp, Kimi, Kiro, Crush, Goose, Hermes, Qoder, DeepSeek, Oh-My-Pi, Pig, Shell, and Agent.
-  - **Usage gauges (`usage-gauge`)**, **★ roomiest `+` menu (`usagi-new-menu`)**, **Results & `LOOT DROPPED` (`results-panel`, `Ctrl+Shift+R`)**, **Session Search (`Ctrl+Shift+S`)**, and **Smart Paste (`Ctrl+V`)**.
+- **18 native-HD (`H=64`) canonical Chiikawa & Usagi squad members** (16 distinct canonical characters across 4 worldbuilding groups + 2 classic Usagi variants at slots #17–18, with selectable protagonist defaulting to **Chiikawa** — e.g. **Hachiware** shown above), each with 10+ animated motions, custom portraits, Chinese/Japanese/English tab-name aliases, and a unique signature special move.
+- **USAGE CHRONICLE — Multi-Agent Local Usage & Trend Analytics (`usagi-usage-drawer`)**: click the top-right bar-chart icon in the tab bar to open a non-squeezing right-edge floating analytics drawer covering local usage across Claude Code, Codex, Antigravity, OpenCode, Pi, Gemini, Kimi, and Copilot — complete with `Today / 24h / 7d / 14d / 30d / All` ranges, per-app & Provider/Model filters, **Total Cost / Requests / Real Total Tokens / Cache Hit Rate** Hero KPIs (click any KPI card to switch the plotted metric, and toggle `▾` for the 4-column **Fresh Input / Output / Cache Write / Cache Read** breakdown), header **Area / Bar** trend charts for `24h–30d`, a **53-week interactive activity heatmap** on `All` (click any day for 24h hourly drilldown), and tabbed **Request Logs / Providers / Models** tables.
+- **Refreshed `SPACES` & Smart `SQUAD` Sidebar**:
+  - Compact `SPACES` panel with pixel-house header, 8 Chiikawa landmark tiles, live git uncommitted status, and dynamic 1-space compact height.
+  - Adaptive `SQUAD` list showing animated native-HD cards for active/blocked/hooked/asking agents and sleek single-line rows for resting pals.
+  - **Unsent Draft Detection & Multi-Pane Highlight (`×N` Usagi badge & inline `Draft` chip)**: automatically detects typed-but-unsent messages in agent prompt boxes across Antigravity, Claude Code, Codex, OpenCode, Pi, Gemini, Kimi, and Copilot; click the header `×N` badge or row to jump straight to that space/tab and flash a rotating border on all unsent panes.
+  - **Completed-Task Flowing Highlight (`★ Done`)**: unviewed finished agents collapse into a slim row with a flowing emerald highlight border, hopping mini avatar, and `★ Done` badge (plus a header `★ N done` jump pill) until you visit the pane.
+  - **Instant `HELP!` Auto-Clear on Focus**: entering a blocked agent's real terminal window (via space/tab/pane switch, SQUAD click, pane header click, collapsed pane expand, or `[Go to terminal]`) immediately clears `HELP!` across all 9 Usagi mods and auto-closes/advances the `usagi-help` popup, while re-alerting cleanly if a new blocked event fires later.
+- **Interactive Tōbatsu Quest Board (`usagi-help`, `Ctrl+Shift+H`)**: answer waiting agents across all spaces without leaving your current terminal — renders cleaned Markdown conversation + Raw screen toggle, supports multi-line replies (`Enter` newline, `Cmd/Ctrl+Enter` send), clipboard image paste (`Cmd/Ctrl+V`) and file attachment (`hc put`), interactive single/multi-select wizards, `Copy Session ID`, `Copy Log`, `Copy JSON`, and `[Go to terminal]`.
+- **Unified Sidebar Stack (`[Quota %] [History ▾] [Hooks]` + Fold Toggle)**:
+  - **Multi-Provider Quota (`usagi-quota`, default ON)**: stacked quota cards for selectable mainstream AI providers (Antigravity, Claude, Codex, OpenCode, Pi, Gemini, Kimi, Copilot) reading official local CLIs/caches, with **Remaining (`Left`) / Used** mode toggle, 5-hour & Weekly percentage bars + live reset countdowns (for quota-reporting providers such as Antigravity, Claude, Codex, OpenCode Go), and automatic `Local` 5h/7d activity fallback cards for local-only CLIs.
+  - **Hooks Monitor (`usagi-hooks`)**: hook log watcher + zero-config screen hook detector + live RPG card/stage cut-in effects + copyable Hook Log popup.
+  - **9-Source History Browser (`usagi-session-tabs` + `usagi-agent-sessions`, optional toggle in Settings)**: nested `[Herdr] [Claude] [Codex] [Agy] [Pi] [OpenCode] [Gemini] [Kimi] [Copilot]` session lists with date groups, live status badges, Remote Control, pane-set restoration (`◫ +N`), Claude↔Codex handover (`⇄`), and 1-click resume.
+- **In-Place Pane Collapse (`usagi-pane`)**: collapse any pane in-place down to a 28px live-status bar (resizing against an open vertical sibling, or collapsing to the top of its column with a zero-PTY transparent `usagi-pane` spacer underneath, while keeping working/done/draft/HELP! indicators and quick split/expand controls; legacy `collapsed-panes` tray stays hidden for upgrades) and auto-expand whenever you jump to it from SQUAD / HELP! / Chronicle / Hooks / Sessions.
+- **13 Hourly Rotating Pixel Scenes + 0%–100% Live Background Blur (`usagi-chrome`)**: every hour (or click `<Protagonist> · Day N` top-left), the `2560×1440` background, RPG panel gradients, accent palette, stage strip, card backdrop, and scene monster shift together; drag the **0%–100% Blur slider** in Usagi Settings for crisp pixel art or soft atmospheric depth behind translucent terminals.
+- **Full Live Bilingual UI (`English` ↔ `简体中文`) & Normal-Font Toggle (`usagi-settings`, `Ctrl+Shift+U`)**: switch the entire layout between English and Simplified Chinese on the fly without restarting Herdr, switch pixel fonts to clean system UI fonts (`normalFont`), pick any of the 18 protagonists, and toggle scenes, blur, quota providers, history sources, and hook RPG effects in a two-column settings dialog.
+- **Live Tōbatsu Battle Stage + Floating 16-Bit Zoom HUD + 21 Pixel Agent & Shell Icons**: 76px 3-wave battle stage (8 scene monsters + Boss **Anoko**, 15 tool animations, 18 specials, 8 camp pastimes, 4 victory scenes), full-width 52px tab strip with floating Zoom % HUD (`Cmd/Ctrl +/-/0`), 28px single-row sidebar footer, `usagi-chronicle` (`Ctrl+Shift+J` Usagi Log, MEM bar, `INN` `/compact`), `usagi-new-menu` (`★` roomiest `+`), `results-panel` (`Ctrl+Shift+R`), `session-search` (`Ctrl+Shift+S`), and `smart-paste` (`Ctrl+V`).
+
+---
+
+## Featured Showcase: USAGE CHRONICLE (`usagi-usage-drawer`)
+
+Click the **Usage Chart** button in the top-right corner of the tab bar to slide open **USAGE CHRONICLE** — a non-squeezing right-edge overlay drawer that aggregates your local multi-agent token usage, cache efficiency, and cost trends without disturbing your terminal layout:
+
+![USAGE CHRONICLE multi-agent analytics drawer in Herdr Usagi](docs/usage-chronicle.png)
+
+- **Time Range Presets & Instant Refresh**: switch between `Today`, `24h`, `7d`, `14d`, `30d`, and `All`, or click `Just synced` to re-scan local session caches on demand.
+- **Multi-App & Provider / Model Filtering**: view `All` agents combined or filter by pixel app icon (**Claude Code**, **Codex**, **Antigravity**, **OpenCode**, **Pi**, **Gemini**, **Kimi**, **Copilot**) and drill down with the `Provider / Model` selector.
+- **Hero KPIs, Token Breakdown & Trend Charts**: at-a-glance **Total Cost**, **Requests**, **Real Total Tokens**, and **Cache Hit Rate** cards — click any KPI card to switch the plotted metric, click the centered `▾` chevron to expand/collapse the 4-column token breakdown (**Fresh Input / Output / Cache Write / Cache Read**), and use the header **Area / Bar** toggle to switch trend chart styles across `24h–30d` (`Today` shows KPIs + tables without a chart; `All` switches to the 53-week heatmap).
+- **53-Week Interactive Activity Heatmap**: Monday-first annual heatmap with quartile intensity levels (`Less → More`); click any day cell to inspect its 24-hour hourly breakdown.
+- **Tabbed Detail Tables**: inspect paginated **`Request Logs`** (timestamp, app, provider, model, In/Out tokens, cache hit %, cost, expandable row details), **`Providers`**, and **`Models`** leaderboards.
 
 ---
 
@@ -24,15 +50,17 @@ A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macO
 
 | Dimension | `CHO-kr/frieren` (`main`) | `herdr-usagi` |
 |---|---|---|
-| Platforms | Windows only | **macOS & Windows** (COLRv0 + optimized macOS layered fonts & POSIX scripts) |
-| Characters | 16 (Frieren party) | **18** (16 distinct canonical Chiikawa characters + 2 Usagi variants, native `H=64` HD, selectable protagonist) |
+| Platforms | Windows only | **macOS & Windows** (COLRv0 + sparse macOS layered renderer & POSIX scripts) |
+| Language & Typography | English only, pixel font | **Live `English` / `简体中文` UI switch** + optional Normal-Font (`normalFont`) mode |
+| Characters & Protagonist | 16 (Frieren party) | **18** (16 distinct canonical Chiikawa cast + 2 Usagi variants, native `H=64` HD, selectable lead) |
 | Signature Specials | 16 | **18** unique specials with custom banners & FX |
-| Hourly Scenes & Palettes | 7 | **13** (`2560×1440` scenes + 13 stage strips + 26 card backdrops) |
-| Monsters & Boss | 8 (7 + Stone Golem) | **9** (8 scene monsters + Boss **Anoko**) |
-| Camp Pastimes | 7 | **8** (adds Chiikawa **Ramen Rou Feast**) |
-| Victory Scenes | 3 | **4** (adds **Giant Caramel Pudding** + Weeding Exam Lv.3 + Giant Beetle) |
-| Motion Showcase Rows | 9 × 3 chars | **10 × 4 chars** (adds **Feasting at camp**) |
-| Pixel CLI Vendor Logos | — | **21** 16×16 pixel vendor icons on pane headers & session panels |
+| Hourly Scenes & Blur | 7 scenes | **13** (`2560×1440`) scenes + **0%–100% on-demand background blur engine** (`blur.py`) |
+| Monsters / Pastimes / Victories | 8 / 7 / 3 | **9** (incl. Boss **Anoko**) / **8** (incl. **Ramen Rou Feast**) / **4** (incl. **Giant Caramel Pudding**) |
+| Usage Analytics & Quota | Top-bar Claude/Codex gauge | **USAGE CHRONICLE** right-edge analytics drawer + default-ON stacked multi-provider **Quota** cards |
+| Session History & Hooks | Herdr / Claude / Codex | **9 history sources** (adds Antigravity, Pi, OpenCode, Gemini, Kimi, Copilot) + **RPG Hooks Monitor** |
+| Interactive `HELP!` & Drafts | Single-choice prompt dialog | **Full chat/reply + image paste/attach + Copy Session ID + auto-clear on focus** + **Unsent Draft tracking** |
+| Pane Management & HUD | Standard panes | **In-place pane collapse** (vertical sibling resize or transparent in-column spacer), **completed-task flowing glow**, **floating 16-bit Zoom HUD** |
+| Pixel Agent & Shell Icons | — | **21** 16×16 pixel icons (19 CLI vendor logos + 2 fallbacks) across SQUAD, pane headers, sessions, and analytics |
 
 ---
 
@@ -40,7 +68,7 @@ A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macO
 
 ### The squad acts out what each agent is doing
 
-`usagi-party` reads each agent's screen every 1.5 seconds and classifies its work into 15 tool kinds, driving both the native-HD party card animations and the battle stage moves below.
+`usagi-party` polls active agents every 3.5 seconds (plus an adaptive fast probe for focused draft & status updates) and classifies work into 15 tool kinds, driving both the native-HD party card animations and the battle stage moves below.
 
 ![10 animated motions for Usagi, Chiikawa, Hachiware and Kurimanju](docs/motions.gif)
 
@@ -119,7 +147,7 @@ Characters are assigned in canonical Chiikawa roster order (default protagonist:
 
 ### 13 hourly rotating pixel scenes
 
-Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **Chiikawa · Day N** / `<Protagonist> · Day N` in the top-left corner or bind `usagi-chrome.next-scene` to cycle manually). Every panel gradient, border, accent color, stage strip, card backdrop, and scene monster follows the active scene:
+Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **Chiikawa · Day N** / `<Protagonist> · Day N` in the top-left corner or bind `usagi-chrome.next-scene` to cycle manually), with a live **0%–100% background blur** slider in Usagi Settings. Every panel gradient, border, accent color, stage strip, card backdrop, and scene monster follows the active scene:
 
 ![Pixel scenes and dynamic palettes](docs/scenes.gif)
 
@@ -138,15 +166,11 @@ Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **
 13. **Siren Island Moonlit Cove** (`siren-cove`) — Deep sapphire cove, seafoam aqua & shell coral — Island Siren
 *(Wave 3 Boss across all scenes: **Anoko**)*
 
-### Top bar, usage gauges, tabbed sessions & Chronicle
+### Top bar, Quota/Hooks/History stack & Chronicle
 
-- **Usage gauges & Usagi inventory tabs**: aligned 52px top bar with per-account Claude/Codex plan usage, pace ticks, `★` roomiest highlight, `Results` toggle, `+N` tab overflow picker, project color bars, and Usagi pixel portraits.
-
-  ![Aligned top bar with usage gauges and Usagi tabs](docs/topbar.png)
-
-- **Chiikawa Spots, Squad Cards & Tabbed Session Stack**: 8 pixel destination tiles (Chiikawa House, Ramen Rou, Weeding Meadow, Yoroi Market, Magical Forest, Pudding Hill, Pajama Stage, Onsen Bath), native-HD squad cards (automatically adding **HP / MP / MEM** bars, **`INN`** `/compact`, and Chronicle outcome chips `HIT`, `CLEAR`, `WOUNDED`, `RAGE ×3` for active Claude/Codex accounts), and the unified `[Herdr] [Claude] [Codex]` tabbed session stack.
-
-  ![Sidebar with Chiikawa Spots, Squad cards, and tabbed sessions](docs/spaces.png)
+- **Clean full-width tab strip (`usagi-tabs`)**: the 52px top bar is dedicated to tabs (character portraits, project color bars, `+N` overflow, floating Zoom % HUD) plus `+` new menu, top-right **Usage Chronicle** chart button, and `Files` / `Changes` panel toggles. Per-provider quota cards live cleanly in the sidebar `[Quota]` tab.
+- **Adaptive `SPACES`, `SQUAD` & Bottom Stack**: compact landmark `SPACES`, active/resting `SQUAD` cards (with `HP / MP / MEM`, `INN` `/compact`, unsent `Draft` badge, `★ Done` flowing glow, and Chronicle chips `HIT`, `CLEAR`, `WOUNDED`, `RAGE ×3`), and the foldable `[Quota] [History ▾] [Hooks]` stack.
+- **Usagi Chronicle (`usagi-chronicle`)**: incrementally reads live agent transcripts every 6s for MEM context bars, `INN` (`/compact`), `Asks you ?`, real battle hits/tests/loot, **Since you left** away report, and **Usagi Log** (`Ctrl+Shift+J`).
 
 ---
 
@@ -155,9 +179,10 @@ Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **
 | What | Why |
 |---|---|
 | [Herdr](https://herdr.dev) desktop app with `hc` on PATH | the app itself (macOS or Windows) |
-| Python 3.10+ (`python3` on macOS/Linux, `python` on Windows) + [Pillow](https://pypi.org/project/pillow/) | usage gauges, session lists, Chronicle, thumbnails, smart paste |
-| `git` on PATH | git status summary in Chiikawa Spots & repo color bars |
-| Claude Code / Codex desktop apps (optional) | Claude & Codex session lists and usage gauges |
+| Python 3.10+ (`python3` on macOS/Linux, `python` on Windows) + [Pillow](https://pypi.org/project/pillow/) | usage gauges, session lists, Chronicle, background blur (`blur.py`), clipboard image paste, thumbnails, smart paste |
+| Node.js 18+ (`node` on PATH) | multi-provider quota (`usagi-quota`), Usage Chronicle collector (`usagi-usage-drawer`), and extra CLI session scanners (`usagi-agent-sessions`) |
+| `git` on PATH | git status summary in `SPACES` & repo color bars |
+| Claude Code / Codex / Antigravity / other CLI agents (optional) | session lists, quota cards, and Usage Chronicle analytics |
 | `ffmpeg` (optional) | video poster thumbnails in `results-panel` |
 | `zstandard` (optional) | reading compressed Codex transcripts (`.jsonl.zst`) for `spaces.py` |
 
@@ -222,7 +247,8 @@ Then **merge** `keys.json` into `~/.config/herdr-app/keys.json` (do not overwrit
     "ctrl-shift-s": "mod.open:session-search",
     "ctrl-shift-r": "layout.toggle:results",
     "ctrl-shift-h": "mod.open:usagi-help",
-    "ctrl-shift-j": "mod.open:usagi-chronicle"
+    "ctrl-shift-j": "mod.open:usagi-chronicle",
+    "ctrl-shift-u": "mod.open:usagi-settings"
   },
   "terminal": {
     "ctrl-v": "smart-paste.paste"
@@ -244,14 +270,18 @@ herdr-app do layout.switch --name usagi-pixel
 | Shortcut / Action | What happens |
 |---|---|
 | `Cmd+Shift+L` (macOS) / `Ctrl+Shift+L` (Win) | Switch layouts (`usagi-pixel`, `main`, or alongside `frieren-pixel`!) |
-| Click **Chiikawa · Day N** (top-left) | Cycle immediately through all 13 pixel scenes & dynamic palettes |
-| `Ctrl+Shift+U` or **Usagi Settings** | Open two-column theme settings (protagonist picker, scenes, hooks, history, language) |
+| Click **`<Protagonist> · Day N`** (top-left) | Cycle immediately through all 13 pixel scenes & dynamic palettes |
+| `Ctrl+Shift+U` or **Usagi Settings** (footer) | Open two-column settings: **EN / 简体中文** language switch, protagonist picker, 13 scenes & 0%–100% blur slider, Normal-Font toggle, Quota providers, History sources, Hook RPG effects |
+| Click **Usage Chart** button (top-right) | Open **USAGE CHRONICLE** floating multi-agent analytics drawer (KPIs, trend charts, 53-week heatmap, logs/providers/models) |
+| Click **`×N`** draft pill or **`Draft`** row in `SQUAD` | Jump to unsent-draft terminal and flash a rotating highlight border on all unsent panes |
+| Click **`★ N done`** pill or glowing completed row | Jump to unviewed finished agent and clear its completion glow |
+| `Ctrl+Shift+H` or red `HELP!` chip | Open interactive **Tōbatsu Quest Board** (Markdown view, reply, image paste/attach, Copy Session ID); entering the real terminal window clears `HELP!` automatically |
+| Click pane header **collapse** button | Collapse pane in-place to a 28px live-status bar (resizing against a vertical sibling or using a transparent in-column spacer); click or jump to auto-expand |
 | Rename a tab to `Usagi` / `乌萨奇` / `Chiikawa` / `小八` / `栗子馒头` … | Pin that tab to that squad member |
-| `Ctrl+Shift+H` or red `HELP!` chip | Open **Tōbatsu Quest Board** to answer waiting agents' prompts |
 | `Ctrl+Shift+J` or quill icon in `SQUAD` | Open **Usagi Log** (quests, hits, tests, questions, loot) |
 | Click **`INN`** on a resting card | Send `/compact` to free conversation context |
-| `Ctrl+Shift+S` | Search across all Herdr / Claude / Codex sessions |
-| `Ctrl+Shift+R` or `Results` button | Toggle Results & `LOOT DROPPED` file preview panel |
+| `Ctrl+Shift+S` | Search across Herdr / Claude / Codex sessions |
+| `Ctrl+Shift+R` | Toggle Results & `LOOT DROPPED` file preview panel |
 | Click `+N` at the end of tabs | Open overflow tab picker with portraits & live status |
 
 ---
@@ -266,11 +296,11 @@ herdr-app do layout.switch --name usagi-pixel
 
 ## 中文说明
 
-`herdr-usagi` 是一套专为 [Herdr](https://herdr.dev) 桌面端打造的 **乌萨奇 & 吉伊卡哇 16-bit 像素风主题布局**，同时原生支持 **macOS 与 Windows**，基于 [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren) 与 [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1) 改造并全面扩容升级：
+完整简体中文介绍与安装指南请参阅 [**README.zh-CN.md**](README.zh-CN.md)（点击顶部 `English | 简体中文` 随时一键切换）。
 
-- **18 位原生高清 (`H=64`) 正统吉伊卡哇角色与组织架构**：前 16 席全部为互不重复的原著经典角色（核心三人组：吉伊卡哇、乌萨奇、小八；讨伐伙伴与盟友：飞鼠、海獭师傅、栗子馒头、狮萨、古本屋、睡衣派对·绿、小独角仙、奥德、睡衣派对·粉；铠甲管理部：便携包之铠、劳动之铠、拉面之铠、伟大之铠），后 2 席保留经典乌萨奇形态（垂耳、魔法）；支持在「乌萨奇设置 → 主角与角色」中任选主角（默认吉伊卡哇）及中/日/英标签名别名指定单窗口角色。
-- **18 种专属必杀技 + 9 种原著反派怪物 + 15 种工具动作**：满 SP 或终结波次时全屏暗场拉出金色横幅释放专属必杀技，对抗粉色奇美拉、大强（Dekatsuyo）、塞壬人鱼等原著反派，Wave 3 迎战大 Boss **那孩子（Anoko）**。
-- **13 张 2560×1440 吉伊卡哇原著地标像素场景每小时自动轮换**：星夜除草草地、郎拉面灯笼巷、大布丁暮色山坡、睡衣派对夜舞台、魔法星光森林、烟花祭典、栗子馒头星夜温泉、大蛋包饭晨曦草地，以及 5 套重绘原著地标场景（小八的星空洞穴之家、铠甲先生讨伐劳动所、古本屋暖灯旧书摊、无限白米涌泉广场、人鱼岛星海港湾），点击左上角 `Chiikawa · Day N`（或当前主角名）即可立刻切下一场景，全窗口配色、舞台、卡片背景与怪物同步联动。
-- **8 种营地休闲 + 4 种胜利彩蛋**：独家加入 **郎拉面大餐** 与 **巨大焦糖布丁胜利**、除草 3 级考试、大甲虫宝箱怪，以及 Agent 提问时的金色 `?` 提示。
-- **全功能完整同步 + 双平台支持**：`usagi-chronicle`（MEM 上下文条、`INN` `/compact`、真实报错/测试/掉落战利品、离开报告与 `Ctrl+Shift+J` 日志）、`usagi-help`（`Ctrl+Shift+H` 快速回复弹窗）、`[Herdr] [Claude] [Codex]` 标签页式会话栈、21 款 16×16 像素 CLI 厂商图标、精准对齐的 52px 顶栏与 28px 标题栏，且在 macOS 下内置分层字体去重优化避免 QuickJS 内存溢出。
-- **与 `frieren-pixel` 完全解耦并行**：所有专属 mod 均采用 `usagi-*` 独立命名和独立共享键（`usagi.*`），可与 `frieren-pixel` 并存随时切换，互不覆盖。
+`herdr-usagi` 是一套专为 [Herdr](https://herdr.dev) 桌面端打造的 **乌萨奇 & 吉伊卡哇 16-bit 像素风主题布局**，同时原生支持 **macOS 与 Windows** 及主题内 **English / 简体中文一键切换**：
+
+- **18 位原生高清 (`H=64`) 正统吉伊卡哇角色 + 13 套 2560×1440 场景与 0%–100% 实时背景模糊**：支持在「乌萨奇设置（`Ctrl+Shift+U`）」中任选主角、切换场景与拖动背景模糊滑块、开启常规字体（`normalFont`）及中英界面即时切换。
+- **USAGE CHRONICLE 多 Agent 本地用量分析抽屉（`usagi-usage-drawer`）**：点击顶栏右上角柱状图按钮打开，悬浮不挤压终端，支持 `Today / 24h / 7d / 14d / 30d / All` 时间范围、按应用图标与 Provider/Model 筛选、**Total Cost / Requests / Real Total Tokens / Cache Hit Rate** 核心指标（点 `▾` 展开 4 列 Token 细分、点 KPI 卡片切换指标）、`24h–30d` 顶栏 Area/Bar 趋势图、**`All` 视图 53 周交互式活动热力图（点任意一天看 24h 分时明细）** 及 `Request Logs / Providers / Models` 分页明细表。
+- **清爽 `SPACES` + 智能 `SQUAD` + 底部 `[Quota] [History ▾] [Hooks]` 标签栈**：支持多模型额度堆叠卡片（剩余/已用切换与倒计时，本地型 CLI 自动回退本地活跃卡片）、未发送草稿自动识别（`×N` 徽章 + `Draft` 标签 + 跳转旋转高亮框）、任务完成流光提醒（`★ Done`）、交互式 `HELP!` 快捷回复弹窗（支持多行输入、剪贴板贴图/选图发送、复制 Session ID，进入窗口真身自动清除 `HELP!`）、窗格就地折叠收起，以及 9 大 AI CLI 历史会话与 Hook RPG 特效监控。
+- **与 `frieren-pixel` 完全解耦并行**：所有专属 mod 均采用 `usagi-*` 独立命名和独立共享键（`usagi.*`），可与 `frieren-pixel` 或内置布局并存随时切换，互不覆盖。
