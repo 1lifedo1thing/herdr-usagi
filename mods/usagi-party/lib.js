@@ -10,6 +10,8 @@ export { FONT_VERSION, DEFAULT_PROTAGONIST, GROUPS, ROSTER, LEGACY_CHARACTERS, S
 const BY_ID = new Map(ROSTER.map((c) => [c.id, c]));
 const GROUP_BY_ID = new Map(GROUPS.map((g) => [g.id, g]));
 export const character = (id) => BY_ID.get(LEGACY_CHARACTERS[id] ?? id) ?? null;
+export const charName = (c, lang = "en") => (lang === "zh-CN" && c?.zh ? c.zh : (c?.name ?? ""));
+export const charRole = (c, lang = "en") => (lang === "zh-CN" && c?.zhRole ? c.zhRole : (c?.role ?? ""));
 export const protagonistOf = (id) => character(id) ?? character(DEFAULT_PROTAGONIST) ?? ROSTER[0];
 export function orderedRoster(leadId = DEFAULT_PROTAGONIST) {
   const lead = protagonistOf(leadId);
@@ -124,32 +126,60 @@ const ATTACK = {
   slash: 'yells "URA!!" & swings into battle',
   holy: 'chants "PURUYA!!" & casts starlight',
 };
+const ATTACK_ZH = {
+  bolt: '大喊“呀哈!!”发射烟花',
+  slash: '高呼“呜啦!!”冲锋讨伐',
+  holy: '咏唱“噗噜呀!!”施放星光',
+};
 
-export function battleLine(ch, status, activity) {
+export function battleLine(ch, status, activity, lang = "en") {
   const anim = animFor(status, activity);
-  const who = ch.name;
+  const zh = lang === "zh-CN";
+  const who = charName(ch, lang);
   const cry = ch.cry ?? "Yaha!";
-  const lines = {
-    alert: `${who}: "${cry}" Needs your answer!`,
-    victory: `Tōbatsu complete! Giant Pudding time!`,
-    rest: `${who} is snoozing… Zzz`,
-    stand: `${who} · "${cry}" standing by`,
-    think: `${who} hops along, plotting…`,
-    cast: `${who} ${ATTACK[ch.style] ?? ATTACK.bolt}!`,
-    read: `${who} studies for Weeding Exam`,
-    write: `${who} scribbles glowing runes`,
-    fly: `${who} zooms across the starry sky`,
-    summon: `${who} calls backup pals! "${cry}"`,
-    test: `${who} unleashes a Yaha combo!`,
-    build: `${who} crafts at the Yoroi anvil`,
-    git: `${who} raises the Pajama Party flag`,
-    install: `${who} grabs Giant Ramen refills`,
-    delete: `${who} drops a firework storm!`,
-    search: `${who} sniffs out snacks & clues`,
-    plan: `${who} sketches the Tōbatsu map`,
-    wait: `${who} guards the snacks on watch`,
-    media: `${who} conjures twin mirror clones`,
-  };
+  const lines = zh
+    ? {
+      alert: `${who}：“${cry}” 需要你来回复!`,
+      victory: `讨伐完成！巨型布丁时间！`,
+      rest: `${who} 正在打盹休息… Zzz`,
+      stand: `${who} · “${cry}” 待命中`,
+      think: `${who} 蹦蹦跳跳思考中…`,
+      cast: `${who} ${ATTACK_ZH[ch.style] ?? ATTACK_ZH.bolt}！`,
+      read: `${who} 正在研读除草检验教材`,
+      write: `${who} 正在书写发光符文`,
+      fly: `${who} 飞越星夜天空搜寻情报`,
+      summon: `${who} 召唤伙伴支援！“${cry}”`,
+      test: `${who} 发动呀哈连击测试！`,
+      build: `${who} 正在铠甲铁砧旁锻造`,
+      git: `${who} 举起睡衣派对集结旗`,
+      install: `${who} 正在补给巨型郎拉面`,
+      delete: `${who} 降下烟花风暴清理战场！`,
+      search: `${who} 正在嗅探线索与零食`,
+      plan: `${who} 正在绘制讨伐作战图`,
+      wait: `${who} 守在零食旁静静守望`,
+      media: `${who} 幻化出双子镜像分身`,
+    }
+    : {
+      alert: `${who}: "${cry}" Needs your answer!`,
+      victory: `Tōbatsu complete! Giant Pudding time!`,
+      rest: `${who} is snoozing… Zzz`,
+      stand: `${who} · "${cry}" standing by`,
+      think: `${who} hops along, plotting…`,
+      cast: `${who} ${ATTACK[ch.style] ?? ATTACK.bolt}!`,
+      read: `${who} studies for Weeding Exam`,
+      write: `${who} scribbles glowing runes`,
+      fly: `${who} zooms across the starry sky`,
+      summon: `${who} calls backup pals! "${cry}"`,
+      test: `${who} unleashes a Yaha combo!`,
+      build: `${who} crafts at the Yoroi anvil`,
+      git: `${who} raises the Pajama Party flag`,
+      install: `${who} grabs Giant Ramen refills`,
+      delete: `${who} drops a firework storm!`,
+      search: `${who} sniffs out snacks & clues`,
+      plan: `${who} sketches the Tōbatsu map`,
+      wait: `${who} guards the snacks on watch`,
+      media: `${who} conjures twin mirror clones`,
+    };
   return { anim, text: lines[anim] ?? lines.stand, detail: anim === "think" || anim === "rest" || anim === "stand" ? null : activity?.detail ?? null };
 }
 
@@ -158,6 +188,12 @@ export const ACTING = {
   test: "Combo!", build: "Crafting", git: "Rallying", install: "Refilling", delete: "Boom!", search: "Sniffing",
   plan: "Mapping", wait: "Watching", media: "Cloning",
 };
+export const ACTING_ZH = {
+  think: "思考中", cast: "呀哈!", read: "研读中", write: "书写中", fly: "巡航中", summon: "召唤中",
+  test: "连击中!", build: "锻造中", git: "集结中", install: "补给中", delete: "清场中!", search: "搜寻中",
+  plan: "规划中", wait: "守望中", media: "分身中",
+};
+export const actingLabel = (anim, lang = "en") => (lang === "zh-CN" ? (ACTING_ZH[anim] ?? "行动中") : (ACTING[anim] ?? "Acting"));
 
 // ----- reading what an agent is doing from its screen (`hc read <terminal>`) -----
 const SKIP = /esc to interrupt|⏵⏵|shift\+tab|^\s*[│╭╰─┌└]|^\s*[❯›>](?:\s|$)|^\s*$/;
@@ -384,23 +420,44 @@ export function cleanText(value, max = 80) {
   return s === "" ? null : [...s].slice(0, max).join("");
 }
 
-export function gauges(acc, now) {
+export function gauges(acc, now, lang = "en") {
+  const zh = lang === "zh-CN";
+  const winName = (l) => {
+    const s = String(l ?? "");
+    if (!zh || !s) return s;
+    const k = s.toLowerCase().trim();
+    if (k === "weekly" || k === "7d") return "每周";
+    if (k === "limit") return "额度";
+    const hm = k.match(/^(\d+(?:\.\d+)?)h$/);
+    if (hm) return `${hm[1]}小时`;
+    const dm = k.match(/^(\d+(?:\.\d+)?)d$/);
+    if (dm) return `${dm[1]}天`;
+    return s;
+  };
   const ws = (acc?.windows ?? []).map((w) => (acc.stale && w.resets != null && w.resets <= now ? { ...w, used: null } : w));
   const short = ws.find((w) => /^\d+h$/.test(w.label ?? "")) ?? null;
   const long = ws.find((w) => w.label === "weekly") ?? ws.filter((w) => w !== short).at(-1) ?? null;
   const one = (w, what) => {
-    if (!w) return { pct: null, text: "—", tip: `${what}: this account has no such limit.` };
-    if (w.used == null) return { pct: null, text: "—", tip: `${what} (${w.label}): not known yet` };
+    if (!w) return { pct: null, text: "—", tip: zh ? `${what}：当前账号无此周期限额。` : `${what}: this account has no such limit.` };
+    const wl = winName(w.label);
+    if (w.used == null) return { pct: null, text: "—", tip: zh ? `${what} (${wl})：暂未获取到数据` : `${what} (${w.label}): not known yet` };
     const left = Math.max(0, Math.min(100, 100 - w.used));
-    return { pct: left, text: `${left}%`, tip: `${what} (${w.label}): ${left}% left · ${w.used}% used${w.resets ? ` · resets ${until(w.resets, now)}` : ""}`, stale: Boolean(acc.stale) };
+    const resetPart = w.resets ? (zh ? ` · ${until(w.resets, now, lang)}重置` : ` · resets ${until(w.resets, now, lang)}`) : "";
+    return {
+      pct: left,
+      text: `${left}%`,
+      tip: zh ? `${what} (${wl})：剩余 ${left}% · 已用 ${w.used}%${resetPart}` : `${what} (${w.label}): ${left}% left · ${w.used}% used${resetPart}`,
+      stale: Boolean(acc.stale),
+    };
   };
   return { hp: one(short, "HP"), mp: one(long, "MP") };
 }
 
-export function until(ms, now) {
+export function until(ms, now, lang = "en") {
+  const zh = lang === "zh-CN";
   const m = Math.max(0, Math.round((ms - now) / 60000));
-  if (m < 60) return `in ${m}m`;
-  if (m < 24 * 60) return `in ${Math.floor(m / 60)}h ${m % 60}m`;
+  if (m < 60) return zh ? `${m} 分钟后` : `in ${m}m`;
+  if (m < 24 * 60) return zh ? `${Math.floor(m / 60)} 小时 ${m % 60} 分后` : `in ${Math.floor(m / 60)}h ${m % 60}m`;
   const d = new Date(ms);
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;

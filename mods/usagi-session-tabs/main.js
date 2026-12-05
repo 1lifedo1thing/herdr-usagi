@@ -1,22 +1,54 @@
-// Usagi Session Tabs: pixel-art [Herdr] [Claude] [Codex] tab strip with live status counts and pixel vendor logos.
+// Usagi Session Tabs:
+//   Main header mode (!props.sub): displays compact top-level tabs [Quota] [History ▾] [Hooks] + fold button.
+//     History defaults OFF; when enabled and clicked, switches the stack to `sessions-history` which unfolds
+//     the History sub-bar right underneath.
+//   Sub header mode (props.sub === true): displays [Herdr] [Claude] [Codex] [Pi] [OpenCode] with pixel logos
+//     and live status badges directly below the top header when History is active.
+import * as fs from "fs/promises";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, spaces, layout, theme, run, shared, props } from "herdr";
+import { agents, terminals, spaces, layout, theme, run, shared, props, home, knownAgents, checking, window } from "herdr";
+import { DISMISSED_HELP_KEY, effectiveHelpStatus } from "./help-dismiss.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const AGENT_ICON = (n) => `mods/usagi-chrome/icons/agents/${n}.svg`;
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
+const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
 
-const PANELS = {
-  "herdr-sessions": { kind: "herdr", prefKey: "herdrTab", label: "Herdr", about: "Claude and Codex sessions started in Herdr tabs", svg: ICON("monitor") },
-  "claude-sessions": { kind: "claude", prefKey: "claudeTab", label: "Claude", about: "Claude desktop app sessions", image: AGENT_ICON("claude") },
-  "codex-sessions": { kind: "codex", prefKey: "codexTab", label: "Codex", about: "Codex app threads", image: AGENT_ICON("codex") },
-  "usagi-hooks": { kind: "hooks", prefKey: "hooksTab", label: "Hooks", about: "Triggered agent hooks & logs", svg: ICON("bolt") },
+const TOP_PANELS = {
+  "sessions-quota": { kind: "quota", prefKey: "quotaPanel", labelEn: "Quota", labelZh: "额度", aboutEn: "Official plan usage limits", aboutZh: "官方/合法渠道额度监控", svg: ICON("quota") },
+  "sessions-history": { kind: "history", prefKey: "historyMenu", labelEn: "History", labelZh: "历史", aboutEn: "Expand mainstream AI session history below", aboutZh: "点开下方切换主流 AI 历史记录", svg: ICON("history") },
+  "sessions-hooks": { kind: "hooks", prefKey: "hooksTab", labelEn: "Hooks", labelZh: "钩子", aboutEn: "Triggered agent hooks & logs", aboutZh: "已触发的 Hook 与日志", svg: ICON("bolt") },
 };
 
+const SUB_PANELS = {
+  "sessions-herdr": { kind: "herdr", prefKey: "herdrTab", label: "Herdr", about: "Claude and Codex sessions started in Herdr tabs", aboutZh: "在 Herdr 标签页启动的 Claude 与 Codex 会话", svg: ICON("monitor") },
+  "sessions-claude": { kind: "claude", prefKey: "claudeTab", label: "Claude", about: "Claude desktop app & CLI sessions", aboutZh: "Claude 桌面端与 CLI 本地会话", image: AGENT_ICON("claude") },
+  "sessions-codex": { kind: "codex", prefKey: "codexTab", label: "Codex", about: "Codex app threads", aboutZh: "Codex 线程历史记录", image: AGENT_ICON("codex") },
+  "sessions-antigravity": { kind: "antigravity", prefKey: "antigravityTab", optional: true, label: "Agy", about: "Antigravity conversations (`agy conversations list`)", aboutZh: "Antigravity 会话（`agy conversations list`）", image: AGENT_ICON("antigravity") },
+  "sessions-pi": { kind: "pi", prefKey: "piTab", optional: true, label: "Pi", about: "Pi coding agent sessions (~/.pi/agent/sessions)", aboutZh: "Pi Coding Agent 本地会话 (~/.pi/agent/sessions)", image: AGENT_ICON("pi") },
+  "sessions-opencode": { kind: "opencode", prefKey: "opencodeTab", optional: true, label: "OpenCode", about: "OpenCode local sessions (opencode.db)", aboutZh: "OpenCode 本地会话 (opencode.db)", image: AGENT_ICON("opencode") },
+  "sessions-gemini": { kind: "gemini", prefKey: "geminiTab", optional: true, label: "Gemini", about: "Gemini CLI local chats (~/.gemini/tmp/*/chats)", aboutZh: "Gemini CLI 本地对话 (~/.gemini/tmp/*/chats)", image: AGENT_ICON("gemini") },
+  "sessions-kimi": { kind: "kimi", prefKey: "kimiTab", optional: true, label: "Kimi", about: "Kimi Code CLI sessions (~/.kimi-code / ~/.kimi)", aboutZh: "Kimi Code CLI 会话 (~/.kimi-code / ~/.kimi)", image: AGENT_ICON("kimi") },
+  "sessions-copilot": { kind: "copilot", prefKey: "copilotTab", optional: true, label: "Copilot", about: "GitHub Copilot CLI sessions (~/.copilot/session-state)", aboutZh: "GitHub Copilot CLI 会话 (~/.copilot/session-state)", image: AGENT_ICON("copilot") },
+};
+
+const HISTORY_KINDS = ["herdr", "claude", "codex", "antigravity", "pi", "opencode", "gemini", "kimi", "copilot"];
+const REQUEST_KINDS = ["herdr", "claude", "codex"];
 const PICK_FOR = 15000;
 const FOLDED_H = 32;
 const DEFAULT_WEIGHT = 1.85;
+
+function hasActiveSessionRequest(now = Date.now()) {
+  for (const kind of REQUEST_KINDS) {
+    const req = shared(`sessions.request.${kind}`);
+    if (req?.at && now - req.at <= PICK_FOR) return true;
+  }
+  return false;
+}
 
 function findNode(node, test) {
   if (!node) return null;
@@ -30,12 +62,39 @@ function findNode(node, test) {
 
 const narrow = () => (findNode(layout(), (n) => n.id === "sidebar")?.size?.px ?? Infinity) < 160;
 
-function sessionStack() {
+function mainStack() {
   const named = props()?.stack;
-  return findNode(layout(), (n) => n.type === "stack" && (typeof named === "string" ? n.id === named : (n.children ?? []).some((c) => PANELS[c.content?.mod])));
+  return findNode(layout(), (n) => n.type === "stack" && (typeof named === "string" ? n.id === named : n.id === "sessions"));
 }
 
-function counts(kind, live) {
+function historyStack() {
+  return findNode(layout(), (n) => n.type === "stack" && n.id === "sessions-history");
+}
+
+function effectiveLiveAgents() {
+  const list = agents();
+  const disHelp = shared(DISMISSED_HELP_KEY);
+  const hasDis = Boolean(disHelp && typeof disHelp === "object" && Object.keys(disHelp).length > 0);
+  const termByAddr = hasDis && list.some((a) => a.status === "blocked")
+    ? new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]))
+    : null;
+  return new Map(list.map((a) => {
+    if (!hasDis || a.status !== "blocked") return [a.address, a];
+    const eff = effectiveHelpStatus(a.status, a.address, disHelp, a, termByAddr?.get(a.address) ?? null);
+    return [a.address, eff === a.status ? a : { ...a, status: eff }];
+  }));
+}
+
+function countsForKind(kind, live) {
+  if (kind === "quota") {
+    const q = shared("usagi.quota.summary");
+    const prefMode = shared("usagi.prefs")?.quotaDisplayMode === "used" ? "used" : "remaining";
+    const mode = q?.mode ?? prefMode;
+    const displayPct = q?.displayPct != null
+      ? q.displayPct
+      : (mode === "used" ? (q?.maxPct ?? null) : (q?.minRemainingPct ?? (q?.maxPct != null ? 100 - q.maxPct : null)));
+    return { loaded: Boolean(q), listed: q?.cards ?? 0, open: [], blocked: [], working: [], done: [], maxPct: displayPct, mode };
+  }
   if (kind === "hooks") {
     const data = shared("usagi.hooks");
     const now = Date.now();
@@ -50,6 +109,21 @@ function counts(kind, live) {
       done: active.filter((h) => h.status === "allow").map(toAgent),
     };
   }
+  if (kind === "history") {
+    const seen = new Set();
+    let listed = 0;
+    let loaded = false;
+    for (const k of HISTORY_KINDS) {
+      const open = shared(`sessions.open.${k}`);
+      if (!open) continue;
+      loaded = true;
+      listed += open.listed ?? 0;
+      for (const t of open.terminals ?? []) seen.add(t);
+    }
+    const mine = [...seen].map((addr) => live.get(addr)).filter(Boolean);
+    const by = (status) => mine.filter((a) => a.status === status);
+    return { loaded, listed, open: mine, blocked: by("blocked"), working: by("working"), done: by("done") };
+  }
   const open = shared(`sessions.open.${kind}`);
   const mine = [...new Set(open?.terminals ?? [])].map((address) => live.get(address)).filter(Boolean);
   const by = (status) => mine.filter((a) => a.status === status);
@@ -57,52 +131,166 @@ function counts(kind, live) {
 }
 
 export default class UsagiSessionTabs extends View {
-  init() {
+  init(_props, cx) {
     this.width = null;
     this.handed = new Set();
+    this.avail = { antigravity: false, pi: false, opencode: false, gemini: false, kimi: false, copilot: false };
+    if (checking()) return;
+    if (props()?.sub || _props?.sub) {
+      cx.spawn(async (cx) => {
+        const h = home();
+        let installed = [];
+        try { installed = (await knownAgents()).filter((a) => a.installed).map((a) => a.key); } catch {}
+        const [hasAgy, hasPiDir, hasOcDb, hasGem, hasKimiA, hasKimiB, hasCopilot] = await Promise.all([
+          fs.exists(`${h}/.gemini/antigravity-cli/conversations`).catch(() => false),
+          fs.exists(`${h}/.pi/agent/sessions`).catch(() => false),
+          fs.exists(`${h}/.local/share/opencode/opencode.db`).catch(() => false),
+          fs.exists(`${h}/.gemini/tmp`).catch(() => false),
+          fs.exists(`${h}/.kimi-code/sessions`).catch(() => false),
+          fs.exists(`${h}/.kimi/sessions`).catch(() => false),
+          fs.exists(`${h}/.copilot/session-state`).catch(() => false),
+        ]);
+        this.avail = {
+          antigravity: Boolean(hasAgy || installed.includes("antigravity")),
+          pi: Boolean(hasPiDir || installed.includes("pi")),
+          opencode: Boolean(hasOcDb || installed.includes("opencode")),
+          gemini: Boolean(hasGem || installed.includes("gemini")),
+          kimi: Boolean(hasKimiA || hasKimiB || installed.includes("kimi")),
+          copilot: Boolean(hasCopilot || installed.includes("copilot")),
+        };
+        cx.notify();
+      });
+    }
   }
 
-  forward(stack, tabs, active, cx) {
-    for (const tab of tabs) {
-      const key = `sessions.request.${tab.kind}`;
+  forward(topStack, subStack, cx) {
+    if (!topStack || !subStack) return;
+    const subChildren = subStack.children ?? [];
+    for (const child of subChildren) {
+      const meta = SUB_PANELS[child.id];
+      if (!meta || meta.optional) continue;
+      const key = `sessions.request.${meta.kind}`;
       const req = shared(key);
       if (!req?.at || Date.now() - req.at > PICK_FOR) continue;
-      const id = `${tab.kind}:${req.at}`;
+      const id = `${meta.kind}:${req.at}`;
       if (this.handed.has(id)) continue;
       if (this.handed.size > 50) this.handed.clear();
       this.handed.add(id);
-      const show = tab.child !== active;
       cx.spawn(async (cx) => {
-        if (show) run("layout.select", { stack: stack.id, child: tab.child });
+        if (topStack.active !== "sessions-history") run("layout.select", { stack: topStack.id, child: "sessions-history" });
+        if (subStack.active !== child.id) run("layout.select", { stack: subStack.id, child: child.id });
         for (let wait = 150; Date.now() - req.at < PICK_FOR; wait = 500) {
           await cx.sleep(wait);
           if (shared(key)?.at !== req.at) return;
-          run(`${tab.kind}-sessions.request`);
+          run(`${meta.kind}-sessions.request`);
         }
       });
     }
   }
 
-  render(cx) {
-    const t = theme();
-    const stack = sessionStack();
+  renderSub(t, prefs) {
+    const stack = historyStack();
     if (!stack) return div().size_full();
-    const prefs = shared("usagi.prefs") ?? {};
-    const showFold = prefs.historyFoldButton !== false;
     const tabs = (stack.children ?? [])
       .filter((c) => {
-        const meta = PANELS[c.content?.mod];
-        return !c.hidden && meta && prefs[meta.prefKey] !== false;
+        const meta = SUB_PANELS[c.id];
+        if (!meta || c.hidden) return false;
+        if (prefs[meta.prefKey] === false) return false;
+        if (meta.optional && this.avail[meta.kind] === false) return false;
+        return true;
       })
-      .map((c) => ({ child: c.id, ...PANELS[c.content.mod] }));
+      .map((c) => ({ child: c.id, ...SUB_PANELS[c.id] }));
+
     const active = tabs.find((x) => x.child === stack.active)?.child ?? tabs[0]?.child;
-    if (active && stack.active !== active && !tabs.some((x) => x.child === stack.active)) {
+    if (active && stack.active !== active && !tabs.some((x) => x.child === stack.active) && !hasActiveSessionRequest()) {
       run("layout.select", { stack: stack.id, child: active });
     }
-    this.forward(stack, tabs, active, cx);
 
-    const live = new Map(agents().map((a) => [a.address, a]));
+    const live = effectiveLiveAgents();
     const here = spaces().find((s) => s.active)?.id;
+    const zh = prefs.lang === "zh-CN";
+    const names = (list) => list.slice(0, 3).map((a) => `${a.tab_name || a.address}${a.space && a.space !== here ? ` (${a.space_name})` : ""}`).join(", ") + (list.length > 3 ? ` +${list.length - 3}` : "");
+    const iconOf = (tab, size) => (tab.svg ? svg(tab.svg).size(size).flex_none().text_color(t.accent) : image(tab.image).w(size).h(size).flex_none());
+    const items = tabs.map((tab) => ({ tab, c: countsForKind(tab.kind, live), on: tab.child === active }));
+
+    const badges = (c) => [
+      c.blocked.length ? div().flex_none().h(13).min_w(13).px(2).flex().items_center().justify_center().bg(t.blocked)
+        .text_color(t.accent_foreground).font_family(uiFont("Galmuri9", "1")).text_size(9).line_height(1.15).child(String(c.blocked.length)) : null,
+      c.working.length ? h_flex().flex_none().gap(1).items_center().text_color(t.working).font_family(uiFont("Galmuri9", "1")).text_size(9).line_height(1.15)
+        .child(div().frames(["◐", "◓", "◑", "◒"], 500)).child(String(c.working.length)) : null,
+      c.done.length ? h_flex().flex_none().gap(1).items_center().text_color(t.done).font_family(uiFont("Galmuri9", "1")).text_size(9).line_height(1.15)
+        .child("★").child(String(c.done.length)) : null,
+    ].filter(Boolean);
+
+    const digits = (n) => 6 * String(n).length;
+    const badgeW = (c) => (c.blocked.length ? 12 + digits(c.blocked.length) : 0) + (c.working.length ? 14 + digits(c.working.length) : 0) + (c.done.length ? 14 + digits(c.done.length) : 0);
+    const tabW = (x, label) => 22 + (label ? 5 + 7 * x.tab.label.length : 0) + badgeW(x.c);
+    const room = (this.width ?? Infinity) - 10 - 3 * Math.max(0, items.length - 1);
+    const fits = (labelFn) => items.reduce((n, x) => n + tabW(x, labelFn(x)), 0) <= room;
+    const all = () => true, shownOnly = (x) => x.on, none = () => false;
+    const labelled = fits(all) ? all : fits(shownOnly) ? shownOnly : none;
+
+    return h_flex().id("st-sub-root")
+      .on_size_change((size, cx) => { if (this.width !== size.width) { this.width = size.width; cx.notify(); } })
+      .size_full().min_w(0).px(5).gap(3).items_center().overflow_x_scrollbar()
+      .bg(alpha(t.background, "55")).border_b(1).border_color(alpha(t.border, "50"))
+      .text_size(11)
+      .children(items.map((x) => {
+        const { tab, c, on } = x;
+        const pip = c.blocked.length ? t.blocked : c.working.length ? t.working : c.done.length ? t.done : null;
+        const tip = [
+          `${tab.label} · ${zh ? (tab.aboutZh ?? tab.about) : tab.about}`,
+          c.loaded ? (zh ? `共 ${c.listed} 条 · ${c.open.length} 个已打开` : `${c.listed} listed · ${c.open.length} open`) : null,
+          c.blocked.length ? `${zh ? "需要你处理" : "Needs you"}: ${names(c.blocked)}` : null,
+          c.working.length ? `${zh ? "运行中" : "Working"}: ${names(c.working)}` : null,
+          c.done.length ? `${zh ? "已完成" : "Finished"}: ${names(c.done)}` : null,
+        ].filter(Boolean).join("\n");
+        return h_flex().id(`st-sub-${tab.child}`).relative().h(20).px(5).gap(4).flex_none().items_center()
+          .border(1).border_color(on ? t.accent : alpha(t.border, "55"))
+          .bg(on ? alpha(t.accent, "22") : alpha(t.background, "60"))
+          .text_color(on ? t.foreground : t.muted)
+          .cursor_pointer().hover((el) => el.bg(t.hover).text_color(t.foreground).border_color(alpha(t.accent, "aa")))
+          .tooltip(tip)
+          .on_click(() => { if (tab.child !== active) run("layout.select", { stack: stack.id, child: tab.child }); })
+          .child(iconOf(tab, 12))
+          .when(labelled(x), (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", tab.label)).text_size(10).line_height(1.15).child(tab.label)))
+          .when(labelled(x), (el) => el.children(badges(c)))
+          .when(!labelled(x) && Boolean(pip), (el) => el.child(div().absolute().top(1).right(1).size(4).bg(pip)));
+      }));
+  }
+
+  render(cx) {
+    const t = theme();
+    const prefs = shared("usagi.prefs") ?? {};
+    if (props()?.sub) return this.renderSub(t, prefs);
+
+    const stack = mainStack();
+    if (!stack) return div().size_full();
+    const zh = prefs.lang === "zh-CN";
+    const showFold = prefs.historyFoldButton !== false;
+    const isEnabled = (meta) => {
+      if (meta.prefKey === "historyMenu") return prefs.historyMenu === true;
+      return prefs[meta.prefKey] !== false;
+    };
+    const tabs = (stack.children ?? [])
+      .filter((c) => {
+        const meta = TOP_PANELS[c.id];
+        return !c.hidden && meta && isEnabled(meta);
+      })
+      .map((c) => ({
+        child: c.id,
+        ...TOP_PANELS[c.id],
+        label: zh ? TOP_PANELS[c.id].labelZh : TOP_PANELS[c.id].labelEn,
+        about: zh ? TOP_PANELS[c.id].aboutZh : TOP_PANELS[c.id].aboutEn,
+      }));
+
+    const active = tabs.find((x) => x.child === stack.active)?.child ?? tabs[0]?.child;
+    if (active && stack.active !== active && !tabs.some((x) => x.child === stack.active) && !hasActiveSessionRequest()) {
+      run("layout.select", { stack: stack.id, child: active });
+    }
+    this.forward(stack, historyStack(), cx);
+
+    const live = effectiveLiveAgents();
     const rail = narrow();
     const folded = typeof stack.size?.px === "number" && stack.size.px <= 44;
     const restoreWeight = () => {
@@ -126,25 +314,8 @@ export default class UsagiSessionTabs extends View {
       if (tab.child !== active) run("layout.select", { stack: stack.id, child: tab.child });
     };
 
-    const zh = prefs.lang === "zh-CN";
-    const names = (list) => list.slice(0, 3).map((a) => `${a.tab_name || a.address}${a.space && a.space !== here ? ` (${a.space_name})` : ""}`).join(", ") + (list.length > 3 ? ` +${list.length - 3}` : "");
-    const tipOf = (tab, c, on) => {
-      const hkZh = tab.kind === "hooks" && zh;
-      return [
-        `${tab.label} · ${hkZh ? "已触发的 Hook 与日志" : tab.about}`,
-        tab.kind === "hooks"
-          ? (zh
-            ? (c.open.length ? `${c.open.length} 激活 · 共 ${c.listed} 条记录` : `共 ${c.listed} 条 Hook 记录`)
-            : (c.open.length ? `${c.open.length} live · ${c.listed} recorded` : `${c.listed} hook events recorded`))
-          : (c.loaded ? `${c.listed} listed · ${c.open.length} open in a Herdr tab` : "Counts come once this list has loaded"),
-        c.blocked.length ? `${tab.kind === "hooks" ? (zh ? "已拦截" : "Blocked") : "Needs you"}: ${names(c.blocked)}` : null,
-        c.working.length ? `${tab.kind === "hooks" ? (zh ? "触发中" : "Running") : "Working"}: ${names(c.working)}` : null,
-        c.done.length ? `${tab.kind === "hooks" ? (zh ? "已放行" : "Passed") : "Finished, not looked at yet"}: ${names(c.done)}` : null,
-        folded ? (hkZh ? "点击展开历史区并切换到此页签" : "Click: expand history & show this tab") : on ? null : (hkZh ? "点击切换到此页签" : "Click: show this list"),
-      ].filter(Boolean).join("\n");
-    };
-    const icon = (tab, size) => (tab.svg ? svg(tab.svg).size(size).flex_none().text_color(tab.kind === "hooks" ? "#ffd35a" : t.accent) : image(tab.image).w(size).h(size).flex_none());
-    const items = tabs.map((tab) => ({ tab, c: counts(tab.kind, live), on: tab.child === active }));
+    const iconOf = (tab, size) => svg(tab.svg).size(size).flex_none().text_color(tab.kind === "hooks" ? "#ffd35a" : t.accent);
+    const items = tabs.map((tab) => ({ tab, c: countsForKind(tab.kind, live), on: tab.child === active }));
 
     if (rail) {
       return h_flex().id("st-root").size_full().px(1).gap(1).items_center()
@@ -154,49 +325,98 @@ export default class UsagiSessionTabs extends View {
             .border_b(2).border_color(on ? t.accent : alpha(t.border, "00"))
             .when(on, (el) => el.bg(alpha(t.accent, "1c")))
             .cursor_pointer().hover((el) => el.bg(t.hover))
-            .tooltip(tipOf(tab, c, on))
+            .tooltip(`${tab.label} · ${tab.about}`)
             .on_click(() => select(tab))
-            .child(icon(tab, 12))
+            .child(iconOf(tab, 12))
             .when(Boolean(pip), (el) => el.child(div().absolute().top(1).right(0).size(4).bg(pip)));
         }));
     }
 
-    const badges = (c) => [
-      c.blocked.length ? div().flex_none().h(14).min_w(14).px(3).flex().items_center().justify_center().bg(t.blocked)
-        .text_color(t.accent_foreground).font_family("Galmuri9").text_size(10).child(String(c.blocked.length)) : null,
-      c.working.length ? h_flex().flex_none().gap(1).items_center().text_color(t.working).font_family("Galmuri9").text_size(10)
-        .child(div().frames(["◐", "◓", "◑", "◒"], 160)).child(String(c.working.length)) : null,
-      c.done.length ? h_flex().flex_none().gap(1).items_center().text_color(t.done).font_family("Galmuri9").text_size(10)
-        .child("★").child(String(c.done.length)) : null,
-    ].filter(Boolean);
+    const badges = (tab, c) => {
+      if (tab.kind === "quota" && c.maxPct != null) {
+        const isRem = c.mode !== "used";
+        const color = isRem
+          ? (c.maxPct <= 10 ? t.blocked : c.maxPct <= 30 ? t.working : t.done)
+          : (c.maxPct >= 90 ? t.blocked : c.maxPct >= 70 ? t.working : t.muted);
+        const pctStr = `${Math.round(c.maxPct)}%`;
+        return [div().flex_none().font_family(uiFont("Galmuri9", pctStr)).text_size(9).line_height(1.15).text_color(color).child(pctStr)];
+      }
+      return [
+        c.blocked.length ? div().flex_none().h(14).min_w(14).px(3).flex().items_center().justify_center().bg(t.blocked)
+          .text_color(t.accent_foreground).font_family(uiFont("Galmuri9", "1")).text_size(10).line_height(1.15).child(String(c.blocked.length)) : null,
+        c.working.length ? h_flex().flex_none().gap(1).items_center().text_color(t.working).font_family(uiFont("Galmuri9", "1")).text_size(10).line_height(1.15)
+          .child(div().frames(["◐", "◓", "◑", "◒"], 500)).child(String(c.working.length)) : null,
+        c.done.length ? h_flex().flex_none().gap(1).items_center().text_color(t.done).font_family(uiFont("Galmuri9", "1")).text_size(10).line_height(1.15)
+          .child("★").child(String(c.done.length)) : null,
+      ].filter(Boolean);
+    };
 
+    const tipOf = (tab, c, on) => [
+      `${tab.label} · ${tab.about}`,
+      tab.kind === "hooks"
+        ? (zh ? `共 ${c.listed} 条 Hook 记录` : `${c.listed} hook events recorded`)
+        : tab.kind === "history" && c.loaded
+          ? (zh ? `共 ${c.listed} 条历史 · ${c.open.length} 个已打开` : `${c.listed} sessions · ${c.open.length} open`)
+          : null,
+      folded ? (zh ? "点击展开面板" : "Click: expand panel") : on ? null : (zh ? "点击切换" : "Click: switch"),
+    ].filter(Boolean).join("\n");
+
+    // Responsive width fitting so English labels ("Quota / History / Hooks") and narrow sidebars NEVER clip the fold button!
+    const labelPx = (str) => [...String(str)].reduce((n, ch) => n + (/[\u3400-\u9fff]/.test(ch) ? 12 : 7.5), 0);
     const digits = (n) => 6 * String(n).length;
-    const badgeWidth = (c) => (c.blocked.length ? 13 + digits(c.blocked.length) : 0) + (c.working.length ? 15 + digits(c.working.length) : 0) + (c.done.length ? 15 + digits(c.done.length) : 0);
-    const tabWidth = (x, label, cursor) => 26 + (x.on && cursor ? 13 : 0) + (label ? 5 + 8 * x.tab.label.length : 0) + badgeWidth(x.c);
-    const foldReserve = showFold ? 26 : 0;
-    const room = (this.width ?? Infinity) - 12 - foldReserve - 4 * Math.max(0, items.length - 1);
-    const fits = (label, cursor) => items.reduce((n, x) => n + tabWidth(x, label(x), cursor), 0) <= room;
-    const all = () => true, shownOnly = (x) => x.on, none = () => false;
-    const [labelled, cursor] = fits(all, true) ? [all, true] : fits(all, false) ? [all, false] : fits(shownOnly, false) ? [shownOnly, false] : [none, false];
+    const badgePx = (tab, c) => {
+      if (tab.kind === "quota" && c.maxPct != null) return 28;
+      return (c.blocked.length ? 16 + digits(c.blocked.length) : 0)
+        + (c.working.length ? 16 + digits(c.working.length) : 0)
+        + (c.done.length ? 16 + digits(c.done.length) : 0);
+    };
+    const panelW = this.width ?? ((findNode(layout(), (n) => n.id === "sidebar")?.size?.px ?? 292) - 4);
+    const room = panelW - 12 - (showFold ? 26 : 0) - 4 * Math.max(0, items.length - 1);
+    const calcW = (labelFn, showCursor, padX) => items.reduce((sum, x) => {
+      const hasL = labelFn(x);
+      const chev = x.tab.kind === "history" && hasL ? 11 : 0;
+      const cur = showCursor && x.on && !folded ? 11 : 0;
+      const bdg = hasL ? badgePx(x.tab, x.c) : 0;
+      return sum + padX * 2 + 4 + 11 + cur + (hasL ? 4 + labelPx(x.tab.label) : 0) + chev + (bdg ? 4 + bdg : 0);
+    }, 0);
+    const allFn = () => true, activeOnlyFn = (x) => x.on, noneFn = () => false;
+    let labelled = allFn;
+    let showCursor = true;
+    let padX = 6;
+    if (calcW(allFn, true, 6) <= room) {
+      labelled = allFn; showCursor = true; padX = 6;
+    } else if (calcW(allFn, false, 4) <= room) {
+      labelled = allFn; showCursor = false; padX = 4;
+    } else if (calcW(activeOnlyFn, false, 5) <= room) {
+      labelled = activeOnlyFn; showCursor = false; padX = 5;
+    } else {
+      labelled = noneFn; showCursor = false; padX = 5;
+    }
 
+    const emptyLabel = zh ? "页签已全部关闭" : "All sections hidden";
     return h_flex().id("st-root")
       .on_size_change((size, cx) => { if (this.width !== size.width) { this.width = size.width; cx.notify(); } })
-      .size_full().min_w(0).px(6).gap(4).items_center().overflow_hidden().text_size(12)
+      .size_full().min_w(0).px(6).gap(4).items_center().overflow_hidden().text_size(11.5)
       .children(items.map((x) => {
         const { tab, c, on } = x;
-        return h_flex().id(`st-${tab.child}`).h(22).px(5).gap(5).flex_none().items_center().border(2)
+        const isHistory = tab.kind === "history";
+        const showL = labelled(x);
+        const pip = c.blocked.length ? t.blocked : c.working.length ? t.working : c.done.length ? t.done : null;
+        return h_flex().id(`st-${tab.child}`).relative().h(22).px(padX).gap(3).flex_none().items_center().border(2)
           .border_color(on && !folded ? t.accent : alpha(t.border, "70"))
           .bg(on && !folded ? alpha(t.accent, "1c") : alpha(t.background, "6b"))
           .text_color(on ? t.foreground : t.muted)
           .cursor_pointer().hover((el) => el.bg(t.hover).text_color(t.foreground))
           .tooltip(tipOf(tab, c, on))
           .on_click(() => select(tab))
-          .when(on && cursor, (el) => el.child(svg(ICON("cursor")).size(8).flex_none().text_color(t.accent)))
-          .child(icon(tab, 12))
-          .when(labelled(x), (el) => el.child(div().flex_none().child(tab.label)))
-          .children(badges(c));
+          .when(showCursor && on && !folded, (el) => el.child(svg(ICON("cursor")).size(8).flex_none().text_color(t.accent)))
+          .child(iconOf(tab, 11))
+          .when(showL, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri11", tab.label)).text_size(11).line_height(1.15).child(tab.label)))
+          .when(showL && isHistory, (el) => el.child(svg(ICON(on && !folded ? "chevron-down" : "chevron-right")).size(8).flex_none().text_color(on ? t.accent : t.dim)))
+          .when(showL, (el) => el.children(badges(tab, c)))
+          .when(!showL && Boolean(pip), (el) => el.child(div().absolute().top(1).right(1).size(4).bg(pip)));
       }))
-      .when(items.length === 0, (el) => el.child(div().id("st-empty").font_family("Galmuri9").text_size(10).text_color(t.dim).child(zh ? "页签已全部关闭" : "All tabs hidden")))
+      .when(items.length === 0, (el) => el.child(div().id("st-empty").font_family(uiFont("Galmuri9", emptyLabel)).text_size(10).line_height(1.2).text_color(t.dim).child(emptyLabel)))
       .child(div().flex_1().min_w(0))
       .when(showFold, (el) => el.child(
         div().id("st-fold").size(22).flex_none().flex().items_center().justify_center()
@@ -204,7 +424,7 @@ export default class UsagiSessionTabs extends View {
           .bg(folded ? alpha(t.accent, "1c") : alpha(t.background, "55"))
           .text_color(folded ? t.accent : t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.accent))
-          .tooltip(folded ? (zh ? "展开历史会话区" : "Expand history panel") : (zh ? "收起历史会话区" : "Collapse history panel"))
+          .tooltip(folded ? (zh ? "展开面板" : "Expand panel") : (zh ? "收起面板" : "Collapse panel"))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click(() => toggleFold())
           .child(svg(ICON(folded ? "chevron-up" : "chevron-down")).size(10)),

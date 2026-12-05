@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FONT_VERSION, DEFAULT_PROTAGONIST, GROUPS, ROSTER, SCENE_IDS, character, protagonistOf, orderedRoster, characterFor, canCommitParty, settle, familyOf, frames, layered, detectScreenHook, backdrop } from "./lib.js";
+import { FONT_VERSION, DEFAULT_PROTAGONIST, GROUPS, ROSTER, SCENE_IDS, character, protagonistOf, orderedRoster, characterFor, canCommitParty, settle, familyOf, frames, layered, detectScreenHook, backdrop, charName, charRole, actingLabel, battleLine, gauges, until } from "./lib.js";
 import { STAGE } from "./stage.js";
-import { plan, pastime } from "./plan.js";
+import { plan, pastime, MONSTER_ZH, SPECIAL_ZH } from "./plan.js";
 import { SCENES } from "../usagi-chrome/scenes.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -229,6 +229,76 @@ test("battle exposes heads matching ring placement and layered() collapses const
   assert.equal(runH?.event, "PreToolUse");
   assert.match(runH?.log ?? "", /Running PreToolUse hook/);
   assert.equal(detectScreenHook("normal output line"), null);
+});
+
+test("bilingual battle/camp/victory/question plans and lib helpers localize cleanly in zh-CN and leak zero CJK in en", () => {
+  const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+  for (const ch of ROSTER) {
+    assert.doesNotMatch(charName(ch, "en"), CJK, `CJK in EN charName(${ch.id})`);
+    assert.doesNotMatch(charRole(ch, "en"), CJK, `CJK in EN charRole(${ch.id})`);
+    assert.match(charName(ch, "zh-CN"), CJK, `missing ZH charName(${ch.id})`);
+    assert.match(charRole(ch, "zh-CN"), CJK, `missing ZH charRole(${ch.id})`);
+    assert.ok(SPECIAL_ZH[STAGE.sp.moves[ch.id].name], `missing SPECIAL_ZH for ${ch.id}`);
+  }
+  for (const m of Object.keys(STAGE.monsters)) {
+    assert.ok(MONSTER_ZH[m], `missing MONSTER_ZH for ${m}`);
+  }
+  for (const anim of ["think", "cast", "test", "build", "git", "install", "delete", "read", "search", "write", "plan", "wait", "fly", "media", "summon", "rest"]) {
+    assert.doesNotMatch(actingLabel(anim, "en"), CJK, `CJK in EN actingLabel(${anim})`);
+    assert.match(actingLabel(anim, "zh-CN"), CJK, `missing ZH actingLabel(${anim})`);
+  }
+
+  const workSquad = [
+    { ch: ROSTER[0], st: "working", anim: "write", own: true, key: "p0", kinds: ["write", "test"], wounds: 1, tests: { ok: false, passed: 5, failed: 2 } },
+    { ch: ROSTER[1], st: "working", anim: "think", own: false, key: "p1", kinds: ["think", "git"] },
+  ];
+  const enBattle = plan(workSquad, "starry-meadow", false, 512, 3, "en");
+  const zhBattle = plan(workSquad, "starry-meadow", false, 512, 3, "zh-CN");
+  assert.ok(enBattle.title.length > 0 && zhBattle.title.length > 0);
+  assert.doesNotMatch(enBattle.foe ?? "", CJK, `CJK in EN battle foe: ${enBattle.foe}`);
+  assert.match(zhBattle.foe ?? "", CJK, `missing ZH battle foe: ${zhBattle.foe}`);
+  for (const s of [...enBattle.title, ...enBattle.log[0], ...enBattle.log[1], ...enBattle.cast]) {
+    assert.doesNotMatch(s ?? "", CJK, `CJK in EN battle text: ${s}`);
+  }
+  assert.ok(zhBattle.title.some((s) => CJK.test(s)), "expected localized ZH battle title");
+  assert.ok(zhBattle.log[0].some((s) => CJK.test(s)), "expected localized ZH battle log");
+  assert.ok(zhBattle.cast.every((s) => CJK.test(s)), "expected localized ZH battle cast");
+
+  const campSquad = [{ ch: ROSTER[0], st: "idle", anim: "rest", own: true, key: "p0" }];
+  const enCamp = plan(campSquad, "starry-meadow", false, 512, 0, "en");
+  const zhCamp = plan(campSquad, "starry-meadow", false, 512, 0, "zh-CN");
+  for (const s of [...enCamp.log[0], ...enCamp.log[1], ...enCamp.cast]) assert.doesNotMatch(s ?? "", CJK);
+  assert.match(zhCamp.log[0][0], CJK);
+  assert.match(zhCamp.log[1][0], CJK);
+
+  const vicSquad = [{ ch: ROSTER[0], st: "done", anim: "victory", own: true, key: "p0", lootName: "demo.png", lootCount: 1 }];
+  const enVic = plan(vicSquad, "pudding-hill", false, 512, 0, "en");
+  const zhVic = plan(vicSquad, "pudding-hill", false, 512, 0, "zh-CN");
+  for (const s of [...enVic.log[0], ...enVic.log[1], ...enVic.cast]) assert.doesNotMatch(s ?? "", CJK);
+  assert.match(zhVic.log[0][0], CJK);
+  assert.match(zhVic.log[1][0], CJK);
+
+  const askSquad = [{ ch: ROSTER[0], st: "done", anim: "stand", own: true, key: "p0", asks: true, q: "Ready?" }];
+  const enAsk = plan(askSquad, "starry-meadow", false, 512, 0, "en");
+  const zhAsk = plan(askSquad, "starry-meadow", false, 512, 0, "zh-CN");
+  for (const s of [...enAsk.log[0], ...enAsk.log[1], ...enAsk.cast]) assert.doesNotMatch(s ?? "", CJK);
+  assert.match(zhAsk.log[0][0], CJK);
+  assert.match(zhAsk.log[1][0], CJK);
+
+  for (const st of ["blocked", "working", "done", "idle"]) {
+    assert.doesNotMatch(battleLine(ROSTER[0], st, { kind: "write", detail: "foo.js" }, "en").text, CJK);
+    assert.match(battleLine(ROSTER[0], st, { kind: "write", detail: "foo.js" }, "zh-CN").text, CJK);
+  }
+  const now = 1_700_000_000_000;
+  const acc = { windows: [{ label: "5h", used: 25, resets: now + 3_700_000 }, { label: "weekly", used: 60, resets: now + 90_000_000 }] };
+  const enG = gauges(acc, now, "en");
+  const zhG = gauges(acc, now, "zh-CN");
+  assert.doesNotMatch(enG.hp.tip, CJK);
+  assert.doesNotMatch(enG.mp.tip, CJK);
+  assert.match(zhG.hp.tip, CJK);
+  assert.match(zhG.mp.tip, CJK);
+  assert.doesNotMatch(until(now + 3_700_000, now, "en"), CJK);
+  assert.match(until(now + 3_700_000, now, "zh-CN"), CJK);
 });
 
 console.log(`all passed (${ok})`);

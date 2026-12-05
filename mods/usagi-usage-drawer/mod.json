@@ -1,0 +1,6 @@
+{
+  "name": "Usagi Usage Drawer",
+  "title": "Usagi Usage Statistics",
+  "place": "none",
+  "overlay": { "kind": "dialog", "width": 620, "height": 760, "frame": "none" }
+}

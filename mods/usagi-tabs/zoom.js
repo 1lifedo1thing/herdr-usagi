@@ -88,3 +88,19 @@ export function hudPlacement({
   const y = Math.max(12, Math.min(Math.round(vh - renderedH - 16), marginY));
   return { x, y, width: hudW, height: hudH };
 }
+
+/** Right-edge floating placement for the non-squeezing Usage Statistics Drawer; matches hudPlacement zoom scaling. */
+export function drawerPlacement({ viewportW = 1440, viewportH = 900, zoom = 1 } = {}) {
+  const z = clampZoom(zoom);
+  const vw = Math.max(320, Number(viewportW) || 1440);
+  const vh = Math.max(240, Number(viewportH) || 900);
+  const maxRenderedW = Math.max(320, vw - 20);
+  const desiredRenderedW = Math.max(Math.min(620, maxRenderedW), Math.min(860, Math.round(vw * 0.56)));
+  const renderedW = Math.min(maxRenderedW, desiredRenderedW);
+  const width = Math.max(320, Math.round(renderedW / z));
+  const top = Math.round(62 * z);
+  const renderedH = Math.max(320, vh - top - 12);
+  const height = Math.max(320, Math.round(renderedH / z));
+  const x = Math.max(8, Math.round(vw - width * z - 8));
+  return { x, y: top, width, height };
+}

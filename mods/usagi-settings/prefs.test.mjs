@@ -4,15 +4,20 @@ import {
   SCENE_LIST,
   LEGACY_SCENES,
   BG_BLUR_RANGE,
+  QUOTA_PROVIDER_KEYS,
+  HISTORY_TAB_KEYS,
   GROUPS,
   ROSTER_META,
   normalizePrefs,
   normalizeProtagonist,
   normalizeBgBlur,
+  normalizeQuotaDisplayMode,
+  normalizeQuotaProviders,
   blurFromRatio,
   promoteProtagonist,
   countEnabledTabs,
   canToggleTab,
+  hasBottomPanel,
   readPrefsFromSettingsText,
   mergeSettingsText,
 } from "./prefs.js";
@@ -39,6 +44,32 @@ test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') 
   assert.deepEqual(normalizePrefs(null), DEFAULT_PREFS);
   assert.equal(DEFAULT_PREFS.lang, "en");
   assert.equal(DEFAULT_PREFS.protagonist, "chiikawa");
+  assert.equal(DEFAULT_PREFS.quotaPanel, true);
+  assert.equal(DEFAULT_PREFS.quotaDisplayMode, "remaining");
+  assert.equal(normalizeQuotaDisplayMode("used"), "used");
+  assert.equal(normalizeQuotaDisplayMode("REMAINING"), "remaining");
+  assert.equal(normalizeQuotaDisplayMode("bogus"), "remaining");
+  assert.equal(normalizePrefs({ quotaDisplayMode: "used" }).quotaDisplayMode, "used");
+  assert.equal(normalizePrefs({ quotaDisplayMode: "invalid" }).quotaDisplayMode, "remaining");
+  assert.equal(DEFAULT_PREFS.historyMenu, false);
+  assert.equal(DEFAULT_PREFS.normalFont, false);
+  assert.equal(DEFAULT_PREFS.antigravityTab, true);
+  assert.equal(DEFAULT_PREFS.piTab, true);
+  assert.equal(DEFAULT_PREFS.opencodeTab, true);
+  assert.equal(DEFAULT_PREFS.geminiTab, true);
+  assert.equal(DEFAULT_PREFS.kimiTab, true);
+  assert.equal(DEFAULT_PREFS.copilotTab, true);
+  assert.equal(QUOTA_PROVIDER_KEYS.length, 8);
+  assert.equal(HISTORY_TAB_KEYS.length, 9);
+  assert.deepEqual(normalizeQuotaProviders({ claude: false, bogus: false }), {
+    ...DEFAULT_PREFS.quotaProviders,
+    claude: false,
+  });
+  assert.equal(normalizePrefs({ normalFont: true }).normalFont, true);
+  assert.equal(normalizePrefs({ normalFont: "yes" }).normalFont, false);
+  assert.equal(hasBottomPanel(DEFAULT_PREFS), true);
+  assert.equal(hasBottomPanel({ quotaPanel: false, historyMenu: false, hooksTab: false }), false);
+  assert.equal(hasBottomPanel({ quotaPanel: false, historyMenu: true, hooksTab: false }), true);
   assert.equal(normalizeProtagonist("usagi"), "usagi");
   assert.equal(normalizeProtagonist("yoroi"), "yoroi-pochette");
   assert.equal(normalizeProtagonist("invalid-char"), "chiikawa");
@@ -90,12 +121,23 @@ test("promoteProtagonist swaps protagonist cleanly into focused slot without dup
   assert.deepEqual(promoteProtagonist({}, "chiikawa", "tab:1"), {});
 });
 
-test("canToggleTab keeps at least one history tab enabled", () => {
-  const onlyHooks = normalizePrefs({ herdrTab: false, claudeTab: false, codexTab: false, hooksTab: true });
-  assert.equal(countEnabledTabs(onlyHooks), 1);
-  assert.equal(canToggleTab(onlyHooks, "hooksTab"), false);
-  assert.equal(canToggleTab(onlyHooks, "herdrTab"), true);
-  assert.equal(canToggleTab(onlyHooks, "historyMenu"), true);
+test("canToggleTab keeps at least one history source enabled", () => {
+  const onlyPi = normalizePrefs({
+    herdrTab: false,
+    claudeTab: false,
+    codexTab: false,
+    antigravityTab: false,
+    piTab: true,
+    opencodeTab: false,
+    geminiTab: false,
+    kimiTab: false,
+    copilotTab: false,
+  });
+  assert.equal(countEnabledTabs(onlyPi), 1);
+  assert.equal(canToggleTab(onlyPi, "piTab"), false);
+  assert.equal(canToggleTab(onlyPi, "herdrTab"), true);
+  assert.equal(canToggleTab(onlyPi, "historyMenu"), true);
+  assert.equal(canToggleTab(onlyPi, "quotaPanel"), true);
 });
 
 test("readPrefsFromSettingsText handles missing, empty, invalid, legacy-scene migration, and populated settings.json", () => {

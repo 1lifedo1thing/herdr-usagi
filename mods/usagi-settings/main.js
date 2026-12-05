@@ -4,7 +4,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, layout, run, theme, shared, setShared, props, openOverlay, closeOverlay, appHome, home, readTextFile, writeTextFile, checking, window } from "herdr";
-import { DEFAULT_PREFS, BG_BLUR_RANGE, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, normalizeBgBlur, blurFromRatio, promoteProtagonist, canToggleTab, readPrefsFromSettingsText, mergeSettingsText } from "./prefs.js";
+import { DEFAULT_PREFS, BG_BLUR_RANGE, QUOTA_PROVIDER_KEYS, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, normalizeBgBlur, normalizeQuotaDisplayMode, normalizeQuotaProviders, blurFromRatio, promoteProtagonist, canToggleTab, hasBottomPanel, readPrefsFromSettingsText, mergeSettingsText } from "./prefs.js";
 import { SETTINGS_STR } from "./i18n.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -17,6 +17,27 @@ const mix = (a, b, k) => {
 const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
 const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const SPECIAL_ZH = {
+  "YAHA FIREWORKS!": "呀哈烟花连射！",
+  "PINK SASUMATA!": "粉色讨伐棒！",
+  "NANTOKA NARE!": "总会有办法的！",
+  "LOOK AT ME!": "快夸我可爱！",
+  "HUNTER SLASH!": "讨伐一闪！",
+  "SODA SPLASH!": "气泡痛饮冲击！",
+  "LION THUNDER!": "风狮雷鸣！",
+  "CRAB RIBBON!": "螃蟹发箍束缚！",
+  "PAJAMA GROOVE!": "睡衣律动圣域！",
+  "BEETLE BONK!": "独角仙重撞！",
+  "ODE SMASH!": "奥德重击！",
+  "POCHETTE FLASH!": "手工小包闪斩！",
+  "PAYDAY STAMP!": "发薪盖章制裁！",
+  "GARLIC MAX!": "蒜蓉加满烈焰！",
+  "ROYAL ORDER!": "伟大敕令！",
+  "STAR CHORUS!": "星光合唱！",
+  "FLOPPY METEOR!": "垂耳流星雨！",
+  "MAGICAL YAHA!": "魔法呀哈光束！",
+};
+const specialLabel = (name, zh) => (zh ? (SPECIAL_ZH[name] ?? name) : name);
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -134,8 +155,11 @@ export default class UsagiSettings extends View {
     this.prefs = next;
     setShared("usagi.prefs", next);
     try { localStorage.setItem("usagi.prefs", JSON.stringify(next)); } catch {}
-    if ("historyMenu" in patch && !narrow() && find(layout(), "sessions")) {
-      run(next.historyMenu ? "layout.show" : "layout.hide", { id: "sessions" });
+    if (("historyMenu" in patch || "quotaPanel" in patch || "hooksTab" in patch) && !narrow() && find(layout(), "sessions")) {
+      run(hasBottomPanel(next) ? "layout.show" : "layout.hide", { id: "sessions" });
+      if (patch.quotaPanel === true) run("layout.select", { stack: "sessions", child: "sessions-quota" });
+      else if (patch.historyMenu === true) run("layout.select", { stack: "sessions", child: "sessions-history" });
+      else if (patch.hooksTab === true) run("layout.select", { stack: "sessions", child: "sessions-hooks" });
     }
     this.pendingSave = true;
     cx.notify();
@@ -148,6 +172,17 @@ export default class UsagiSettings extends View {
       return;
     }
     this.applyPrefs({ [key]: !this.prefs[key] }, cx);
+  }
+
+  toggleQuotaProvider(providerId, cx) {
+    const cur = normalizeQuotaProviders(this.prefs.quotaProviders);
+    this.applyPrefs({ quotaProviders: { ...cur, [providerId]: !cur[providerId] } }, cx);
+  }
+
+  selectAllQuotaProviders(cx) {
+    const all = {};
+    for (const k of QUOTA_PROVIDER_KEYS) all[k] = true;
+    this.applyPrefs({ quotaProviders: all }, cx);
   }
 
   pickLang(lang, cx) {
@@ -222,7 +257,7 @@ export default class UsagiSettings extends View {
 
   nav(t) {
     const s = this.s();
-    const col = v_flex().id("us-nav").w(176).flex_none().h_full().pr(10).gap(2).overflow_y_scrollbar()
+    const col = v_flex().id("us-nav").w(200).flex_none().h_full().pr(12).gap(2).overflow_y_scrollbar()
       .border_r(1).border_color(alpha(t.border, "60"));
     const items = [];
     let lastPart = null;
@@ -283,53 +318,164 @@ export default class UsagiSettings extends View {
 
   historyBarPreview(t) {
     const p = this.prefs;
+    const zh = p.lang === "zh-CN";
     const h = this.s().history;
+    const visible = hasBottomPanel(p);
     const chip = (label, iconSpec, active = false) => h_flex().h(20).px(5).gap(4).items_center().border(1)
       .border_color(active ? t.accent : alpha(t.border, "70"))
       .bg(active ? alpha(t.accent, "20") : alpha(t.background, "70"))
       .text_size(11).text_color(active ? t.foreground : t.muted)
       .child(iconSpec.svg ? svg(iconSpec.svg).size(10).text_color(iconSpec.color ?? t.accent) : image(iconSpec.image).size(10))
       .child(label);
-    const enabledSpecs = [
+    const topSpecs = [
+      p.quotaPanel && { label: zh ? "额度" : "Quota", icon: { svg: ICON("quota"), color: t.accent } },
+      p.historyMenu && { label: zh ? "历史" : "History", icon: { svg: ICON("history"), color: t.accent } },
+      p.hooksTab && { label: zh ? "钩子" : "Hooks", icon: { svg: ICON("bolt"), color: "#ffd35a" } },
+    ].filter(Boolean);
+    const subSpecs = [
       p.herdrTab && { label: "Herdr", icon: { svg: ICON("monitor") } },
       p.claudeTab && { label: "Claude", icon: { image: AGENT_ICON("claude") } },
       p.codexTab && { label: "Codex", icon: { image: AGENT_ICON("codex") } },
-      p.hooksTab && { label: "Hooks", icon: { svg: ICON("bolt"), color: "#ffd35a" } },
+      p.antigravityTab && { label: "Agy", icon: { image: AGENT_ICON("antigravity") } },
+      p.piTab && { label: "Pi", icon: { image: AGENT_ICON("pi") } },
+      p.opencodeTab && { label: "OpenCode", icon: { image: AGENT_ICON("opencode") } },
+      p.geminiTab && { label: "Gemini", icon: { image: AGENT_ICON("gemini") } },
+      p.kimiTab && { label: "Kimi", icon: { image: AGENT_ICON("kimi") } },
+      p.copilotTab && { label: "Copilot", icon: { image: AGENT_ICON("copilot") } },
     ].filter(Boolean);
-    const tabs = enabledSpecs.map((item, idx) => chip(item.label, item.icon, idx === 0));
 
     return v_flex().w_full().p(9).gap(6).border(1).border_color(alpha(t.border, "60")).bg(alpha(t.background, "75"))
       .child(div().text_size(11).text_color(t.dim).child(h.previewLabel))
-      .when(!p.historyMenu, (el) => el.child(div().py(4).text_size(12).text_color(t.muted).child(h.previewHidden)))
-      .when(p.historyMenu, (el) => el.child(
+      .when(!visible, (el) => el.child(div().py(4).text_size(12).text_color(t.muted).child(h.previewHidden)))
+      .when(visible, (el) => el.child(
         h_flex().w_full().h(28).px(6).gap(4).items_center().border(1).border_color(alpha(t.foreground, "55")).bg(alpha(t.chrome, "c0"))
-          .children(tabs)
+          .children(topSpecs.map((item, idx) => chip(item.label, item.icon, idx === 0)))
           .child(div().flex_1())
           .when(p.historyFoldButton, (b) => b.child(
             div().size(20).flex().items_center().justify_center().border(1).border_color(alpha(t.border, "80")).bg(alpha(t.background, "60"))
               .child(svg(ICON("chevron-down")).size(9).text_color(t.accent)),
           )),
-      ));
+      ))
+      .when(p.historyMenu, (el) => el
+        .child(div().pt(2).text_size(10.5).text_color(t.dim).child(h.previewSubLabel))
+        .child(h_flex().w_full().min_h(26).px(6).py(3).gap(4).items_center().flex_wrap().border(1).border_color(alpha(t.border, "55")).bg(alpha(t.background, "90"))
+          .children(subSpecs.map((item, idx) => chip(item.label, item.icon, idx === 0)))));
+  }
+
+  quotaProvidersPicker(t) {
+    const h = this.s().history;
+    const qp = normalizeQuotaProviders(this.prefs.quotaProviders);
+    const dimmed = !this.prefs.quotaPanel;
+    const enabledCount = QUOTA_PROVIDER_KEYS.filter((k) => qp[k]).length;
+    const rows = [];
+    for (let i = 0; i < QUOTA_PROVIDER_KEYS.length; i += 2) rows.push(QUOTA_PROVIDER_KEYS.slice(i, i + 2));
+
+    const item = (id) => {
+      const on = Boolean(qp[id]);
+      const meta = h.quotaProviders[id] ?? { name: id, src: "" };
+      return h_flex().id(`us-qp-${id}`).flex_1().min_w(0).px(9).py(7).gap(8).items_center().cursor_pointer()
+        .border(1).border_color(on ? alpha(t.accent, "88") : alpha(t.border, "50"))
+        .bg(on ? alpha(t.accent, "16") : alpha(t.background, "50"))
+        .hover((st) => st.bg(alpha(t.accent, "24")).border_color(t.accent))
+        .on_click((_e, cx) => this.toggleQuotaProvider(id, cx))
+        .child(div().size(16).flex_none().flex().items_center().justify_center()
+          .border(1).border_color(on ? t.accent : alpha(t.border, "85"))
+          .bg(on ? t.accent : alpha(t.background, "90"))
+          .text_size(10.5).font_semibold().text_color(t.accent_foreground)
+          .child(on ? "✓" : ""))
+        .child(image(AGENT_ICON(id)).size(15).flex_none())
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().w_full().truncate().text_size(12.5).font_medium().text_color(on ? t.foreground : t.muted).child(meta.name))
+          .child(div().w_full().truncate().text_size(10.5).text_color(t.dim).child(meta.src)));
+    };
+
+    return v_flex().id("us-quota-providers").w_full().p(10).gap(7)
+      .border(1).border_color(alpha(t.border, "60")).bg(alpha(t.background, "55"))
+      .when(dimmed, (el) => el.opacity(0.5))
+      .child(h_flex().w_full().gap(8).items_center()
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(h_flex().gap(6).items_center()
+            .child(div().text_size(13).font_medium().text_color(t.foreground).child(h.quotaPickTitle))
+            .child(div().px(5).h(16).flex().items_center().border(1).border_color(alpha(t.accent, "70"))
+              .bg(alpha(t.accent, "16")).text_size(10).text_color(t.accent)
+              .child(`${enabledCount}/${QUOTA_PROVIDER_KEYS.length}`)))
+          .child(div().text_size(11.5).text_color(t.dim).child(h.quotaPickDesc)))
+        .when(enabledCount < QUOTA_PROVIDER_KEYS.length, (el) => el.child(
+          div().id("us-qp-all").flex_none().px(8).h(22).flex().items_center().cursor_pointer()
+            .border(1).border_color(alpha(t.accent, "85")).bg(alpha(t.accent, "18"))
+            .text_size(11).text_color(t.accent)
+            .hover((st) => st.bg(alpha(t.accent, "32")))
+            .on_click((_e, cx) => this.selectAllQuotaProviders(cx))
+            .child(h.quotaSelectAll),
+        )))
+      .children(rows.map((pair, rIdx) => h_flex().id(`us-qp-row-${rIdx}`).w_full().gap(6)
+        .children(pair.map(item))
+        .when(pair.length === 1, (el) => el.child(div().flex_1()))));
+  }
+
+  pickQuotaDisplayMode(mode, cx) {
+    const clean = normalizeQuotaDisplayMode(mode);
+    if (this.prefs.quotaDisplayMode === clean) return;
+    this.applyPrefs({ quotaDisplayMode: clean }, cx);
+  }
+
+  quotaModeRow(t) {
+    const h = this.s().history;
+    const mode = normalizeQuotaDisplayMode(this.prefs.quotaDisplayMode);
+    const dimmed = !this.prefs.quotaPanel;
+    const btn = (id, label) => {
+      const on = mode === id;
+      return div().id(`us-qm-${id}`).h(24).px(9).flex().items_center().justify_center().cursor_pointer()
+        .border(1).border_color(on ? t.accent : alpha(t.border, "75"))
+        .bg(on ? t.accent : alpha(t.background, "80"))
+        .text_size(11).font_semibold()
+        .text_color(on ? t.accent_foreground : t.muted)
+        .hover((st) => st.border_color(t.accent).text_color(on ? t.accent_foreground : t.foreground))
+        .on_click((_e, cx) => this.pickQuotaDisplayMode(id, cx))
+        .child(label);
+    };
+    return h_flex().id("us-quota-mode").w_full().min_w(0).px(10).py(8).gap(10).items_center()
+      .border(1).border_color(alpha(t.border, "60")).bg(alpha(t.background, "55"))
+      .when(dimmed, (el) => el.opacity(0.5))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().text_size(13).font_medium().text_color(t.foreground).child(h.quotaModeTitle))
+        .child(div().text_size(11.5).text_color(t.dim).child(h.quotaModeDesc)))
+      .child(h_flex().flex_none().gap(4).items_center()
+        .child(btn("remaining", h.quotaModeRemaining))
+        .child(btn("used", h.quotaModeUsed)));
   }
 
   pageHistory(t) {
     const h = this.s().history;
+    const anyOn = hasBottomPanel(this.prefs);
     return v_flex().w_full().gap(8)
       .child(this.pageHead(t, h.badge, h.title, h.desc))
-      .child(this.toggleRow(t, "historyMenu", h.menuTitle, h.menuDesc))
-      .child(this.toggleRow(t, "historyFoldButton", h.foldTitle, h.foldDesc, !this.prefs.historyMenu))
+      .child(this.toggleRow(t, "quotaPanel", h.quotaTitle, h.quotaDesc, false, { svg: ICON("quota"), color: t.accent }))
+      .child(this.quotaModeRow(t))
+      .child(this.quotaProvidersPicker(t))
+      .child(this.toggleRow(t, "historyMenu", h.menuTitle, h.menuDesc, false, { svg: ICON("history"), color: t.accent }))
+      .child(this.toggleRow(t, "hooksTab", h.hooksTopTitle, h.hooksTopDesc, false, { svg: ICON("bolt"), color: "#ffd35a" }))
+      .child(this.toggleRow(t, "historyFoldButton", h.foldTitle, h.foldDesc, !anyOn))
       .child(this.historyBarPreview(t));
   }
 
   pageTabs(t) {
     const tb = this.s().tabs;
     const dim = !this.prefs.historyMenu;
-    return v_flex().w_full().gap(8)
+    const defs = [
+      ["herdrTab", tb.herdrTitle, tb.herdrDesc, { svg: ICON("monitor"), color: t.accent }],
+      ["claudeTab", tb.claudeTitle, tb.claudeDesc, { image: AGENT_ICON("claude") }],
+      ["codexTab", tb.codexTitle, tb.codexDesc, { image: AGENT_ICON("codex") }],
+      ["antigravityTab", tb.antigravityTitle, tb.antigravityDesc, { image: AGENT_ICON("antigravity") }],
+      ["piTab", tb.piTitle, tb.piDesc, { image: AGENT_ICON("pi") }],
+      ["opencodeTab", tb.opencodeTitle, tb.opencodeDesc, { image: AGENT_ICON("opencode") }],
+      ["geminiTab", tb.geminiTitle, tb.geminiDesc, { image: AGENT_ICON("gemini") }],
+      ["kimiTab", tb.kimiTitle, tb.kimiDesc, { image: AGENT_ICON("kimi") }],
+      ["copilotTab", tb.copilotTitle, tb.copilotDesc, { image: AGENT_ICON("copilot") }],
+    ];
+    return v_flex().w_full().gap(7)
       .child(this.pageHead(t, tb.badge, tb.title, tb.desc))
-      .child(this.toggleRow(t, "herdrTab", tb.herdrTitle, tb.herdrDesc, dim, { svg: ICON("monitor"), color: t.accent }))
-      .child(this.toggleRow(t, "claudeTab", tb.claudeTitle, tb.claudeDesc, dim, { image: AGENT_ICON("claude") }))
-      .child(this.toggleRow(t, "codexTab", tb.codexTitle, tb.codexDesc, dim, { image: AGENT_ICON("codex") }))
-      .child(this.toggleRow(t, "hooksTab", tb.hooksTitle, tb.hooksDesc, dim, { svg: ICON("bolt"), color: "#ffd35a" }))
+      .children(defs.map(([k, title, desc, icon]) => this.toggleRow(t, k, title, desc, dim, icon)))
       .child(this.historyBarPreview(t));
   }
 
@@ -502,6 +648,7 @@ export default class UsagiSettings extends View {
 
     return v_flex().w_full().gap(8)
       .child(this.pageHead(t, scStr.badge, scStr.title, scStr.desc))
+      .child(this.toggleRow(t, "normalFont", scStr.normalFontTitle, scStr.normalFontDesc, false, { svg: ICON("quill"), color: t.accent }))
       .child(blurCard)
       .child(h_flex().id("us-sc-auto").w_full().px(10).py(8).gap(10).items_center().cursor_pointer()
         .border(autoOn ? 2 : 1).border_color(autoOn ? t.accent : alpha(t.border, "60"))
@@ -573,7 +720,7 @@ export default class UsagiSettings extends View {
         .child(div().w_full().truncate().text_size(13.5).font_semibold().text_color(t.foreground)
           .child(zh ? `${leadMeta.zh} · ${leadMeta.name}` : leadMeta.name))
         .child(div().w_full().truncate().text_size(11).text_color(t.muted)
-          .child(`${zh ? leadMeta.zhRole : leadMeta.role} · "${leadMeta.cry}" · ${cs.specialLabel}: ${leadMeta.special}`)))
+          .child(`${zh ? leadMeta.zhRole : leadMeta.role} · "${leadMeta.cry}" · ${cs.specialLabel}: ${specialLabel(leadMeta.special, zh)}`)))
       .when(leadMeta.id !== DEFAULT_PREFS.protagonist, (el) => el.child(
         div().id("us-cast-reset").flex_none().px(8).h(24).flex().items_center().cursor_pointer()
           .border(1).border_color(alpha(t.accent, "90")).bg(alpha(t.accent, "18"))
@@ -588,12 +735,13 @@ export default class UsagiSettings extends View {
       const liveWhere = activeMap.get(c.id) ?? null;
       const title = zh ? `${c.zh} · ${c.name}` : c.name;
       const role = zh ? c.zhRole : c.role;
+      const spName = specialLabel(c.special, zh);
       return h_flex().id(`us-cast-${c.id}`).flex_1().min_w(0).px(8).py(6).gap(8).items_center().cursor_pointer()
         .border(isLead ? 2 : 1).border_color(isLead ? t.accent : liveWhere ? alpha(c.color, "b0") : alpha(t.border, "55"))
         .bg(isLead ? alpha(t.accent, "1c") : liveWhere ? alpha(c.color, "12") : alpha(t.background, "55"))
         .hover((st) => st.bg(alpha(c.color, "24")).border_color(c.color))
         .on_click((_e, cx) => this.pickProtagonist(c.id, cx))
-        .tooltip(`${title} (#${c.slot})\n${role} · "${c.cry}"\n${cs.specialLabel}: ${c.special}${liveWhere ? `\n${cs.activeInSquad}: ${liveWhere}` : ""}\n${cs.clickToPick}`)
+        .tooltip(`${title} (#${c.slot})\n${role} · "${c.cry}"\n${cs.specialLabel}: ${spName}${liveWhere ? `\n${cs.activeInSquad}: ${liveWhere}` : ""}\n${cs.clickToPick}`)
         .child(div().size(32).flex_none().border(2).border_color(c.color).bg(alpha(t.background, "c8"))
           .child(image(`mods/usagi-party/faces/${c.id}.png`).size(28)))
         .child(v_flex().flex_1().min_w(0).gap(2)
@@ -610,7 +758,7 @@ export default class UsagiSettings extends View {
           .child(h_flex().w_full().min_w(0).gap(4).items_center()
             .child(div().flex_none().px(4).h(14).flex().items_center().border(1).border_color(alpha(t.border, "70"))
               .text_size(9.5).text_color(t.dim).child(cs.specialLabel))
-            .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(c.special))));
+            .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(spName))));
     };
 
     const groupBlock = (g) => {
@@ -699,7 +847,7 @@ export default class UsagiSettings extends View {
     const head = h_flex().flex_none().h(40).pb(6).gap(8).items_center().border_b(1).border_color(alpha(t.border, "55"))
       .child(div().size(32).flex_none().border(2).border_color(t.accent).child(image(`mods/usagi-party/faces/${headLead}.png`).size(28)))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().font_family("Galmuri14").text_size(14).text_color(t.accent).child("USAGI SETTINGS"))
+        .child(div().font_family(NORMAL_FONT()).text_size(14).font_semibold().text_color(t.accent).child(zh ? "乌萨奇主题设置" : "USAGI SETTINGS"))
         .child(div().truncate().text_size(11).text_color(t.muted).child(s.subtitle)))
       .child(h_flex().flex_none().border(1).border_color(alpha(t.border, "85")).overflow_hidden()
         .child(langPill("en", "EN"))

@@ -7,7 +7,10 @@
 import { launched, cleanText, mix } from "./lib.js";
 
 export const SOURCES = { session: "the agent session", repo: "the repo", folder: "the folder", program: "the program" };
-export const unnamedTip = (source) => `Unnamed tab: name shown from ${SOURCES[source] ?? source}`;
+export const SOURCES_ZH = { session: "Agent 会话", repo: "代码仓库", folder: "所在目录", program: "运行程序" };
+export const unnamedTip = (source, lang = "en") => (lang === "zh-CN"
+  ? `未命名标签页：名称取自${SOURCES_ZH[source] ?? source}`
+  : `Unnamed tab: name shown from ${SOURCES[source] ?? source}`);
 
 // A tab nobody named. `named` is in TabInfo; without it, a name that is just its number.
 export const isUnnamed = (tab) => tab?.named === false || (tab?.named == null && String(tab?.name ?? "") === String(tab?.index ?? ""));

@@ -4,7 +4,9 @@ import {
   SCENE_LIST,
   LEGACY_SCENES,
   VALID_LANGS,
+  VALID_QUOTA_DISPLAY_MODES,
   BG_BLUR_RANGE,
+  QUOTA_PROVIDER_KEYS,
   HISTORY_TAB_KEYS,
   DEFAULT_PREFS,
   GROUPS,
@@ -12,13 +14,18 @@ import {
   LEGACY_CHARACTERS,
   normalizeProtagonist,
   normalizeBgBlur,
+  normalizeQuotaDisplayMode,
+  normalizeQuotaProviders,
   normalizePrefs,
+  hasBottomPanel,
 } from "./prefs-schema.js";
 export {
   SCENE_LIST,
   LEGACY_SCENES,
   VALID_LANGS,
+  VALID_QUOTA_DISPLAY_MODES,
   BG_BLUR_RANGE,
+  QUOTA_PROVIDER_KEYS,
   HISTORY_TAB_KEYS,
   DEFAULT_PREFS,
   GROUPS,
@@ -26,7 +33,10 @@ export {
   LEGACY_CHARACTERS,
   normalizeProtagonist,
   normalizeBgBlur,
+  normalizeQuotaDisplayMode,
+  normalizeQuotaProviders,
   normalizePrefs,
+  hasBottomPanel,
 };
 
 export function blurFromRatio(ratio) {

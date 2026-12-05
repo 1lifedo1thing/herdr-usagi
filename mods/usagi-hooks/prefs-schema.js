@@ -107,20 +107,41 @@ export const SCENE_LIST = Object.freeze([
 ]);
 export const LEGACY_SCENES = Object.freeze({"nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "amber-cafe": "rice-fountain", "sakura-mist": "siren-cove"});
 export const VALID_LANGS = Object.freeze(["en", "zh-CN"]);
+export const VALID_QUOTA_DISPLAY_MODES = Object.freeze(["remaining", "used"]);
 export const BG_BLUR_RANGE = Object.freeze({"min": 0, "max": 100, "step": 5});
-export const HISTORY_TAB_KEYS = Object.freeze(["herdrTab", "claudeTab", "codexTab", "hooksTab"]);
+export const QUOTA_PROVIDER_KEYS = Object.freeze(["antigravity", "claude", "codex", "opencode", "pi", "gemini", "kimi", "copilot"]);
+export const HISTORY_TAB_KEYS = Object.freeze(["herdrTab", "claudeTab", "codexTab", "antigravityTab", "piTab", "opencodeTab", "geminiTab", "kimiTab", "copilotTab"]);
 export const DEFAULT_PREFS = Object.freeze({
   "lang": "en",
   "protagonist": "chiikawa",
-  "historyMenu": true,
+  "quotaPanel": true,
+  "quotaDisplayMode": "remaining",
+  "quotaProviders": {
+    "antigravity": true,
+    "claude": true,
+    "codex": true,
+    "opencode": true,
+    "pi": true,
+    "gemini": true,
+    "kimi": true,
+    "copilot": true
+  },
+  "historyMenu": false,
   "historyFoldButton": true,
   "herdrTab": true,
   "claudeTab": true,
   "codexTab": true,
+  "antigravityTab": true,
+  "piTab": true,
+  "opencodeTab": true,
+  "geminiTab": true,
+  "kimiTab": true,
+  "copilotTab": true,
   "hooksTab": true,
   "hookEffects": true,
   "hookStageCutin": true,
   "hookPaneFlash": true,
+  "normalFont": false,
   "scene": null,
   "bgBlur": 0
 });
@@ -361,6 +382,7 @@ export const ROSTER_META = Object.freeze([
 export const LEGACY_CHARACTERS = Object.freeze({"yoroi": "yoroi-pochette"});
 const VALID_SCENE_SET = new Set(SCENE_LIST.map((s) => s.id));
 const VALID_LANG_SET = new Set(VALID_LANGS);
+const VALID_QUOTA_MODE_SET = new Set(VALID_QUOTA_DISPLAY_MODES);
 const VALID_CHAR_SET = new Set(ROSTER_META.map((c) => c.id));
 const LEGACY_BLUR_PCT = Object.freeze({ off: 0, soft: 35, strong: 80 });
 export function normalizeProtagonist(raw) {
@@ -378,6 +400,18 @@ export function normalizeBgBlur(raw) {
   if (typeof raw !== "number" || !Number.isFinite(raw)) return DEFAULT_PREFS.bgBlur;
   return Math.max(BG_BLUR_RANGE.min, Math.min(BG_BLUR_RANGE.max, Math.round(raw)));
 }
+export function normalizeQuotaDisplayMode(raw) {
+  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return VALID_QUOTA_MODE_SET.has(clean) ? clean : DEFAULT_PREFS.quotaDisplayMode;
+}
+export function normalizeQuotaProviders(raw) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const out = {};
+  for (const k of QUOTA_PROVIDER_KEYS) {
+    out[k] = typeof src[k] === "boolean" ? src[k] : DEFAULT_PREFS.quotaProviders[k];
+  }
+  return out;
+}
 export function normalizePrefs(raw) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const bool = (k) => (typeof src[k] === "boolean" ? src[k] : DEFAULT_PREFS[k]);
@@ -386,19 +420,35 @@ export function normalizePrefs(raw) {
   const lang = typeof src.lang === "string" && VALID_LANG_SET.has(src.lang) ? src.lang : DEFAULT_PREFS.lang;
   const protagonist = normalizeProtagonist(src.protagonist);
   const bgBlur = normalizeBgBlur(src.bgBlur);
+  const quotaDisplayMode = normalizeQuotaDisplayMode(src.quotaDisplayMode);
+  const quotaProviders = normalizeQuotaProviders(src.quotaProviders);
   return {
     lang,
     protagonist,
+    quotaPanel: bool("quotaPanel"),
+    quotaDisplayMode,
+    quotaProviders,
     historyMenu: bool("historyMenu"),
     historyFoldButton: bool("historyFoldButton"),
     herdrTab: bool("herdrTab"),
     claudeTab: bool("claudeTab"),
     codexTab: bool("codexTab"),
+    antigravityTab: bool("antigravityTab"),
+    piTab: bool("piTab"),
+    opencodeTab: bool("opencodeTab"),
+    geminiTab: bool("geminiTab"),
+    kimiTab: bool("kimiTab"),
+    copilotTab: bool("copilotTab"),
     hooksTab: bool("hooksTab"),
     hookEffects: bool("hookEffects"),
     hookStageCutin: bool("hookStageCutin"),
     hookPaneFlash: bool("hookPaneFlash"),
+    normalFont: bool("normalFont"),
     scene,
     bgBlur,
   };
+}
+export function hasBottomPanel(raw) {
+  const p = normalizePrefs(raw);
+  return Boolean(p.quotaPanel || p.historyMenu || p.hooksTab);
 }

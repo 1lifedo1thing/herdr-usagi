@@ -1,6 +1,6 @@
 // node roomiest.test.mjs: checks roomiest.js with accounts shaped like usage.py's usage.json.
 import assert from "node:assert/strict";
-import { roomiest, ranking, scoreOf, shownUse, usable, isRoomiest, pace, windowMinutes, spanName, soon, MAX_AGE } from "./roomiest.js";
+import { roomiest, ranking, scoreOf, shownUse, usable, isRoomiest, pace, windowMinutes, spanName, soon, MAX_AGE, localizeWindowLabel, localizeUsageMessage } from "./roomiest.js";
 
 let failures = 0;
 const test = (name, fn) => {
@@ -242,6 +242,38 @@ test("pace: unknown length, reset or use, or a passed reset, gives nothing", () 
   // A reading from before: the rate is taken when it was read, and the run-out is never in the past.
   const old = pace({ label: "5h", used: 60, resets: NOW + 3 * H }, NOW, NOW - H);
   assert.equal(old.runsOut, NOW);
+});
+
+test("localizeWindowLabel & localizeUsageMessage translate deterministic usage.py strings only in zh-CN", () => {
+  assert.equal(localizeWindowLabel("weekly", true), "每周");
+  assert.equal(localizeWindowLabel("5h", true), "5小时");
+  assert.equal(localizeWindowLabel("24h", true), "24小时");
+  assert.equal(localizeWindowLabel("30d", true), "30天");
+  assert.equal(localizeWindowLabel("limit", true), "额度");
+  assert.equal(localizeWindowLabel("weekly", false), "weekly");
+
+  const rl = "Usage reads for this account are rate-limited. Reading again in 7 min.";
+  assert.equal(localizeUsageMessage(rl, false), rl);
+  assert.equal(localizeUsageMessage(rl, true), "该账号额度读取触发限流，约 7 分钟后自动重试。");
+  assert.equal(
+    localizeUsageMessage("Actually logged in as a@x.com (the profile says b@y.com).", true),
+    "当前实际登录账号为 a@x.com（配置文件记录为 b@y.com）。",
+  );
+  assert.equal(
+    localizeUsageMessage("Login expired. Open Claude Code once with this account to renew it.", true),
+    "登录已过期，请用该账号打开一次 Claude Code 刷新凭据。",
+  );
+  assert.equal(
+    localizeUsageMessage("Logged out, so usage can't be read. Run `codex login` in a terminal to log in again.", true),
+    "已退出登录，无法读取额度。请在终端运行 `codex login` 重新登录。",
+  );
+  assert.equal(
+    localizeUsageMessage("Claude credentials were not found in the config directory or macOS Keychain.", true),
+    "在配置目录与 macOS 钥匙串中均未找到 Claude 凭据。",
+  );
+  assert.equal(localizeUsageMessage("Claude credentials were not found.", true), "未找到 Claude 凭据。");
+  assert.equal(localizeUsageMessage("Codex executable not found.", true), "未找到 Codex 可执行文件。");
+  assert.equal(localizeUsageMessage("app-server didn't answer.", true), "app-server 无响应。");
 });
 
 if (failures) {

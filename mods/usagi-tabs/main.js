@@ -2,12 +2,16 @@
 // "+N" overflow popup, Files/Changes toggles, and cross-platform macOS + Windows session cache paths.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, spaces, panes, terminals, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, appHome, home, readTextFile, exec, checking } from "herdr";
-import { character, protagonistOf, facePath, entriesFor, canCommitParty, settle, alpha, mix } from "./lib.js";
+import { agents, spaces, panes, terminals, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, appHome, home, readTextFile, exec, checking, nextCommand } from "herdr";
+import { character, charName, charRole, protagonistOf, facePath, entriesFor, canCommitParty, settle, alpha, mix } from "./lib.js";
 import { isUnnamed, tabFacts, projectColor, unnamedTip } from "./names.js";
-import { HUD_HOLD_MS, HUD_LEAVE_MS, zoomPercent, zoomDirection, zoomMeter, zoomTone, zoomCopy, hudPlacement } from "./zoom.js";
+import { HUD_HOLD_MS, HUD_LEAVE_MS, zoomPercent, zoomDirection, zoomMeter, zoomTone, zoomCopy, hudPlacement, drawerPlacement } from "./zoom.js";
+import { DISMISSED_HELP_KEY, effectiveTabStatus } from "./help-dismiss.js";
 
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
 const JOBS_FILE = `${appHome()}/mods/usagi-party/jobs.json`;
 const DATA = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
   : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
@@ -53,18 +57,23 @@ export default class UsagiTabs extends View {
     this.lastZoomPct = zoomPercent(settings()?.zoom);
     this.zoomOverlayId = null;
     this.zoomSeq = 0;
-    if (!checking()) cx.timer.after(600, (cx) => { this.prefsWaitDone = true; cx.notify(); });
+    this.hoveredTab = null;
+    try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
+    this.claude = [];
+    this.codex = [];
+    this.roots = {};
+    this.asking = new Set();
+    if (checking()) return;
+    cx.timer.after(600, (cx) => { this.prefsWaitDone = true; cx.notify(); });
+    cx.spawn(async () => {
+      for (;;) if (String(await nextCommand()).endsWith("toggle-usage-drawer")) this.showUsageDrawer();
+    });
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOBS_FILE).catch(() => null);
       try { const parsed = JSON.parse(text); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) this.jobs = parsed; } catch {}
       this.jobsLoaded = true;
       cx.notify();
     });
-    try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
-    this.claude = [];
-    this.codex = [];
-    this.roots = {};
-    this.asking = new Set();
     this.loadSessions(cx);
     cx.timer.every(60000, (cx) => this.loadSessions(cx));
   }
@@ -130,6 +139,8 @@ export default class UsagiTabs extends View {
   }
 
   overflowList(t, { tabs }) {
+    const zh = shared("usagi.prefs")?.lang === "zh-CN";
+    const moreHead = zh ? `还有 ${tabs.length} 个标签页` : `${tabs.length} more ${tabs.length === 1 ? "tab" : "tabs"}`;
     const row = (x) => h_flex().id(`more-${x.id}`).h(40).px(8).gap(7).items_center().flex_none().cursor_pointer()
       .hover((s) => s.bg(t.hover)).tooltip(x.tip)
       .on_click(() => { closeOverlay(props().overlay); run("tab.select", { id: x.id }); })
@@ -138,7 +149,7 @@ export default class UsagiTabs extends View {
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(x.name))
       .when(Boolean(STATUS_MARK[x.status]), (el) => el.child(div().flex_none().text_color(t[x.status] ?? t.muted).child(STATUS_MARK[x.status])));
     return v_flex().w_full().p(4).bg(t.popover).text_size(12.5)
-      .child(div().px(8).pt(4).pb(4).flex_none().font_family("Galmuri9").text_size(10).text_color(t.dim).child(`${tabs.length} more ${tabs.length === 1 ? "tab" : "tabs"}`))
+      .child(div().px(8).pt(4).pb(4).flex_none().font_family(uiFont("Galmuri9", moreHead)).text_size(10).line_height(1.15).text_color(t.dim).child(moreHead))
       .child(v_flex().id("more-list").h(moreListHeight(tabs.length)).flex_none().overflow_y_scrollbar().children(tabs.map(row)));
   }
 
@@ -204,7 +215,7 @@ export default class UsagiTabs extends View {
       .h(18).when(wide, (el) => el.px(5)).when(!wide, (el) => el.w(18))
       .flex_none().flex().items_center().justify_center().cursor_pointer()
       .border(1).border_color(alpha(edge, "70")).bg(alpha(t.background, "92"))
-      .font_family("Galmuri9").text_size(9).text_color(t.foreground)
+      .font_family(uiFont("Galmuri9", label)).text_size(9).line_height(1.15).text_color(t.foreground)
       .hover((s) => s.bg(alpha(edge, "34")).border_color(edge).text_color(edge))
       .tooltip(tip)
       .on_mouse_down("left", stop)
@@ -247,17 +258,17 @@ export default class UsagiTabs extends View {
 
     const right = v_flex().flex_1().min_w(0).gap(4).overflow_hidden()
       .child(h_flex().w_full().min_w(0).gap(4).items_center()
-        .child(div().flex_none().font_family("Galmuri14").text_size(20).line_height(1).text_color(edge).child(`${pct}%`))
-        .child(div().id("zh-spark").flex_none().font_family("Galmuri9").text_size(10).text_color(edge)
+        .child(div().flex_none().font_family(uiFont("Galmuri14", `${pct}%`)).text_size(20).line_height(1).text_color(edge).child(`${pct}%`))
+        .child(div().id("zh-spark").flex_none().font_family(uiFont("Galmuri9", "★")).text_size(10).text_color(edge)
           .frames(dir === "reset" ? ["★", "✦"] : dir === "in" ? ["✦", "✧"] : ["✧", "·"], 260))
         .child(div().flex_1())
         .child(stepBtn("zh-out", "-", "app.zoom_out", copy.tipMinus))
         .when(pct !== 100, (el) => el.child(stepBtn("zh-reset", copy.resetLabel, "app.zoom_reset", copy.tipReset, true)))
         .child(stepBtn("zh-in", "+", "app.zoom_in", copy.tipPlus)))
       .child(bar)
-      .child(h_flex().w_full().min_w(0).gap(6).items_center().font_family("Galmuri9").text_size(9)
-        .child(div().flex_none().text_color(edge).child(copy.badge))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(lead.cry ?? "")));
+      .child(h_flex().w_full().min_w(0).gap(6).items_center().text_size(9).line_height(1.15)
+        .child(div().flex_none().font_family(uiFont("Galmuri9", copy.badge)).text_color(edge).child(copy.badge))
+        .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", lead.cry ?? "")).text_color(t.muted).child(lead.cry ?? "")));
 
     return root
       .child(div().absolute().top(2).left(2).right(2).bottom(2).border(1).border_color(alpha(edge, "44")))
@@ -267,6 +278,28 @@ export default class UsagiTabs extends View {
       .child(div().absolute().bottom(3).right(3).size(3).bg(edge))
       .child(portrait)
       .child(right);
+  }
+
+  showUsageDrawer() {
+    const existing = shared("usagi.usageDrawer.overlay");
+    if (existing) {
+      closeOverlay(existing);
+      setShared("usagi.usageDrawer.overlay", null);
+      return;
+    }
+    const zoom = Number(settings()?.zoom) || 1;
+    const vp = globalThis.window?.viewport_size?.();
+    const pos = drawerPlacement({ viewportW: vp?.width, viewportH: vp?.height, zoom });
+    const id = openOverlay({
+      mod: "usagi-usage-drawer",
+      kind: "window",
+      frame: "none",
+      width: pos.width,
+      height: pos.height,
+      at: { x: pos.x, y: pos.y },
+      props: {},
+    });
+    setShared("usagi.usageDrawer.overlay", id);
   }
 
   render(cx) {
@@ -293,7 +326,7 @@ export default class UsagiTabs extends View {
     const list = agents();
     const space = sp.find((p) => p.active);
     const shown = space?.tabs ?? [];
-    const ps = panes();
+    const ps = panes().filter((p) => !(p.mod === "usagi-pane" && !p.terminal));
     const argvs = new Map(terminals().map((k) => [k.address, k.argv]));
     const machine = space?.machine ?? null;
     const factsOf = (c) => tabFacts(ps.filter((p) => p.tab === c.id), {
@@ -302,39 +335,58 @@ export default class UsagiTabs extends View {
     });
     const prefs = shared("usagi.prefs");
     const stored = shared("usagi.party") ?? {};
-    const picks = settle(stored, entriesFor(sp, list), this.jobs, prefs?.protagonist);
-    if (canCommitParty(this.jobsLoaded, stored, prefs, this.prefsWaitDone) && JSON.stringify(picks) !== JSON.stringify(stored)) {
-      setShared("usagi.party", picks);
+    const tabEntries = sp.flatMap((s) => (s.tabs ?? []).map((tb) => ({ key: `tab:${tb.id}`, name: tb.name })));
+    const needsTabCommit = tabEntries.some((e) => !character(stored[e.key]));
+    const picks = needsTabCommit ? settle(stored, entriesFor(sp, list), this.jobs, prefs?.protagonist) : stored;
+    if (needsTabCommit && canCommitParty(this.jobsLoaded, stored, prefs, this.prefsWaitDone)) {
+      const merged = { ...picks };
+      for (const [k, v] of Object.entries(stored)) {
+        if (k.startsWith("agent:") && !(k in merged)) merged[k] = v;
+      }
+      if (JSON.stringify(merged) !== JSON.stringify(stored)) setShared("usagi.party", merged);
     }
+    const zh = prefs?.lang === "zh-CN";
+    const lang = zh ? "zh-CN" : "en";
     const stop = (_e, cx) => cx.stop_propagation();
-    const button = (id, icon, action, tip) => div().id(id).size(30).flex_none().flex().items_center().justify_center().text_color(t.dim)
-      .hover((s) => s.bg(t.hover).text_color(t.accent)).when(Boolean(tip), (el) => el.tooltip(tip))
+    const button = (id, icon, action, tip) => div().id(id).size(30).flex_none().flex().items_center().justify_center().cursor_pointer()
+      .border(1).border_color(alpha(t.border, "48")).bg(alpha(t.background, "45")).text_color(t.dim)
+      .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.accent)).when(Boolean(tip), (el) => el.tooltip(tip))
       .on_mouse_down("left", stop).on_click(action).child(svg(ICON(icon)).size(16));
     const look = (c) => {
       const program = ps.find((p) => p.tab === c.id && p.program?.agent)?.program ?? ps.find((p) => p.tab === c.id)?.program;
       const facts = factsOf(c);
       const derived = isUnnamed(c) ? facts.name : null;
-      const name = derived ? `${c.index} · ${derived.text}` : /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
+      const name = derived ? `${c.index} · ${derived.text}` : /^tb\d+$/.test(c.name) ? program?.name ?? (zh ? "终端" : "Terminal") : c.name;
       const ch = character(picks[`tab:${c.id}`]);
       const mark = facts.project ? projectColor(facts.project.key, t) : null;
       const tip = [
-        ch ? `${name} · ${ch.name} (${ch.role}) "${ch.cry}"` : name,
-        derived ? unnamedTip(derived.source) : null,
-        facts.project?.name ? `Project: ${facts.project.name}` : null,
+        ch ? `${name} · ${charName(ch, lang)} (${charRole(ch, lang)}) "${ch.cry}"` : name,
+        derived ? unnamedTip(derived.source, lang) : null,
+        facts.project?.name ? `${zh ? "项目" : "Project"}: ${facts.project.name}` : null,
       ].filter(Boolean).join("\n");
       return { program, derived, name, ch, mark, tip };
     };
+    const disHelp = shared(DISMISSED_HELP_KEY) ?? {};
+    const actsMap = shared("usagi.activity") ?? {};
+    const hasBlockedTab = shown.some((c) => c.status === "blocked");
+    const tabTerms = hasBlockedTab ? terminals() : [];
+    const tabAgents = hasBlockedTab ? agents() : [];
+    const tabStatus = (c) => (c.status === "blocked" ? effectiveTabStatus(c, ps, tabAgents, tabTerms, disHelp, actsMap) : c.status);
     const item = (c, i) => {
       const { program, derived, name, ch, mark, tip } = look(c);
+      const st = tabStatus(c);
       const text = c.active ? t.foreground : t.muted;
+      const labelText = derived ? `· ${derived.text}${c.zoomed ? " Z" : ""}` : (c.zoomed ? `${name} Z` : name);
       const label = derived
         ? h_flex().max_w(170).min_w(0).gap(5).items_center()
-          .child(div().flex_none().child(String(c.index)))
-          .child(div().min_w(0).truncate().text_color(mix(text, t.background, 0.3)).child(`· ${derived.text}${c.zoomed ? " Z" : ""}`))
-        : div().max_w(180).truncate().child(c.zoomed ? `${name} Z` : name);
-      return h_flex().id(`tab-${c.id}`).h(40).pl(2).pr(9).gap(7).items_center().flex_none()
-        .border(2).border_color(c.active ? t.accent : alpha(t.border, "70")).bg(c.active ? alpha(t.accent, "1c") : alpha(t.background, "6b")).text_color(text)
+          .child(div().flex_none().font_family(uiFont("Galmuri11", String(c.index))).line_height(1.15).child(String(c.index)))
+          .child(div().min_w(0).truncate().font_family(uiFont("Galmuri11", labelText)).line_height(1.15).text_color(mix(text, t.background, 0.3)).child(labelText))
+        : div().max_w(180).truncate().font_family(uiFont("Galmuri11", labelText)).line_height(1.15).child(labelText);
+      const isTabHovered = this.hoveredTab === c.id;
+      return h_flex().id(`tab-${c.id}`).h(40).pl(2).pr(9).gap(7).items_center().flex_none().cursor_pointer()
+        .border(2).border_color(c.active ? t.accent : isTabHovered ? alpha(t.accent, "88") : alpha(t.border, "70")).bg(c.active ? alpha(t.accent, "1c") : alpha(t.background, "6b")).text_color(text)
         .hover((s) => s.bg(t.hover))
+        .on_hover((h, cx) => { const next = h ? c.id : (this.hoveredTab === c.id ? null : this.hoveredTab); if (next !== this.hoveredTab) { this.hoveredTab = next; cx.notify(); } })
         .on_size_change((size, cx) => { if (Math.abs((this.tabW[c.id] ?? -9) - size.width) > 0.5) { this.tabW[c.id] = size.width; cx.notify(); } })
         .tooltip(tip)
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
@@ -346,32 +398,35 @@ export default class UsagiTabs extends View {
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(mark) || Boolean(ch), (el) => el.child(h_flex().flex_none().gap(3).items_center()
           .when(Boolean(mark), (g) => g.child(div().w(4).h(28).flex_none().bg(mark).border_t(1).border_color("#ffffff59")))
-          .when(Boolean(ch), (g) => g.child(div().size(32).flex_none().child(image(facePath(ch)).size(32).when(!c.active, (img) => img.opacity(0.8)))))))
+          .when(Boolean(ch), (g) => g.child(div().relative().size(32).flex_none()
+            .child(div().absolute().left(0).top(isTabHovered ? -2 : 0).size(32)
+              .child(image(facePath(ch)).size(32).when(!c.active && !isTabHovered, (img) => img.opacity(0.8))))
+            .when(isTabHovered, (sp2) => sp2.child(div().absolute().right(-1).top(-2).font_family(uiFont("Galmuri9", "✦")).text_size(8.5).line_height(1).text_color(t.accent).child("✦")))))))
         .when(!ch && Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .when(c.active, (el) => el.child(svg(ICON("cursor")).size(10).flex_none().text_color(t.accent)))
         .child(label)
-        .when(c.status === "working", (el) => el.child(div().flex_none().text_color(t.working).frames(["◐", "◓", "◑", "◒"], 160)))
-        .when(c.status === "blocked", (el) => el.child(div().flex_none().text_color(t.blocked).frames(["!", " "], 400)))
-        .when(c.status === "done", (el) => el.child(div().flex_none().text_color(t.done).child("★")))
+        .when(st === "working", (el) => el.child(div().flex_none().text_color(t.working).frames(["◐", "◓", "◑", "◒"], 500)))
+        .when(st === "blocked", (el) => el.child(div().flex_none().text_color(t.blocked).frames(["!", " "], 650)))
+        .when(st === "done", (el) => el.child(div().flex_none().text_color(t.done).child("★")))
         .when(c.active, (el) => el.child(div().id(`close-${c.id}`).text_color(t.dim).hover((s) => s.text_color(t.blocked)).on_mouse_down("left", stop)
           .on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg(ICON("close")).size(12))));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
-      ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
-      : 8;
+      ? Math.max(4, Math.ceil((root.traffic_lights[0] + 58) / (Number(settings()?.zoom) || 1) - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0)))
+      : 4;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const enabled = shared("workspace.panels") ?? ["files", "changes"];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
-      return h_flex().id(`panel-${id}`).h(30).px(9).gap(6).flex_shrink(1).min_w(38).overflow_hidden().items_center().tooltip(label)
+      return h_flex().id(`panel-${id}`).h(30).px(9).gap(6).flex_shrink(1).min_w(38).overflow_hidden().items_center().cursor_pointer().tooltip(label)
         .border(2).border_color(on ? t.accent : alpha(t.border, "70")).bg(on ? t.selected : alpha(t.background, "6b")).text_color(on ? t.foreground : t.muted)
-        .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
+        .hover((s) => s.bg(t.hover).border_color(t.accent)).on_mouse_down("left", stop)
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-        }).child(svg(icon).size(16).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().child(label));
+        }).child(svg(icon).size(16).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().font_family(uiFont("Galmuri11", label)).child(label));
     };
     const width = (c) => this.tabW[c.id] ?? TAB_GUESS;
     const total = shown.reduce((n, c) => n + width(c), 0) + GAP * Math.max(0, shown.length - 1);
@@ -390,31 +445,42 @@ export default class UsagiTabs extends View {
       fits = [...keep].sort((a, b) => a - b);
     }
     const left = shown.filter((_c, i) => !fits.includes(i));
-    const loudest = ["blocked", "done", "working"].find((s) => left.some((c) => c.status === s));
+    const loudest = ["blocked", "done", "working"].find((s) => left.some((c) => tabStatus(c) === s));
     const openMore = () => openOverlay({
       mod: "usagi-tabs", kind: "popup", width: 300, height: 38 + moreListHeight(left.length),
       props: { overflow: { tabs: left.map((c) => {
         const l = look(c);
-        return { id: c.id, name: c.zoomed ? `${l.name} Z` : l.name, tip: l.tip, face: l.ch ? facePath(l.ch) : null, mark: l.mark, status: c.status };
+        return { id: c.id, name: c.zoomed ? `${l.name} Z` : l.name, tip: l.tip, face: l.ch ? facePath(l.ch) : null, mark: l.mark, status: tabStatus(c) };
       }) } },
     });
     const more = () => h_flex().id("tab-more").h(40).w(MORE_W).flex_none().gap(4).items_center().justify_center()
       .border(2).border_color(loudest === "blocked" ? t.blocked : alpha(t.border, "70")).bg(alpha(t.background, "6b")).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.accent))
-      .tooltip(`${left.length} more ${left.length === 1 ? "tab" : "tabs"}: click to pick one`)
+      .tooltip(zh ? `还有 ${left.length} 个标签页：点击选择` : `${left.length} more ${left.length === 1 ? "tab" : "tabs"}: click to pick one`)
       .on_mouse_down("left", stop)
       .on_click(() => openMore())
       .child(div().child(`+${left.length}`))
       .child(loudest ? div().text_color(t[loudest]).child(STATUS_MARK[loudest]) : svg(ICON("chevron-down")).size(12).flex_none());
+    const drawerOpen = Boolean(shared("usagi.usageDrawer.overlay"));
+    const usageBtn = div().id("tab-usage-drawer").size(30).flex_none().flex().items_center().justify_center().cursor_pointer()
+      .border(drawerOpen ? 2 : 1).border_color(drawerOpen ? t.accent : alpha(t.border, "70"))
+      .bg(drawerOpen ? alpha(t.accent, "24") : alpha(t.background, "6b"))
+      .text_color(drawerOpen ? t.accent : t.dim)
+      .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.accent))
+      .tooltip(zh ? "使用统计与图表抽屉（浮层展开，不挤压左侧）" : "Usage Statistics Drawer (floating overlay)")
+      .on_mouse_down("left", stop)
+      .on_click(() => this.showUsageDrawer())
+      .child(svg(ICON("usage-chart")).size(15));
     return h_flex().size_full().min_w(0).pr(6).pl(lightsPadding).gap(5).items_center().text_size(12)
       .on_mouse_up("left", () => { this.pressed = null; })
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(GAP).overflow_hidden()
         .on_size_change((size, cx) => { if (Math.abs((this.stripW ?? -9) - size.width) > 0.5) { this.stripW = size.width; cx.notify(); } })
         .children(fits.map((i) => item(shown[i], i)))
         .when(left.length > 0, (el) => el.child(more())))
-      .child(button("tab-new", "plus", () => openOverlay({ mod: "usagi-new-menu", kind: "popup", width: 250, height: 560 }), "New tab"))
-      .when(enabled.includes("files"), (el) => el.child(panelButton("files", "Files", ICON("grimoire"))))
-      .when(enabled.includes("changes"), (el) => el.child(panelButton("changes", "Changes", ICON("quill"))))
+      .child(button("tab-new", "plus", () => openOverlay({ mod: "usagi-new-menu", kind: "popup", width: 250, height: 560 }), zh ? "新建标签页" : "New tab"))
+      .child(usageBtn)
+      .when(enabled.includes("files"), (el) => el.child(panelButton("files", zh ? "文件" : "Files", ICON("grimoire"))))
+      .when(enabled.includes("changes"), (el) => el.child(panelButton("changes", zh ? "变更" : "Changes", ICON("quill"))))
       .when(w?.buttons, (el) => el.child(div().w(6))
         .child(button("minimize", "win-min", () => run("window.minimize")))
         .child(button("maximize", w.maximized ? "win-restore" : "win-max", () => run("window.maximize")))

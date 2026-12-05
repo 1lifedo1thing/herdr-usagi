@@ -18,15 +18,21 @@
 const RULE = /^\s*[─━═]{8,}\s*$/; // the top of a Claude prompt
 const DASH = /^\s*[╌┄┈╍┅┉]{8,}\s*$/; // a dashed rule inside one (around an edit's diff)
 const BOX_TOP = /^\s*[╭┌╔]/;
-const OPTION = /^(\s*)([❯›▶▸➤→>]\s*)?(\d{1,2})[.)]\s+(\S.*?)\s*$/;
+const OPTION = /^(\s*)([❯›▶▸➤→>●]\s*)?(\d{1,2})[.)]\s+(\S.*?)\s*$/;
 // A line that asks: where a prompt without a rule starts (Codex)
 const ASKS = /^(?:Would you like to|Do you want to|Allow\b|Approve\b)|needs your (?:approval|permission)/i;
 // Options that need the person to type: answered in the terminal itself
 const FREE = /tell \S+ what to do|type something|type here|chat about this|^other\b|something else|give feedback|let me (?:type|explain)/i;
 const CHECK = /^(?:\[([ xX✓✔✗*]?)\]|([☐☑☒◻◼□■]))\s*/;
 const HINT = /\s*\(([^()]{1,12})\)\s*$/;
-// Live parts of a prompt (a countdown) that don't make it another question
-const LIVE = /\b\d+\s*s\b|\bseconds?\b|remaining/i;
+// Live volatile parts of a prompt (countdowns, spinners, token/speed counters) that don't make it another question
+const LIVE = /\b\d+\s*s\b|\b\d+m\s*\d+s\b|\bseconds?\b|remaining|\d+(?:\.\d+)?\s*t\/s\b|(?:上下文|context)\s*\d+%|^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◐◓◑◒⣿⣷⣯⣟⡿⢿⣻⣽]\s/i;
+// Multi-step wizard tab bar (Claude Code AskUserQuestion / Antigravity ask_question):
+// e.g. "←  ☐ Theme  ☑ Layout  ☐ Review  ✓ Submit  →" or "Question 2 of 4" / "Step 2/4" / "第 2/4 题"
+const WIZARD_TAB_RE = /[☐☑☒✓✔]\s*\S+/g;
+const WIZARD_COUNTER_RE = /(?:Question|Step|第)\s*(\d+)\s*(?:of|\/)\s*(\d+)\s*(?:题|步)?/i;
+const WIZARD_NAV_HINT_RE = /(?:←\s*\/\s*→|left\s*\/\s*right|prev(?:ious)?\s*\/\s*next|shift\+tab|tab\s+to\s+(?:switch|next)|上一步|下一步)/i;
+const SUBMIT_ROW_RE = /^\s*([❯›▶▸➤→>]\s*)?(?:✓\s*)?(Submit(?:\s+answers?)?|确认提交|提交答案?)\s*$/i;
 
 const BAD = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g;
 // A screen line without colors, control characters and a box's side borders
@@ -51,7 +57,6 @@ export function readPrompt(text) {
   let end = lines.length;
   while (end > 0 && !lines[end - 1].trim()) end--;
   if (!end) return null;
-  const width = Math.max(...lines.slice(0, end).map(len));
 
   // the lowest option line: only hints and a description may follow it
   let last = -1;
@@ -71,6 +76,9 @@ export function readPrompt(text) {
   }
   if (n !== 1 || rows.length < 2) return null;
 
+  // Compute wrap width strictly from the prompt region so scrollback above never alters option labels.
+  const width = Math.max(...lines.slice(Math.max(0, rows[0].i - 30), end).map(len));
+
   const options = rows.map(({ i, m }, k) => {
     const col = lines[i].indexOf(m[4]);
     let label = m[4];
@@ -83,7 +91,7 @@ export function readPrompt(text) {
       const l = lines[j];
       if (!l.trim() || RULE.test(l) || DASH.test(l)) { if (lastOne) break; prev = l; continue; }
       if (lastOne && indent(l) < col - 1) break; // hints under the last option
-      if (/^\s*❯?\s*Submit\s*$/.test(l)) continue; // the multi-select submit row
+      if (SUBMIT_ROW_RE.test(l)) continue; // the multi-select submit row
       const word = len(l.trim().split(/\s+/)[0]);
       if (!details.length && len(prev) + 1 + word >= width - 3) label = `${label} ${l.trim()}`;
       else details.push(l.trim());
@@ -118,12 +126,91 @@ export function readPrompt(text) {
   // a prompt shows its own selection (❯ / ›); a numbered list in the agent's prose has none
   if (marked.length !== 1 && !multi) return null;
 
+  // Detect multi-step wizard tabs / counters above the options and navigation/submit rows below.
+  let wizard = null;
+  const headerSlice = lines.slice(Math.max(0, rows[0].i - 22), rows[0].i);
+  const footerSlice = lines.slice(last + 1, Math.min(end, last + 6));
+  const hasSubmitRow = lines.slice(rows[0].i, Math.min(end, last + 5)).some((l) => SUBMIT_ROW_RE.test(l));
+  const submitSelected = lines.slice(rows[0].i, Math.min(end, last + 5)).some((l) => {
+    const sm = l.match(SUBMIT_ROW_RE);
+    return Boolean(sm && sm[1]);
+  });
+  let stepLineIdx = -1;
+  for (let idx = 0; idx < headerSlice.length; idx++) {
+    const raw = headerSlice[idx];
+    const tabs = [...raw.matchAll(WIZARD_TAB_RE)];
+    if (tabs.length >= 2) {
+      stepLineIdx = Math.max(0, rows[0].i - 22) + idx;
+      const steps = tabs.map((tm) => {
+        const token = tm[0].trim();
+        const mark = token[0];
+        const title = token.slice(1).trim();
+        return {
+          title,
+          done: mark === "☑" || mark === "✓" || mark === "✔",
+          isSubmit: /^submit/i.test(title) || /提交/.test(title),
+        };
+      });
+      const firstUnchecked = steps.findIndex((s) => !s.done && !s.isSubmit);
+      const curIdx = firstUnchecked >= 0 ? firstUnchecked : Math.max(0, steps.length - 1);
+      wizard = {
+        steps,
+        currentIndex: curIdx,
+        total: steps.length,
+        canPrev: curIdx > 0 || /←/.test(raw),
+        canNext: curIdx < steps.length - 1 || /→/.test(raw),
+        hasSubmit: hasSubmitRow || steps.some((s) => s.isSubmit),
+        submitSelected,
+        prevKey: "left",
+        nextKey: "right",
+      };
+      break;
+    }
+    const cm = raw.match(WIZARD_COUNTER_RE);
+    if (cm) {
+      const cur = Math.max(1, Number(cm[1]));
+      const total = Math.max(cur, Number(cm[2]));
+      if (total >= 2) {
+        stepLineIdx = Math.max(0, rows[0].i - 22) + idx;
+        wizard = {
+          steps: Array.from({ length: total }, (_, k) => ({ title: `${k + 1}`, done: k < cur - 1, isSubmit: false })),
+          currentIndex: cur - 1,
+          total,
+          canPrev: cur > 1,
+          canNext: cur < total,
+          hasSubmit: hasSubmitRow || cur === total,
+          submitSelected,
+          prevKey: "left",
+          nextKey: "right",
+        };
+        break;
+      }
+    }
+  }
+  const hasFooterNav = footerSlice.some((l) => WIZARD_NAV_HINT_RE.test(l));
+  if (!wizard && (hasFooterNav || (multi && hasSubmitRow))) {
+    wizard = {
+      steps: [],
+      currentIndex: 0,
+      total: 0,
+      canPrev: hasFooterNav,
+      canNext: hasFooterNav,
+      hasSubmit: hasSubmitRow || multi,
+      submitSelected,
+      prevKey: "left",
+      nextKey: "right",
+    };
+  }
+
   // the prompt's own lines above its options: up to a solid rule or a box's top, at most 30 lines (an edit's diff)
   const top = rows[0].i;
   let start = Math.max(0, top - 16);
   let ruled = false;
   for (let j = top - 1; j >= Math.max(0, top - 30); j--) {
     if (RULE.test(lines[j]) || BOX_TOP.test(lines[j])) { start = j + 1; ruled = true; break; }
+  }
+  if (stepLineIdx >= start && stepLineIdx < top) {
+    start = stepLineIdx + 1;
   }
   let block = lines.slice(start, top);
   if (!ruled) {
@@ -139,6 +226,9 @@ export function readPrompt(text) {
     }
   }
   const said = block.filter((l) => l.trim() && !DASH.test(l)).map((l) => l.trim());
+  // Guard against false positives when the user's own multi-line numbered draft sits inside
+  // an agent's ruled input box (`────\n> 1. ...\n  2. ...\n────`) with no question/header above it.
+  if (ruled && !said.length && !wizard && !multi) return null;
   let heading = null;
   let question = null;
   let body = [];
@@ -156,9 +246,11 @@ export function readPrompt(text) {
     options: options.map(({ marked: _m, line: _l, ...o }) => o),
     selected: marked.length === 1 ? options.indexOf(marked[0]) : null,
     multi,
-    // why keys can't answer it: several can be picked, or the terminal sits on a text box (a digit would be typed)
-    why: multi ? "multi" : marked[0].free ? "typing" : null,
-    answerable: !multi && !marked[0].free,
+    wizard,
+    toggleable: multi,
+    // why keys can't single-key-answer it: several can be picked, or the terminal sits on a text box (a digit would be typed)
+    why: multi ? "multi" : marked[0]?.free ? "typing" : null,
+    answerable: !multi && Boolean(marked[0] && !marked[0].free),
     marker: marked[0] ? lines[marked[0].line].trim()[0] : null,
   };
 }
@@ -167,7 +259,8 @@ export function readPrompt(text) {
 export function askKey(ask) {
   if (!ask) return null;
   const quiet = (l) => !LIVE.test(l);
-  return JSON.stringify([ask.heading, ask.question, ask.body.filter(quiet), ask.options.map((o) => [o.n, o.label, o.hint, o.checked])]);
+  const heading = ask.heading && quiet(ask.heading) ? ask.heading : null;
+  return JSON.stringify([heading, ask.question, ask.body.filter(quiet), ask.options.map((o) => [o.n, o.label, o.hint, o.checked]), ask.wizard?.currentIndex ?? null]);
 }
 export const sameAsk = (a, b) => Boolean(a && b) && askKey(a) === askKey(b);
 
@@ -177,6 +270,69 @@ export function keyFor(o, codex) {
   if (!o) return null;
   if (codex && o.shortcut) return o.shortcut;
   return o.n >= 1 && o.n <= 9 ? String(o.n) : null;
+}
+
+// Fast initial keystroke(s) to confirm a single-select choice prompt:
+// - When the terminal's cursor is ALREADY on `index` (e.g. `> 1. Yes, run command`),
+//   sending `enter` confirms in one keystroke across Antigravity, Claude Code, Codex, and Pi.
+// - Otherwise prefer the option's direct key (`2`, Codex letter shortcut) or arrow movement.
+export function initialChoiceKeys(ask, index, codex = false) {
+  const o = ask?.options?.[index];
+  if (!o || ask?.multi || o.free) return [];
+  if (ask.selected === index) return ["enter"];
+  const k = keyFor(o, codex);
+  if (k) return [k];
+  if (ask.selected != null) {
+    const d = index - ask.selected;
+    if (d !== 0) return Array(Math.abs(d)).fill(d > 0 ? "down" : "up");
+  }
+  return [];
+}
+
+// Whether footer [Send] should submit a multi-select / Submit-step wizard directly
+// instead of choosing the currently highlighted single-select option `this.sel`.
+export function shouldWizardSubmit(ask) {
+  if (!ask) return false;
+  if (ask.multi) return true;
+  const wiz = ask.wizard;
+  if (!wiz) return false;
+  return Boolean(wiz.submitSelected || wiz.steps?.[wiz.currentIndex]?.isSubmit);
+}
+
+// Resolve whether an agent is still blocked (`true` / `false`), or `null` when unknown
+// (e.g. unreported agents with `status: null` so screen prompt state governs dismissal).
+export function resolveStillBlocked(agentEntry, activityStatus = null) {
+  const st = agentEntry?.status ?? activityStatus ?? null;
+  return st == null ? null : st === "blocked";
+}
+
+// Pure fallback decision for `choose()`'s fast poll loop:
+// Fast polls (< 340ms) only observe dismissal (`!next`); fallback keystrokes wait until
+// `elapsedMs >= minFallbackMs` so slower TUIs (120-300ms) never receive stray extra keys.
+export function nextChoiceFallback({
+  elapsedMs = 0,
+  minFallbackMs = 340,
+  next = null,
+  targetIndex = 0,
+  key = null,
+  sentEnterFirst = false,
+  nudged = false,
+  triedKeyFallback = false,
+  entered = false,
+} = {}) {
+  if (elapsedMs < minFallbackMs) return null;
+  if (!next?.answerable || next.selected == null) return null;
+  if (next.selected !== targetIndex && !nudged) {
+    const d = targetIndex - next.selected;
+    return { kind: "nudge", keys: Array(Math.abs(d)).fill(d > 0 ? "down" : "up"), needsDoubleCheck: false };
+  }
+  if (next.selected === targetIndex && sentEnterFirst && !triedKeyFallback && key) {
+    return { kind: "key", keys: [key], needsDoubleCheck: true };
+  }
+  if (next.selected === targetIndex && !entered) {
+    return { kind: "enter", keys: ["enter"], needsDoubleCheck: true };
+  }
+  return null;
 }
 
 // A long line cut to fit
@@ -193,24 +349,36 @@ function fmtTime(ms) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
+const HOOK_STATUS_ZH = { blocked: "被拦截", error: "报错", running: "触发中", allow: "已放行" };
+function hookDetailDisp(detail, zh) {
+  if (!zh || !detail) return detail;
+  if (detail === "Hook blocked termination") return "Hook 拦截了操作";
+  if (detail === "Running hook…") return "Hook 执行中…";
+  return detail;
+}
+
 // Formats full copyable plain text (for normal-font selectable Editor) and JSON
 // for a SQUAD HELP! dialog entry, merging any matching hook event with the full screen tail.
 export function formatHelpLog({ address, who, read, hook, lang = "en" }) {
   const zh = lang === "zh-CN";
   const where = [who?.space, who?.tab].filter(Boolean).join(" › ");
-  const winLabel = who?.ch?.name
-    ? `${who.ch.name}${where ? ` · ${where}` : ""}`
+  const chDisp = zh ? (who?.ch?.zh || who?.ch?.name) : who?.ch?.name;
+  const winLabel = chDisp
+    ? `${chDisp}${where ? ` · ${where}` : ""}`
     : (zh ? "未知窗口" : "Unknown window");
   const lines = [];
 
   if (hook) {
+    const rawSt = String(hook.status || "blocked").toLowerCase();
+    const stDisp = zh ? (HOOK_STATUS_ZH[rawSt] ?? rawSt.toUpperCase()) : rawSt.toUpperCase();
+    const exitPart = hook.exitCode != null ? (zh ? ` · 退出码 ${hook.exitCode}` : ` · exit ${hook.exitCode}`) : "";
     lines.push(`Hook: ${hook.hook || "hook"} (${hook.event || "Hook"})`);
-    lines.push(`${zh ? "状态" : "Status"}: ${String(hook.status || "blocked").toUpperCase()}${hook.ms != null ? ` · ${hook.ms}ms` : ""}${hook.exitCode != null ? ` · exit ${hook.exitCode}` : ""}`);
+    lines.push(`${zh ? "状态" : "Status"}: ${stDisp}${hook.ms != null ? ` · ${hook.ms}ms` : ""}${exitPart}`);
     if (hook.at ?? hook.ts) lines.push(`${zh ? "时间" : "Time"}: ${fmtTime(hook.at ?? hook.ts)}`);
     lines.push(`${zh ? "窗口" : "Window"}: ${winLabel}${address ? ` (${address})` : ""}`);
     if (hook.cwd) lines.push(`${zh ? "目录" : "CWD"}: ${hook.cwd}`);
     if (hook.cmd) lines.push(`${zh ? "命令" : "Command"}: ${hook.cmd}`);
-    if (hook.detail) lines.push(`${zh ? "说明" : "Detail"}: ${hook.detail}`);
+    if (hook.detail) lines.push(`${zh ? "说明" : "Detail"}: ${hookDetailDisp(hook.detail, zh)}`);
   } else {
     lines.push(`${zh ? "窗口" : "Window"}: ${winLabel}${address ? ` (${address})` : ""}`);
     if (who?.program) lines.push(`${zh ? "程序" : "Program"}: ${who.program}`);
@@ -236,7 +404,7 @@ export function formatHelpLog({ address, who, read, hook, lang = "en" }) {
     blocks.push(`--- ${zh ? "终端日志" : "screen log"} ---\n${hook.log}`);
   }
   if (!blocks.length && read?.error) {
-    blocks.push(`--- error ---\n${read.error}`);
+    blocks.push(`--- ${zh ? "错误" : "error"} ---\n${read.error}`);
   }
 
   const plain = blocks.length ? `${lines.join("\n")}\n\n${blocks.join("\n\n")}` : lines.join("\n");

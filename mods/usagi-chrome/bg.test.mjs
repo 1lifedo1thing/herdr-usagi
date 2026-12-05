@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SCENES, BG_BLUR_RANGE } from "./scenes.js";
-import { BLUR_RANGE, SCENE_RE, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
+import { BLUR_RANGE, SCENE_RE, UI_FONT_RE, uiFontValue, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -65,7 +65,18 @@ test("paintLayout switches 0% -> 35% -> 85% -> another scene -> 0% cleanly on re
   const backCrisp = paintLayout(blur85Cove, meadow, SCENES, 0);
   assert.ok(backCrisp.includes('"image": "backgrounds/usagi-pixel-starry-meadow.png"'));
   assert.ok(backCrisp.includes(meadow.colors.accent));
+  assert.ok(backCrisp.includes('"ui_font": "Galmuri11"'));
   assert.doesNotThrow(() => JSON.parse(backCrisp), "painted layout must remain valid JSON");
+
+  assert.equal(uiFontValue(false, "macos"), "Galmuri11");
+  assert.equal(uiFontValue(true, "macos"), ".SystemUIFont");
+  assert.equal(uiFontValue(true, "windows"), "Segoe UI");
+  const normalMac = paintLayout(backCrisp, meadow, SCENES, 0, true, "macos");
+  assert.ok(UI_FONT_RE.test(normalMac));
+  assert.ok(normalMac.includes('"ui_font": ".SystemUIFont"'));
+  assert.doesNotThrow(() => JSON.parse(normalMac), "normal-font layout must remain valid JSON");
+  const backPixel = paintLayout(normalMac, meadow, SCENES, 0, false, "macos");
+  assert.ok(backPixel.includes('"ui_font": "Galmuri11"'));
 });
 
 test("blur.py generates valid PNGs via both fast backend and zero-dependency --stdlib fallback", () => {

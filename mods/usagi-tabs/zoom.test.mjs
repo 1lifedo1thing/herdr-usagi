@@ -7,6 +7,7 @@ import {
   zoomTone,
   zoomCopy,
   hudPlacement,
+  drawerPlacement,
   HUD_W,
   HUD_H,
 } from "./zoom.js";
@@ -83,6 +84,21 @@ test("hudPlacement anchors cleanly to top-right and shifts below Windows control
 
   const tiny = hudPlacement({ viewportW: 200, viewportH: 200, zoom: 2.0, hasWindowButtons: false });
   assert.ok(tiny.x >= 12 && tiny.y >= 12);
+
+  const drawer = drawerPlacement({ viewportW: 1600, viewportH: 1000, zoom: 1.0 });
+  assert.equal(drawer.y, 62);
+  assert.ok(drawer.width >= 620 && drawer.width <= 860);
+  assert.equal(drawer.x + drawer.width, 1600 - 8);
+
+  const drawerOut = drawerPlacement({ viewportW: 1440, viewportH: 900, zoom: 0.8 });
+  assert.ok(drawerOut.x >= 8 && drawerOut.x + drawerOut.width * 0.8 <= 1440, "0.8x zoom must stay flush inside viewport");
+  const drawerIn = drawerPlacement({ viewportW: 1440, viewportH: 900, zoom: 1.25 });
+  assert.ok(drawerIn.x >= 8 && Math.abs((drawerIn.x + drawerIn.width * 1.25) - (1440 - 8)) <= 2, "1.25x zoom must dock flush to right edge");
+  assert.equal(drawer.x + drawer.width, 1600 - 8);
+
+  const narrowDrawer = drawerPlacement({ viewportW: 540, viewportH: 700, zoom: 1.0 });
+  assert.ok(narrowDrawer.x >= 8);
+  assert.ok(narrowDrawer.x + narrowDrawer.width <= 540);
 });
 
 console.log(`all passed (${ok})`);

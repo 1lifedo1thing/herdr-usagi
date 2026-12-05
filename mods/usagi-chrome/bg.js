@@ -8,6 +8,12 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Matches crisp 2560x1440 PNGs, dynamic on-demand blurred cache PNGs under backgrounds/.usagi-blur/,
 // and any legacy backgrounds/blur/*-soft|strong.jpg so toggling blur or stepping scenes never locks out updates.
 export const SCENE_RE = /"image":\s*"backgrounds\/(?:\.usagi-blur\/usagi-pixel-[a-z-]+-b\d{1,3}\.png|blur\/usagi-pixel-[a-z-]+-(?:soft|strong)\.jpg|usagi-pixel-[a-z-]+\.png)"/;
+export const UI_FONT_RE = /"ui_font":\s*"[^"]*"/;
+
+export function uiFontValue(normalFont = false, plat = "macos") {
+  if (!normalFont) return "Galmuri11";
+  return plat === "windows" ? "Segoe UI" : plat === "macos" ? ".SystemUIFont" : "sans-serif";
+}
 
 export function normalizeBlur(raw) {
   if (typeof raw === "string") {
@@ -33,7 +39,7 @@ export function scenePath(sc, blur = 0) {
 
 const oneLine = (o) => `{ ${Object.entries(o).map(([k, v]) => `"${k}": "${v}"`).join(", ")} }`;
 
-export function paintLayout(text, sc, scenes, blur = 0) {
+export function paintLayout(text, sc, scenes, blur = 0, normalFont = false, plat = "macos") {
   const count = (s) => Object.values(s.layout).filter((c) => text.toLowerCase().includes(`"${c.toLowerCase()}"`)).length;
   const from = scenes.reduce((best, s) => (count(s) > count(best) ? s : best), scenes[0]);
   let out = text;
@@ -55,5 +61,9 @@ export function paintLayout(text, sc, scenes, blur = 0) {
   const colors = `"colors": ${oneLine(sc.colors)}`;
   if (/"colors":\s*\{[^{}]*\}/.test(out)) out = out.replace(/"colors":\s*\{[^{}]*\}/, colors);
   else out = out.replace(/^([ \t]*)"theme":\s*"[^"]*",[ \t]*$/m, (line, indent) => `${line}\n${indent}${colors},`);
-  return out.replace(SCENE_RE, `"image": "${scenePath(sc, blur)}"`);
+  out = out.replace(SCENE_RE, `"image": "${scenePath(sc, blur)}"`);
+  if (UI_FONT_RE.test(out)) {
+    out = out.replace(UI_FONT_RE, `"ui_font": "${uiFontValue(Boolean(normalFont), plat)}"`);
+  }
+  return out;
 }

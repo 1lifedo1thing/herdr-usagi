@@ -2,8 +2,13 @@
 // with crisp pixel vendor icons.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared, checking } from "herdr";
+import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared, home, checking } from "herdr";
 import { agentRows, MOST_LEFT } from "./accounts.js";
+
+const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
 
 const KNOWN = "new-menu.agents";
 const PIXEL_ICON = {
@@ -81,13 +86,14 @@ export default class UsagiNewMenu extends View {
       .text_color(enabled ? t.foreground : t.dim).when(enabled, el => el.hover(s => s.bg(t.selected)))
       .when(Boolean(tip), el => el.tooltip(tip))
       .on_click(() => { if (enabled) { closeOverlay(props().overlay); action(); } })
-      .child(icon).child(div().flex_1().min_w(0).truncate().child(name))
-      .when(Boolean(note), el => el.child(div().flex_none().px(4).border(1).border_color(t.accent).font_family("Galmuri9").text_size(10).text_color(t.accent).child(note)))
-      .child(div().flex_none().font_family("Galmuri9").text_size(10).text_color(t.dim).child(hint));
+      .child(icon).child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", name)).child(name))
+      .when(Boolean(note), el => el.child(div().flex_none().px(4).border(1).border_color(t.accent).font_family(uiFont("Galmuri9", note)).text_size(10).line_height(1.15).text_color(t.accent).child(note)))
+      .child(div().flex_none().font_family(uiFont("Galmuri9", hint)).text_size(10).line_height(1.15).text_color(t.dim).child(hint));
   }
 
   render() {
     const t = theme();
+    const zh = shared("usagi.prefs")?.lang === "zh-CN";
     const space = spaces().find(s => s.active);
     const installed = this.agents.filter(a => a.installed);
     const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
@@ -95,13 +101,39 @@ export default class UsagiNewMenu extends View {
     const rows = agentRows(choices, accounts, this.sample?.best ?? shared("usage.roomiest"));
     const startable = rows.filter(r => r.installed);
     const start = (r) => run("tab.new", { name: r.tab, space: space?.id, argv: r.run });
-    const tipOf = (r) => (r.account ? `${r.agent} · ${r.account}${r.most ? `\n${r.why ?? "Most left: start new work here"}` : ""}` : null);
+    const localizeWhy = (text) => {
+      const s = String(text ?? "");
+      if (!zh || !s) return s;
+      let m = s.match(/^(.+?):\s*(\d+)%\s+left resets in\s+(\d+)([mhd])\s*—\s*spend it first$/);
+      if (m) {
+        const unit = m[4] === "m" ? "分钟" : m[4] === "h" ? "小时" : "天";
+        return `${m[1]}：剩余 ${m[2]}% 将在 ${m[3]}${unit}后重置 — 建议优先使用`;
+      }
+      m = s.match(/^(.+?):\s*most left \((\d+)%\)$/);
+      if (m) return `${m[1]}：当前余量最多（剩余 ${m[2]}%）`;
+      m = s.match(/^(.+?):\s*every account is near a limit; most left here \((\d+)%\)$/);
+      if (m) return `${m[1]}：各账号均接近上限，此账号余量最多（剩余 ${m[2]}%）`;
+      return s;
+    };
+    const noteText = (r) => {
+      if (!r.most) return null;
+      const raw = r.note ?? MOST_LEFT;
+      if (!zh) return raw;
+      if (raw === "spend first") return "优先消耗";
+      if (raw === "near limit") return "接近上限";
+      if (raw === MOST_LEFT) return "余量最多";
+      return raw;
+    };
+    const tipOf = (r) => (r.account
+      ? `${r.agent} · ${r.account}${r.most ? `\n${r.why ? localizeWhy(r.why) : (zh ? "余量最多：推荐在此开启新任务" : "Most left: start new work here")}` : ""}`
+      : null);
     const iconOf = (r) => {
       const baseKey = String(r.key ?? "").split(":")[0].toLowerCase();
       const px = PIXEL_ICON[baseKey];
       if (px) return image(px).size(16).flex_none();
       return r.tint ? svg(r.icon).size(14).text_color(t.foreground) : image(r.icon).size(14);
     };
+    const startHead = zh ? "启动 Agent" : "Start an agent";
     return v_flex().min_h(0).w_full().h(Math.min(539, 167 + Math.max(1, rows.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12)
       .id("new-menu").track_focus(this.handle)
       .on_key_down((e) => {
@@ -111,18 +143,23 @@ export default class UsagiNewMenu extends View {
         closeOverlay(props().overlay);
         start(r);
       })
-      .child(this.row("terminal", image("mods/usagi-chrome/icons/agents/shell.svg").size(16).flex_none(), "Terminal", () => run("tab.new", { space: space?.id }), shortcut("tab.new")))
-      .child(div().px(9).pt(8).pb(4).font_family("Galmuri9").text_size(10).text_color(t.dim).child("Start an agent"))
+      .child(this.row("terminal", image("mods/usagi-chrome/icons/agents/shell.svg").size(16).flex_none(), zh ? "终端" : "Terminal", () => run("tab.new", { space: space?.id }), shortcut("tab.new")))
+      .child(div().px(9).pt(8).pb(4).font_family(uiFont("Galmuri9", startHead)).text_size(10).text_color(t.dim).child(startHead))
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar()
         .children(rows.map((r) => {
           const n = startable.indexOf(r);
           return this.row(r.key, iconOf(r), r.name,
-            () => start(r), r.installed ? (n >= 0 && n < 9 ? String(n + 1) : "") : "not installed", r.installed, r.most ? r.note ?? MOST_LEFT : null, tipOf(r));
+            () => start(r), r.installed ? (n >= 0 && n < 9 ? String(n + 1) : "") : (zh ? "未安装" : "not installed"), r.installed, noteText(r), tipOf(r));
         }))
-        .when(this.failed || this.agents.length === 0, el => el.child(div().px(9).py(6).text_color(t.dim).child(this.failed ? "Could not check installed agents" : "Checking installed agents…"))))
+        .when(this.failed || this.agents.length === 0, el => {
+          const msg = this.failed
+            ? (zh ? "无法检测已安装的 Agent" : "Could not check installed agents")
+            : (zh ? "正在检测已安装的 Agent…" : "Checking installed agents…");
+          return el.child(div().px(9).py(6).font_family(uiFont("Galmuri9", msg)).text_color(t.dim).child(msg));
+        }))
       .child(div().h(1).mx(4).my(5).bg(t.border))
-      .child(this.row("space", svg("mods/usagi-chrome/icons/plus.svg").size(14).text_color(t.accent), "New space", () => run("space.new"), shortcut("space.new")))
-      .child(this.row("worktree", svg("mods/usagi-chrome/icons/branch.svg").size(14).text_color(t.muted), "New worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 460, height: 280, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "new" } }), "", Boolean(space)))
-      .child(this.row("worktree-open", svg("mods/usagi-chrome/icons/branch.svg").size(14).text_color(t.muted), "Open worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "", Boolean(space)));
+      .child(this.row("space", svg("mods/usagi-chrome/icons/plus.svg").size(14).text_color(t.accent), zh ? "新建空间" : "New space", () => run("space.new"), shortcut("space.new")))
+      .child(this.row("worktree", svg("mods/usagi-chrome/icons/branch.svg").size(14).text_color(t.muted), zh ? "新建工作树…" : "New worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 460, height: 280, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "new" } }), "", Boolean(space)))
+      .child(this.row("worktree-open", svg("mods/usagi-chrome/icons/branch.svg").size(14).text_color(t.muted), zh ? "打开工作树…" : "Open worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "", Boolean(space)));
   }
 }

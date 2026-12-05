@@ -60,10 +60,10 @@ test("formatHookLog defaults to pure English (zero stray CJK), preserves literal
     stdout: "line1\n  <tag>&ok\n```js\nconst x = 1;\n```",
     stderr: "ERR: check failed",
   };
-  const en = formatHookLog(ev, { name: "Usagi", where: "shmily › Tab 1" }, "en");
+  const en = formatHookLog(ev, { name: "Usagi", where: "demo › Tab 1" }, "en");
   assert.match(en.plain, /Hook: discipline-stop \(Stop\)/);
   assert.match(en.plain, /Status: BLOCKED · 42ms · exit 2/);
-  assert.match(en.plain, /Window: Usagi · shmily › Tab 1 \(t2j\)/);
+  assert.match(en.plain, /Window: Usagi · demo › Tab 1 \(t2j\)/);
   assert.match(en.plain, /--- stdout ---/);
   assert.match(en.plain, /  <tag>&ok/);
   assert.match(en.plain, /--- stderr ---/);
@@ -72,8 +72,9 @@ test("formatHookLog defaults to pure English (zero stray CJK), preserves literal
   const emptyEn = formatHookLog({ hook: "h", event: "Stop", status: "allow", at: 1700000000000 }, null, "en");
   assert.doesNotMatch(emptyEn.plain, /[\u4e00-\u9fff]/, "English empty fallback must not contain stray CJK");
 
-  const zh = formatHookLog({ hook: "h", event: "Stop", status: "allow", at: 1700000000000 }, null, "zh-CN");
-  assert.match(zh.plain, /状态: ALLOW/);
+  const zh = formatHookLog({ hook: "h", event: "Stop", status: "allow", exitCode: 0, at: 1700000000000 }, { name: "Usagi", zh: "乌萨奇", where: "demo · 1" }, "zh-CN");
+  assert.match(zh.plain, /状态: 已放行 · 退出码 0/);
+  assert.match(zh.plain, /窗口: 乌萨奇 · demo · 1/);
   assert.match(zh.plain, /未捕获到额外/);
 
   const parsed = JSON.parse(en.rawJson);

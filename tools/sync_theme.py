@@ -226,7 +226,9 @@ def render_prefs_schema(man, pals):
         + f"export const SCENE_LIST = Object.freeze({json.dumps(scenes, ensure_ascii=False, indent=2)});\n"
         + f"export const LEGACY_SCENES = Object.freeze({json.dumps(legacy_scenes, ensure_ascii=False)});\n"
         + f"export const VALID_LANGS = Object.freeze({json.dumps(ps['validLangs'], ensure_ascii=False)});\n"
+        + f"export const VALID_QUOTA_DISPLAY_MODES = Object.freeze({json.dumps(ps['validQuotaDisplayModes'], ensure_ascii=False)});\n"
         + f"export const BG_BLUR_RANGE = Object.freeze({json.dumps(ps['bgBlurRange'], ensure_ascii=False)});\n"
+        + f"export const QUOTA_PROVIDER_KEYS = Object.freeze({json.dumps(ps['quotaProviderKeys'], ensure_ascii=False)});\n"
         + f"export const HISTORY_TAB_KEYS = Object.freeze({json.dumps(ps['historyTabKeys'], ensure_ascii=False)});\n"
         + f"export const DEFAULT_PREFS = Object.freeze({json.dumps(ps['defaults'], ensure_ascii=False, indent=2)});\n"
         + f"export const GROUPS = Object.freeze({json.dumps(groups, ensure_ascii=False, indent=2)});\n"
@@ -234,6 +236,7 @@ def render_prefs_schema(man, pals):
         + f"export const LEGACY_CHARACTERS = Object.freeze({json.dumps(man.get('legacyCharacters', {}), ensure_ascii=False)});\n"
         + "const VALID_SCENE_SET = new Set(SCENE_LIST.map((s) => s.id));\n"
         + "const VALID_LANG_SET = new Set(VALID_LANGS);\n"
+        + "const VALID_QUOTA_MODE_SET = new Set(VALID_QUOTA_DISPLAY_MODES);\n"
         + "const VALID_CHAR_SET = new Set(ROSTER_META.map((c) => c.id));\n"
         + 'const LEGACY_BLUR_PCT = Object.freeze({ off: 0, soft: 35, strong: 80 });\n'
         + "export function normalizeProtagonist(raw) {\n"
@@ -251,6 +254,18 @@ def render_prefs_schema(man, pals):
         + '  if (typeof raw !== "number" || !Number.isFinite(raw)) return DEFAULT_PREFS.bgBlur;\n'
         + "  return Math.max(BG_BLUR_RANGE.min, Math.min(BG_BLUR_RANGE.max, Math.round(raw)));\n"
         + "}\n"
+        + "export function normalizeQuotaDisplayMode(raw) {\n"
+        + '  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";\n'
+        + "  return VALID_QUOTA_MODE_SET.has(clean) ? clean : DEFAULT_PREFS.quotaDisplayMode;\n"
+        + "}\n"
+        + "export function normalizeQuotaProviders(raw) {\n"
+        + '  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};\n'
+        + "  const out = {};\n"
+        + "  for (const k of QUOTA_PROVIDER_KEYS) {\n"
+        + '    out[k] = typeof src[k] === "boolean" ? src[k] : DEFAULT_PREFS.quotaProviders[k];\n'
+        + "  }\n"
+        + "  return out;\n"
+        + "}\n"
         + "export function normalizePrefs(raw) {\n"
         + '  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};\n'
         + '  const bool = (k) => (typeof src[k] === "boolean" ? src[k] : DEFAULT_PREFS[k]);\n'
@@ -259,21 +274,37 @@ def render_prefs_schema(man, pals):
         + '  const lang = typeof src.lang === "string" && VALID_LANG_SET.has(src.lang) ? src.lang : DEFAULT_PREFS.lang;\n'
         + "  const protagonist = normalizeProtagonist(src.protagonist);\n"
         + "  const bgBlur = normalizeBgBlur(src.bgBlur);\n"
+        + "  const quotaDisplayMode = normalizeQuotaDisplayMode(src.quotaDisplayMode);\n"
+        + "  const quotaProviders = normalizeQuotaProviders(src.quotaProviders);\n"
         + "  return {\n"
         + "    lang,\n"
         + "    protagonist,\n"
+        + '    quotaPanel: bool("quotaPanel"),\n'
+        + "    quotaDisplayMode,\n"
+        + "    quotaProviders,\n"
         + '    historyMenu: bool("historyMenu"),\n'
         + '    historyFoldButton: bool("historyFoldButton"),\n'
         + '    herdrTab: bool("herdrTab"),\n'
         + '    claudeTab: bool("claudeTab"),\n'
         + '    codexTab: bool("codexTab"),\n'
+        + '    antigravityTab: bool("antigravityTab"),\n'
+        + '    piTab: bool("piTab"),\n'
+        + '    opencodeTab: bool("opencodeTab"),\n'
+        + '    geminiTab: bool("geminiTab"),\n'
+        + '    kimiTab: bool("kimiTab"),\n'
+        + '    copilotTab: bool("copilotTab"),\n'
         + '    hooksTab: bool("hooksTab"),\n'
         + '    hookEffects: bool("hookEffects"),\n'
         + '    hookStageCutin: bool("hookStageCutin"),\n'
         + '    hookPaneFlash: bool("hookPaneFlash"),\n'
+        + '    normalFont: bool("normalFont"),\n'
         + "    scene,\n"
         + "    bgBlur,\n"
         + "  };\n"
+        + "}\n"
+        + "export function hasBottomPanel(raw) {\n"
+        + "  const p = normalizePrefs(raw);\n"
+        + "  return Boolean(p.quotaPanel || p.historyMenu || p.hooksTab);\n"
         + "}\n"
     )
 
@@ -288,6 +319,10 @@ def build_targets():
     with open(party_lib_path, "r", encoding="utf-8") as fh:
         party_lib = fh.read()
 
+    help_dismiss_path = os.path.join(REPO_ROOT, "mods", "usagi-party", "help-dismiss.js")
+    with open(help_dismiss_path, "r", encoding="utf-8") as fh:
+        help_dismiss = fh.read()
+
     targets = {
         "mods/usagi-chrome/scenes.js": render_chrome_scenes(man, pals),
         "mods/usagi-party/manifest-data.js": manifest_data,
@@ -297,6 +332,14 @@ def build_targets():
         "mods/usagi-pane/lib.js": party_lib,
         "mods/usagi-tabs/lib.js": party_lib,
         "mods/usagi-chronicle/lib.js": party_lib,
+        "mods/usagi-help/help-dismiss.js": help_dismiss,
+        "mods/usagi-pane/help-dismiss.js": help_dismiss,
+        "mods/usagi-tabs/help-dismiss.js": help_dismiss,
+        "mods/usagi-spaces/help-dismiss.js": help_dismiss,
+        "mods/usagi-chronicle/help-dismiss.js": help_dismiss,
+        "mods/usagi-hooks/help-dismiss.js": help_dismiss,
+        "mods/usagi-agent-sessions/help-dismiss.js": help_dismiss,
+        "mods/usagi-session-tabs/help-dismiss.js": help_dismiss,
         "mods/usagi-help/party.js": render_help_party(man),
         "mods/usagi-hooks/roster-data.js": render_hooks_roster(man),
         "mods/usagi-settings/prefs-schema.js": prefs_schema,

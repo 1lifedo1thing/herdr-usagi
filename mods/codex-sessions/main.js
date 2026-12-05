@@ -11,6 +11,12 @@ const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "
 const PY = () => (platform() === "windows" ? "python" : "python3");
 const iconMod = () => props()?.icons ?? (shared("layout") === "usagi-pixel" ? "usagi-chrome" : "pixel-chrome");
 const agentIconMod = () => props()?.icons ?? "usagi-chrome";
+const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+const useNormalFont = () => shared("layout") === "usagi-pixel" && Boolean(shared("usagi.prefs")?.normalFont);
+const isUsagiZh = () => shared("layout") === "usagi-pixel" && shared("usagi.prefs")?.lang === "zh-CN";
+const GROUP_ZH = { Pinned: "已置顶", Today: "今天", Yesterday: "昨天", "Last 7 days": "近 7 天", "Last 30 days": "近 30 天", Older: "更早", "Not sorted": "未分类", Hidden: "已隐藏" };
+const groupDisp = (label, zh) => (zh ? (GROUP_ZH[label] ?? label) : label);
 
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
 
@@ -59,17 +65,19 @@ function openTab(tab, key) {
   if (name && sortedSpaces().some((s) => s.name === name)) return run("space.new", { name, folder: tab.folder, tab: tab.name, argv: tab.argv });
   return run("tab.new", tab);
 }
-function spaceGroup(key) {
+function spaceGroup(key, zh = isUsagiZh()) {
   const mine = (shared(ASSIGN) ?? {})[key];
   const auto = shared(SPACES)?.map?.[key] ?? null;
   const now = mine ?? auto;
   const items = sortedSpaces().map((s) => ({
     label: s.name,
-    note: s.name === now ? (mine ? "Here now · your pick" : "Here now · sorted by its words") : s.about,
+    note: s.name === now
+      ? (mine ? (zh ? "当前所在 · 手动指定" : "Here now · your pick") : (zh ? "当前所在 · 按内容自动归类" : "Here now · sorted by its words"))
+      : s.about,
     action: s.name === now ? null : { assign: { key, space: s.name } },
   }));
-  if (mine) items.push({ label: "Sort by its words", note: auto ? `That gives ${auto}` : "That leaves it unsorted", action: { assign: { key, space: null } } });
-  return { label: "Space", items };
+  if (mine) items.push({ label: zh ? "恢复按内容自动归类" : "Sort by its words", note: auto ? (zh ? `将归入「${auto}」` : `That gives ${auto}`) : (zh ? "将归为未分类" : "That leaves it unsorted"), action: { assign: { key, space: null } } });
+  return { label: zh ? "归属空间" : "Space", items };
 }
 
 function find(node, id) {
@@ -99,10 +107,10 @@ function group(ms, now) {
 // The date filter under the header keeps whole date groups, so it agrees with their headers.
 // Pinned threads and ones open in a Herdr tab show under every filter. The pick is kept in localStorage.
 const FILTERS = [
-  { id: "all", label: "All", tip: "All sessions", keep: () => true },
-  { id: "7d", label: "7d", tip: "Last 7 days", empty: "in the last 7 days", keep: (g) => g === "Today" || g === "Yesterday" || g === "Last 7 days" },
-  { id: "30d", label: "30d", tip: "Last 30 days", empty: "in the last 30 days", keep: (g) => g !== "Older" },
-  { id: "older", label: "Older", tip: "Older than 30 days", empty: "older than 30 days", keep: (g) => g === "Older" },
+  { id: "all", label: "All", labelZh: "全部", tip: "All sessions", tipZh: "全部会话", keep: () => true },
+  { id: "7d", label: "7d", labelZh: "7天", tip: "Last 7 days", tipZh: "近 7 天", empty: "in the last 7 days", emptyZh: "近 7 天暂无会话。", keep: (g) => g === "Today" || g === "Yesterday" || g === "Last 7 days" },
+  { id: "30d", label: "30d", labelZh: "30天", tip: "Last 30 days", tipZh: "近 30 天", empty: "in the last 30 days", emptyZh: "近 30 天暂无会话。", keep: (g) => g !== "Older" },
+  { id: "older", label: "Older", labelZh: "更早", tip: "Older than 30 days", tipZh: "30 天以前", empty: "older than 30 days", emptyZh: "30 天以前暂无会话。", keep: (g) => g === "Older" },
 ];
 function savedFilter() {
   try {
@@ -113,12 +121,12 @@ function savedFilter() {
   }
 }
 
-function ago(ms) {
+function ago(ms, zh = false) {
   const m = Math.floor(ms / 60000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
+  if (m < 1) return zh ? "刚刚" : "now";
+  if (m < 60) return zh ? `${m}分` : `${m}m`;
   const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+  return h < 24 ? (zh ? `${h}时` : `${h}h`) : (zh ? `${Math.floor(h / 24)}天` : `${Math.floor(h / 24)}d`);
 }
 
 // Another account keeps its own login but reads this account's threads from its databases
@@ -150,18 +158,23 @@ const DELETED = "sessions.deleted";
 const deletedKeys = () => new Set(shared(DELETED) ?? []);
 // "Delete…": asks first; session-menu's forget.py removes it (Claude: to the Recycle Bin; Codex:
 // its own delete, for good). Not while it's open somewhere.
-function deleteItem(kind, id, title, home, openWhere) {
-  if (openWhere) return { label: "Delete…", note: `Open ${openWhere}: close it first`, action: null };
+function deleteItem(kind, id, title, home, openWhere, zh = isUsagiZh()) {
+  if (openWhere) return { label: zh ? "删除…" : "Delete…", note: zh ? `当前已在${openWhere}中打开：请先关闭` : `Open ${openWhere}: close it first`, action: null };
   const claude = kind === "claude";
+  const bin = platform() === "macos" ? "废纸篓" : "回收站";
   return {
-    label: "Delete…",
-    note: claude ? "Its conversation goes to the Recycle Bin" : "Codex deletes it for good",
+    label: zh ? "删除…" : "Delete…",
+    note: claude ? (zh ? `会话记录将移入${bin}` : "Its conversation goes to the Recycle Bin") : (zh ? "Codex 将永久删除该记录" : "Codex deletes it for good"),
     action: {
       confirm: {
-        heading: claude ? "Delete this Claude session?" : "Delete this Codex task?",
-        body: `‘${title || "(untitled)"}’ leaves every list, and ${claude ? "its conversation goes to the Recycle Bin" : "Codex deletes its history for good"}.`,
-        hint: claude ? "Its working folder stays. The Claude desktop app may list it until it restarts." : "Its working folder stays. Sub-agent tasks it started go too.",
-        actions: [{ label: "Cancel", action: null }, { label: "Delete", primary: true, danger: true, action: { forget: { kind, id, home, title } } }],
+        heading: claude ? (zh ? "删除这条 Claude 会话？" : "Delete this Claude session?") : (zh ? "删除这条 Codex 任务？" : "Delete this Codex task?"),
+        body: zh
+          ? `「${title || "（无标题）"}」将从所有列表移除，且${claude ? `对话记录会移入${bin}` : "Codex 会永久删除其历史记录"}。`
+          : `‘${title || "(untitled)"}’ leaves every list, and ${claude ? "its conversation goes to the Recycle Bin" : "Codex deletes its history for good"}.`,
+        hint: claude
+          ? (zh ? "工作目录会保留。Claude 桌面端可能在重启前仍显示该记录。" : "Its working folder stays. The Claude desktop app may list it until it restarts.")
+          : (zh ? "工作目录会保留。它派生的子 Agent 任务也会一并移除。" : "Its working folder stays. Sub-agent tasks it started go too."),
+        actions: [{ label: zh ? "取消" : "Cancel", action: null }, { label: zh ? "删除" : "Delete", primary: true, danger: true, action: { forget: { kind, id, home, title } } }],
       },
     },
   };
@@ -267,23 +280,28 @@ export default class CodexSessions extends View {
   // What opening the thread with an account does: go to its tab, ask first, or open it.
   // This account's Codex checks the app's lock itself; another one can't see it, so we ask.
   action(s, account) {
+    const zh = isUsagiZh();
     const k = terminalFor(s, terminals());
     const a = k && agents().find((a) => a.address === k.address);
     if (a) return { focus: a.pane };
-    if (!s.folder) return { problem: `Working folder is missing: ${s.cwd ?? ""}` };
+    if (!s.folder) return { problem: zh ? `工作目录不存在：${s.cwd ?? ""}` : `Working folder is missing: ${s.cwd ?? ""}` };
     const key = `codex:${s.id}`;
     const name = account.main ? s.title : `${s.title} · ${account.name}`;
     const tab = { name, folder: s.cwd, argv: argvFor(s, account, this.home) };
     if (account.main || !s.open) return { tab, key };
     return {
       confirm: {
-        heading: "Task open somewhere else",
-        body: `‘${s.title}’ is open in the desktop app or another terminal. ${account.name} can't tell, so using both in turn can mix up the history.`,
-        hint: "Continue: stop typing in the other place. Copy: forks into a new task, so neither affects the other.",
+        heading: zh ? "任务已在别处打开" : "Task open somewhere else",
+        body: zh
+          ? `「${s.title}」已在桌面端或其他终端中打开。${account.name} 无法感知其占用，两边交替操作可能弄乱记录。`
+          : `‘${s.title}’ is open in the desktop app or another terminal. ${account.name} can't tell, so using both in turn can mix up the history.`,
+        hint: zh
+          ? "继续：请先停止在别处输入。打开副本：分支出一条新任务，两边互不影响。"
+          : "Continue: stop typing in the other place. Copy: forks into a new task, so neither affects the other.",
         actions: [
-          { label: "Cancel", action: null },
-          { label: "Open a copy", action: { tab: { name: `${name} (copy)`, folder: s.cwd, argv: argvFor(s, account, this.home, "fork") }, key } },
-          { label: `Continue as ${account.name}`, primary: true, action: { tab, key } },
+          { label: zh ? "取消" : "Cancel", action: null },
+          { label: zh ? "打开副本" : "Open a copy", action: { tab: { name: `${name} ${zh ? "(副本)" : "(copy)"}`, folder: s.cwd, argv: argvFor(s, account, this.home, "fork") }, key } },
+          { label: zh ? `以 ${account.name} 继续` : `Continue as ${account.name}`, primary: true, action: { tab, key } },
         ],
       },
     };
@@ -291,7 +309,8 @@ export default class CodexSessions extends View {
 
   // The panel does the simple ones itself; a question goes to the session-menu dialog.
   perform(action) {
-    if (action.problem) return notify({ title: "Can't open this task", body: action.problem, level: "warning" });
+    const zh = isUsagiZh();
+    if (action.problem) return notify({ title: zh ? "无法打开此任务" : "Can't open this task", body: action.problem, level: "warning" });
     if (action.focus) return run("pane.focus", { pane: action.focus });
     if (action.tab) return openTab(action.tab, action.key);
     openOverlay({ mod: "session-menu", kind: "dialog", width: 420, height: 236, props: { confirm: action.confirm } });
@@ -302,17 +321,18 @@ export default class CodexSessions extends View {
   }
 
   menu(s) {
+    const zh = isUsagiZh();
     const usable = (action) => (action.problem ? null : action);
     const mail = (a) => a.email || "";
     const model = (a) => (a.main || !a.models?.length || a.models.includes(s.model) ? s.model : a.best) ?? "";
     const groups = [{
-      label: "Continue with a Codex account",
+      label: zh ? "使用 Codex 账号继续" : "Continue with a Codex account",
       items: this.accounts.map((a) => ({ label: a.name, note: `${mail(a)} · ${model(a)}`, action: usable(this.action(s, a)) })),
     }];
     const claude = shared("sessions.claude");
     if (s.folder && claude?.accounts?.length) {
       groups.push({
-        label: s.link ? "Hand over to Claude · continue the paired session" : "Hand over to Claude · as a new session",
+        label: s.link ? (zh ? "转交 Claude · 继续已关联会话" : "Hand over to Claude · continue the paired session") : (zh ? "转交 Claude · 作为新会话开启" : "Hand over to Claude · as a new session"),
         items: claude.accounts.map((a) => ({
           label: a.name,
           note: mail(a),
@@ -322,13 +342,13 @@ export default class CodexSessions extends View {
     }
     const hidden = (shared(HIDDEN) ?? []).includes(s.id);
     groups.push({
-      label: "List",
+      label: zh ? "列表" : "List",
       items: [hidden
-        ? { label: "Show again", note: "Back from Hidden to its place", action: { hide: { key: HIDDEN, id: s.id, hidden: false } } }
-        : { label: "Hide from panel", note: "Collects it under 'Hidden' at the bottom", action: { hide: { key: HIDDEN, id: s.id, hidden: true } } },
-        deleteItem("codex", s.id, s.title, s.home || this.home, terminalFor(s, terminals()) ? "in a Herdr tab" : s.open ? "elsewhere (desktop app or a terminal)" : null)],
+        ? { label: zh ? "恢复显示" : "Show again", note: zh ? "从「已隐藏」移回原列表" : "Back from Hidden to its place", action: { hide: { key: HIDDEN, id: s.id, hidden: false } } }
+        : { label: zh ? "从面板隐藏" : "Hide from panel", note: zh ? "折叠到底部的「已隐藏」分组" : "Collects it under 'Hidden' at the bottom", action: { hide: { key: HIDDEN, id: s.id, hidden: true } } },
+        deleteItem("codex", s.id, s.title, s.home || this.home, terminalFor(s, terminals()) ? (zh ? " Herdr 标签页" : "in a Herdr tab") : s.open ? (zh ? "别处（桌面端或其他终端）" : "elsewhere (desktop app or a terminal)") : null, zh)],
     });
-    if (sortedSpaces().length) groups.push(spaceGroup(`codex:${s.id}`));
+    if (sortedSpaces().length) groups.push(spaceGroup(`codex:${s.id}`, zh));
     const rows = groups.reduce((n, g) => n + g.items.length, 0);
     openOverlay({ mod: "session-menu", kind: "popup", width: 320, height: 40 + groups.length * 26 + rows * 32, props: { menu: { title: s.title, groups } } });
   }
@@ -336,6 +356,9 @@ export default class CodexSessions extends View {
   render(cx) {
     const t = theme();
     const pixel = Boolean(props()?.pixel ?? (shared("layout") === "frieren-pixel" || shared("layout") === "usagi-pixel"));
+    const zh = isUsagiZh();
+    const pixelFont = pixel && !useNormalFont();
+    const labelFont = (el, text) => (pixel ? el.when(useNormalFont() || CJK_RE.test(String(text ?? "")), (d) => d.font_family(NORMAL_FONT())).when(pixelFont && !CJK_RE.test(String(text ?? "")), (d) => d.font_family("Galmuri9")) : el);
     const chromeIcons = iconMod();
     const rail = narrow();
     const now = Date.now();
@@ -369,10 +392,10 @@ export default class CodexSessions extends View {
       const a = k && live.get(k.address);
       // A held lock with no tab of ours: the desktop app or another terminal has it.
       const elsewhere = s.open && !k;
-      const tip = [s.cwd, every ? `Space: ${sorted(s) ?? "not sorted"}` : null, `${s.model ?? ""} · ${s.effort ?? ""}`, s.pin != null ? "Pinned" : null,
-        s.origin === "derived" && s.how === "outside" ? `Made outside Herdr, reopened in a Herdr tab${s.account ? ` · ${s.account}` : ""}`
-          : s.origin === "derived" ? `Forked in a Herdr tab${s.parent ? ` from «${s.parent}»` : ""}${s.account ? ` · ${s.account}` : ""}` : null,
-        s.link ? `⇄ Paired with Claude session «${s.link.title}»: each handover adds to both` : null, elsewhere ? "Open elsewhere (desktop app or another terminal)" : null, a ? "Open in a Herdr tab" : null, "Right-click: open with another account or in Claude, hide or delete"]
+      const tip = [s.cwd, every ? (zh ? `空间：${sorted(s) ?? "未分类"}` : `Space: ${sorted(s) ?? "not sorted"}`) : null, `${s.model ?? ""} · ${s.effort ?? ""}`, s.pin != null ? (zh ? "已置顶" : "Pinned") : null,
+        s.origin === "derived" && s.how === "outside" ? (zh ? `在 Herdr 外部创建，后在 Herdr 标签页重新打开${s.account ? ` · ${s.account}` : ""}` : `Made outside Herdr, reopened in a Herdr tab${s.account ? ` · ${s.account}` : ""}`)
+          : s.origin === "derived" ? (zh ? `在 Herdr 标签页中分支创建${s.parent ? `（来自「${s.parent}」）` : ""}${s.account ? ` · ${s.account}` : ""}` : `Forked in a Herdr tab${s.parent ? ` from «${s.parent}»` : ""}${s.account ? ` · ${s.account}` : ""}`) : null,
+        s.link ? (zh ? `⇄ 已关联 Claude 会话「${s.link.title}」：每次转交双向同步` : `⇄ Paired with Claude session «${s.link.title}»: each handover adds to both`) : null, elsewhere ? (zh ? "已在别处打开（桌面端或其他终端）" : "Open elsewhere (desktop app or another terminal)") : null, a ? (zh ? "已在 Herdr 标签页中打开" : "Open in a Herdr tab") : null, zh ? "右键：切换账号或转交 Claude、隐藏或删除" : "Right-click: open with another account or in Claude, hide or delete"]
         .filter(Boolean)
         .join("\n");
       const right = (el) => el.on_mouse_down("right", (_e, cx) => {
@@ -405,11 +428,11 @@ export default class CodexSessions extends View {
         .tooltip(tip)
         .on_click(() => this.open(s))
         .child(dot(t, a?.status, pixel))
-        .child(div().flex_1().min_w(0).truncate().text_color(s.folder ? t.foreground : t.dim).child(s.title || "(untitled)"))
-        .when(Boolean(s.link), (el) => el.child(div().flex_none().when(pixel, (d) => d.font_family("Galmuri9")).text_size(pixel ? 10 : 11).text_color(t.accent).child("⇄")))
-        .when(elsewhere, (el) => el.child(div().flex_none().px(pixel ? 4 : 5).h(pixel ? 14 : 16).rounded(pixel ? 0 : 4).bg(t.raised).when(pixel, (d) => d.font_family("Galmuri9")).text_size(10).text_color(t.dim).flex().items_center().child("open")))
-        .when(Boolean(every && sorted(s)), (el) => el.child(div().flex_none().max_w(52).truncate().when(pixel, (d) => d.font_family("Galmuri9")).text_size(10).text_color(t.muted).child(sorted(s))))
-        .child(div().flex_none().when(pixel, (d) => d.font_family("Galmuri9")).text_size(pixel ? 10 : 11).text_color(t.dim).child(ago(now - (s.last ?? 0)))));
+        .child(div().flex_1().min_w(0).truncate().when(pixel && (useNormalFont() || CJK_RE.test(s.title || (zh ? "（无标题）" : ""))), (d) => d.font_family(NORMAL_FONT())).text_color(s.folder ? t.foreground : t.dim).child(s.title || (zh ? "（无标题）" : "(untitled)")))
+        .when(Boolean(s.link), (el) => el.child(div().flex_none().when(pixelFont, (d) => d.font_family("Galmuri9")).text_size(pixel ? 10 : 11).text_color(t.accent).child("⇄")))
+        .when(elsewhere, (el) => el.child(labelFont(div().flex_none().px(pixel ? 4 : 5).h(pixel ? 14 : 16).rounded(pixel ? 0 : 4).bg(t.raised).text_size(10).text_color(t.dim).flex().items_center(), zh ? "已开" : "open").child(zh ? "已开" : "open")))
+        .when(Boolean(every && sorted(s)), (el) => el.child(div().flex_none().max_w(52).truncate().when(pixelFont && !CJK_RE.test(sorted(s) || ""), (d) => d.font_family("Galmuri9")).text_size(10).text_color(t.muted).child(sorted(s))))
+        .child(labelFont(div().flex_none().text_size(pixel ? 10 : 11).text_color(t.dim), ago(now - (s.last ?? 0), zh)).child(ago(now - (s.last ?? 0), zh))));
     };
 
     // Pinned in the app's order, then date groups in list order. A header folds its group
@@ -429,26 +452,26 @@ export default class CodexSessions extends View {
     const isFolded = (label) => (startsFolded(label) ? !this.folded.has(`${label}:open`) : this.folded.has(label));
     const header = (g, i) => {
       const open = !isFolded(g.label);
-      return h_flex()
+      const disp = groupDisp(g.label, zh);
+      return labelFont(h_flex()
         .id(`cx-group-${i}`)
         .px(pixel ? 6 : 8)
         .pt(pixel ? 3 : 8)
         .h(pixel ? 20 : 30)
         .flex_none()
         .gap(6)
-        .items_center()
-        .when(pixel, (el) => el.font_family("Galmuri9"))
+        .items_center(), disp)
         .text_size(pixel ? 10 : 11)
         .font_medium()
         .text_color(t.dim)
         .cursor_pointer()
         .hover((el) => el.text_color(t.foreground))
-        .when(g.label === NOT_SORTED, (el) => el.tooltip("Threads with too few words to sort, and in no known folder.\nRight-click one to pick its space."))
+        .when(g.label === NOT_SORTED, (el) => el.tooltip(zh ? "关键词过少且不在已知目录中的会话。\n右键可手动指定归属空间。" : "Threads with too few words to sort, and in no known folder.\nRight-click one to pick its space."))
         .on_click((_e, cx) => {
           this.fold(startsFolded(g.label) ? `${g.label}:open` : g.label);
           cx.notify();
         })
-        .child(div().truncate().child(g.label))
+        .child(div().truncate().child(disp))
         .when(!open, (el) => el.child(div().child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el.child(svg(pixel ? `mods/${chromeIcons}/icons/chevron-right.svg` : "mods/workspace-chrome/chevron-right.svg").size(pixel ? 9 : 11).flex_none()));
@@ -472,27 +495,27 @@ export default class CodexSessions extends View {
         .overflow_hidden()
         .children(FILTERS.map((f, i) => {
           const on = f === filter;
-          return h_flex()
+          const lbl = zh ? (f.labelZh ?? f.label) : f.label;
+          return labelFont(h_flex()
             .id(`cx-filter-${f.id}`)
             .px(pixel ? 4 : 5)
             .h(pixel ? 15 : 16)
             .flex_none()
             .gap(3)
             .items_center()
-            .rounded(pixel ? 0 : 4)
-            .when(pixel, (el) => el.font_family("Galmuri9"))
+            .rounded(pixel ? 0 : 4), lbl)
             .text_size(pixel ? 10 : 11)
             .font_medium()
             .text_color(on ? t.foreground : t.dim)
             .when(on, (el) => el.bg(t.raised))
             .cursor_pointer()
             .hover((el) => el.text_color(t.foreground))
-            .tooltip(`${f.tip} · ${counts[i]}${f.empty ? `\nPinned and open in a Herdr tab: always shown${extra[i] ? ` (+${extra[i]})` : ""}` : ""}`)
+            .tooltip(`${zh ? (f.tipZh ?? f.tip) : f.tip} · ${counts[i]}${f.empty ? `\n${zh ? "已置顶及在 Herdr 标签页中打开的会话始终显示" : "Pinned and open in a Herdr tab: always shown"}${extra[i] ? ` (+${extra[i]})` : ""}` : ""}`)
             .on_click((_e, cx) => {
               this.setFilter(f.id);
               cx.notify();
             })
-            .child(div().child(f.label))
+            .child(div().child(lbl))
             .when(numbers, (el) => el.child(div().text_size(10).text_color(t.dim).child(String(counts[i]))));
         }));
     };
@@ -500,7 +523,8 @@ export default class CodexSessions extends View {
     // The header chip: the shown space (its threads only) or every space; a click switches.
     const scopeChip = () => {
       const on = Boolean(here);
-      return div()
+      const text = on ? shownSorted.name : (zh ? "全部空间" : "All spaces");
+      return labelFont(div()
         .id("cx-scope")
         .mr(pixel ? 0 : 8)
         .px(pixel ? 4 : 5)
@@ -509,24 +533,23 @@ export default class CodexSessions extends View {
         .flex()
         .items_center()
         .rounded(pixel ? 0 : 4)
-        .bg(t.raised)
-        .when(pixel, (el) => el.font_family("Galmuri9"))
+        .bg(t.raised), text)
         .text_size(pixel ? 10 : 10.5)
         .font_medium()
         .text_color(on || every ? t.foreground : t.dim)
-        .when(Boolean(every), (el) => el.tooltip(`${every.name}: every space's threads in one list, each row naming its space\nNot sorted ones fold at the bottom`))
+        .when(Boolean(every), (el) => el.tooltip(zh ? `${every.name}：汇集全部空间的线程，每行标注归属空间\n未分类线程折叠在底部` : `${every.name}: every space's threads in one list, each row naming its space\nNot sorted ones fold at the bottom`))
         .when(!every, (el) => el
           .cursor_pointer()
           .hover((el) => el.text_color(t.foreground))
-          .tooltip(on ? `Threads sorted into ${shownSorted.name}, and any open in its tabs\nClick: every space` : `Every space's threads\nClick: only ${shownSorted.name}'s`)
+          .tooltip(on ? (zh ? `归属「${shownSorted.name}」的线程及其标签页中打开的线程\n点击切换到全部空间` : `Threads sorted into ${shownSorted.name}, and any open in its tabs\nClick: every space`) : (zh ? `全部空间的线程\n点击仅看「${shownSorted.name}」` : `Every space's threads\nClick: only ${shownSorted.name}'s`))
           .on_click((_e, cx) => {
             this.setScope(on ? "all" : "space");
             cx.notify();
           }))
-        .child(on ? shownSorted.name : "All spaces");
+        .child(text);
     };
 
-    const note = (text, color) => div().px(pixel ? 10 : 16).py(4).when(pixel, (el) => el.font_family("Galmuri9")).text_size(pixel ? 10 : 12).text_color(color).child(text);
+    const note = (text, color) => labelFont(div().px(pixel ? 10 : 16).py(4), text).text_size(pixel ? 10 : 12).text_color(color).child(text);
     return v_flex()
       .id("cx-root")
       .on_size_change((size, cx) => {
@@ -547,14 +570,14 @@ export default class CodexSessions extends View {
           .items_center()
           .justify_between()
           .when(pixel, (el) => el.child(image(`mods/${agentIconMod()}/icons/agents/codex.svg`).size(16).flex_none()))
-          .child(div().flex_1().min_w(0).truncate().text_size(pixel ? 11 : 11.5).font_medium().text_color(pixel ? t.accent : t.dim).child("Codex sessions"))
+          .child(labelFont(div().flex_1().min_w(0).truncate().text_size(pixel ? 11 : 11.5).font_medium().text_color(pixel ? t.accent : t.dim), zh ? "Codex 会话" : "Codex sessions").child(zh ? "Codex 会话" : "Codex sessions"))
           .when(Boolean(shownSorted || every), (el) => el.child(scopeChip()))
           .child(div()
             .id("cx-search")
             .mr(pixel ? 0 : 10)
             .text_color(t.dim)
             .hover((el) => el.text_color(pixel ? t.accent : t.foreground))
-            .tooltip("Find a session (Ctrl+Shift+S)")
+            .tooltip(zh ? "查找会话 (Ctrl+Shift+S)" : "Find a session (Ctrl+Shift+S)")
             .on_click(() => {
               setShared("sessions.search.kind", "codex");
               run("mod.open", { name: "session-search" });
@@ -566,7 +589,7 @@ export default class CodexSessions extends View {
               .id("cx-refresh")
               .text_color(t.dim)
               .hover((el) => el.text_color(pixel ? t.accent : t.foreground))
-              .tooltip("Refresh")
+              .tooltip(zh ? "刷新" : "Refresh")
               .on_click((_e, cx) => {
                 this.spin = true;
                 this.refresh(cx);
@@ -575,9 +598,9 @@ export default class CodexSessions extends View {
               .child(svg("mods/codex-sessions/refresh.svg").size(pixel ? 12 : 13))))
         .child(filterBar())
         .when(Boolean(this.error), (el) => el.child(note(this.error, t.blocked)))
-        .when(this.threads?.length === 0, (el) => el.child(note("No Codex app sessions.", t.dim)))
-        .when(Boolean(here) && this.threads?.length > 0 && listed.length === 0, (el) => el.child(note(`No threads sorted into ${here.name}.`, t.dim)))
-        .when(Boolean(filter.empty) && listed.length > 0 && list.length === 0, (el) => el.child(note(`No sessions ${filter.empty}.`, t.dim))))
+        .when(this.threads?.length === 0, (el) => el.child(note(zh ? "暂无 Codex 桌面端会话。" : "No Codex app sessions.", t.dim)))
+        .when(Boolean(here) && this.threads?.length > 0 && listed.length === 0, (el) => el.child(note(zh ? `「${here.name}」下暂无已分类线程。` : `No threads sorted into ${here.name}.`, t.dim)))
+        .when(Boolean(filter.empty) && listed.length > 0 && list.length === 0, (el) => el.child(note(zh ? (filter.emptyZh ?? "暂无会话。") : `No sessions ${filter.empty}.`, t.dim))))
       .child(v_flex().id("cx-list").flex_1().min_h(0).px(rail ? 0 : (pixel ? 6 : 8)).overflow_y_scrollbar().mode("always").children(rows));
   }
 }

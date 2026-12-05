@@ -11,19 +11,26 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { home, readTextFile, run, theme, props, closeOverlay, shared, setShared, window } from "herdr";
 
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+const isUsagiZh = () => shared("layout") === "usagi-pixel" && shared("usagi.prefs")?.lang === "zh-CN";
+const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
 const STORE = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
   : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
     : `${home()}/.local/share/herdr-sessions`;
-const KINDS = [{ id: "all", label: "All" }, { id: "herdr", label: "Herdr" }, { id: "claude", label: "Claude" }, { id: "codex", label: "Codex" }];
+const KINDS = [
+  { id: "all", label: "All", labelZh: "全部" },
+  { id: "herdr", label: "Herdr", labelZh: "Herdr" },
+  { id: "claude", label: "Claude", labelZh: "Claude" },
+  { id: "codex", label: "Codex", labelZh: "Codex" },
+];
 const ROW = 38;
 const SHOWN = 11;
 
-function ago(ms) {
+function ago(ms, zh = false) {
   const m = Math.floor((Date.now() - ms) / 60000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
+  if (m < 1) return zh ? "刚刚" : "now";
+  if (m < 60) return zh ? `${m}分` : `${m}m`;
   const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+  return h < 24 ? (zh ? `${h}时` : `${h}h`) : (zh ? `${Math.floor(h / 24)}天` : `${Math.floor(h / 24)}d`);
 }
 
 const base = (path) => (path ?? "").split(/[\\/]/).filter(Boolean).at(-1) ?? "";
@@ -38,7 +45,8 @@ export default class SessionSearch extends View {
     // A panel's search button says which list to start on.
     this.kind = shared("sessions.search.kind") ?? "all";
     if (shared("sessions.search.kind")) setShared("sessions.search.kind", null);
-    this.input = InputState.new({ placeholder: "Search by title, folder or space…" });
+    const zh = isUsagiZh();
+    this.input = InputState.new({ placeholder: zh ? "按标题、目录或空间搜索…" : "Search by title, folder or space…" });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
       this.at = 0;
@@ -68,15 +76,15 @@ export default class SessionSearch extends View {
       // panel: the list that owns it and opens it; agent: Claude or Codex
       this.items = [
         ...(herdr?.sessions ?? []).filter((s) => !gone.has(s.key)).map((s) => ({
-          panel: "herdr", agent: s.kind, id: s.key, title: s.title || "(untitled)", cwd: s.cwd, last: s.last ?? 0,
+          panel: "herdr", agent: s.kind, id: s.key, title: s.title || "", cwd: s.cwd, last: s.last ?? 0,
           account: s.account, busy: s.current ? "open" : null, hidden: hiddenHerdr.has(s.key), space: spaceOf(s.key),
         })),
         ...(claude?.sessions ?? []).filter((s) => !s.archived && !gone.has(`claude:${s.cli}`)).map((s) => ({
-          panel: "claude", agent: "claude", id: s.cli, title: s.title || "(untitled)", cwd: s.cwd, last: s.last ?? 0,
+          panel: "claude", agent: "claude", id: s.cli, title: s.title || "", cwd: s.cwd, last: s.last ?? 0,
           linked: Boolean(s.link), busy: s.desktop ? "app" : null, hidden: hiddenClaude.has(s.cli), space: spaceOf(`claude:${s.cli}`),
         })),
         ...(codex?.threads ?? []).filter((s) => !gone.has(`codex:${s.id}`)).map((s) => ({
-          panel: "codex", agent: "codex", id: s.id, title: s.title || "(untitled)", cwd: s.cwd, last: s.last ?? 0,
+          panel: "codex", agent: "codex", id: s.id, title: s.title || "", cwd: s.cwd, last: s.last ?? 0,
           linked: Boolean(s.link), busy: s.open ? "open" : null, hidden: hiddenCodex.has(s.id), space: spaceOf(`codex:${s.id}`),
         })),
       ].sort((a, b) => b.last - a.last);
@@ -111,6 +119,7 @@ export default class SessionSearch extends View {
 
   render() {
     const t = theme();
+    const zh = isUsagiZh();
     const rows = this.rows();
     this.at = Math.max(0, Math.min(this.at, rows.length - 1));
     // A window of rows that follows the selection; the wheel moves it.
@@ -120,8 +129,10 @@ export default class SessionSearch extends View {
     const shown = rows.slice(this.top, this.top + SHOWN);
 
     const tag = (text, color) => div().flex_none().px(5).h(16).rounded(4).bg(t.raised).text_size(10).text_color(color).flex().items_center().child(text);
+    const busyDisp = (b) => (!zh ? b : b === "app" ? "桌面" : b === "open" ? "已开" : b);
     const row = (s, i) => {
       const on = this.top + i === this.at;
+      const titleText = s.title || (zh ? "（无标题）" : "(untitled)");
       return h_flex()
         .id(`ss-${s.panel}-${s.id}`)
         .mx(4)
@@ -140,14 +151,14 @@ export default class SessionSearch extends View {
         })
         .child(div().w(46).flex_none().text_size(10.5).font_medium().text_color(s.agent === "claude" ? t.ansi3 : t.ansi4).child(s.agent === "claude" ? "Claude" : "Codex"))
         .child(v_flex().flex_1().min_w(0)
-          .child(div().truncate().text_color(s.hidden ? t.dim : t.foreground).child(s.title))
+          .child(div().truncate().text_color(s.hidden ? t.dim : t.foreground).child(titleText))
           .child(div().truncate().text_size(10.5).text_color(t.dim).child(s.cwd ?? "")))
         .when(s.linked, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("⇄")))
         .when(Boolean(s.space), (el) => el.child(tag(s.space, t.muted)))
         .when(s.panel === "herdr", (el) => el.child(tag(`herdr · ${s.account}`, t.accent)))
-        .when(s.hidden, (el) => el.child(tag("hidden", t.dim)))
-        .when(Boolean(s.busy), (el) => el.child(tag(s.busy, t.dim)))
-        .child(div().w(40).flex_none().text_right().text_size(11).text_color(t.dim).child(ago(s.last)));
+        .when(s.hidden, (el) => el.child(tag(zh ? "已隐藏" : "hidden", t.dim)))
+        .when(Boolean(s.busy), (el) => el.child(tag(busyDisp(s.busy), t.dim)))
+        .child(div().w(40).flex_none().text_right().text_size(11).text_color(t.dim).child(ago(s.last, zh)));
     };
 
     return v_flex()
@@ -158,6 +169,7 @@ export default class SessionSearch extends View {
       .p(18)
       .gap(10)
       .bg(t.popover)
+      .when(zh, (el) => el.font_family(NORMAL_FONT()))
       .text_size(13)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -174,7 +186,7 @@ export default class SessionSearch extends View {
         cx.notify();
       })
       .child(h_flex().items_center().gap(6)
-        .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child("Find a session"))
+        .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(zh ? "查找会话" : "Find a session"))
         .children(KINDS.map((k) => div()
           .id(`ss-kind-${k.id}`)
           .px(9)
@@ -188,7 +200,7 @@ export default class SessionSearch extends View {
           .text_color(this.kind === k.id ? t.foreground : t.dim)
           .hover((el) => el.text_color(t.foreground))
           .on_click((_e, cx) => this.setKind(k.id, cx))
-          .child(k.label)))
+          .child(zh ? k.labelZh : k.label)))
         .child(div().ml(6).text_size(11).text_color(t.dim).child("Esc")))
       .child(h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
         .child(svg("mods/workspace-chrome/search.svg").size(15).text_color(t.dim))
@@ -206,8 +218,10 @@ export default class SessionSearch extends View {
           cx.notify();
         })
         .when(!rows.length, (el) => el.child(div().px(14).py(10).text_size(12).text_color(t.dim)
-          .child(this.items.length ? "No matching sessions." : "Reading the lists… (search works once the panels have read them)")))
+          .child(this.items.length
+            ? (zh ? "没有匹配的会话。" : "No matching sessions.")
+            : (zh ? "正在读取会话列表…（各面板加载完成后即可搜索）" : "Reading the lists… (search works once the panels have read them)"))))
         .children(shown.map(row)))
-      .child(div().text_size(10.5).text_color(t.dim).child("Enter open · Right-click other account or agent · Tab switch All / Herdr / Claude / Codex"));
+      .child(div().text_size(10.5).text_color(t.dim).child(zh ? "回车打开 · 右键切换账号或 Agent · Tab 切换 全部 / Herdr / Claude / Codex" : "Enter open · Right-click other account or agent · Tab switch All / Herdr / Claude / Codex"));
   }
 }

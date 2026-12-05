@@ -1,10 +1,11 @@
-// Usagi Chronicle: the squad's scribe. Reads live agent transcripts incrementally every 2s via chronicle.py
+// Usagi Chronicle: the squad's scribe. Reads live agent transcripts incrementally every 6s via chronicle.py
 // (both macOS and Windows), sharing usagi.deeds (MEM context, real hits/tests/questions/loot) and usagi.loot,
 // plus the "Since you left" away report and "Usagi Log" journal window (Ctrl+Shift+J).
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, panes, spaces, appHome, home, exec, readTextFile, run, theme, shared, setShared, props, openOverlay, closeOverlay, checking, window } from "herdr";
-import { ROSTER, character, protagonistOf, facePath, agentKey, isAgentPane, alpha } from "./lib.js";
+import { agents, panes, spaces, terminals, appHome, home, exec, readTextFile, run, theme, settings, shared, setShared, props, openOverlay, closeOverlay, checking, window } from "herdr";
+import { ROSTER, character, charName, protagonistOf, facePath, agentKey, isAgentPane, alpha } from "./lib.js";
+import { DISMISSED_HELP_KEY, isHelpDismissed, markHelpDismissed } from "./help-dismiss.js";
 
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
 const PY = () => (platform() === "windows" ? "python" : "python3");
@@ -14,38 +15,54 @@ const STORE = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-se
 const SCRIPT = () => `${appHome()}/mods/usagi-chronicle/chronicle.py`;
 const JOURNAL = () => `${STORE()}/journal.jsonl`;
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
-const EVERY = 2000;
+const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const EVERY = 6000;
+const IDLE_CHECK_MS = 30000;
 const SHOWN = 400;
 
+const isZh = () => shared("usagi.prefs")?.lang === "zh-CN";
 const KINDS = {
-  start: { label: "SET OUT", color: "muted" },
-  done: { label: "QUEST", color: "done" },
-  question: { label: "ASKS", color: "#ffd35a" },
-  help: { label: "HELP!", color: "blocked" },
-  tests: { label: "TESTS", color: "done" },
-  fail: { label: "HIT", color: "blocked" },
-  rage: { label: "RAGE", color: "blocked" },
-  loot: { label: "LOOT", color: "#ffc25c" },
-  inn: { label: "INN", color: "#86b4ff" },
+  start: { label: "SET OUT", labelZh: "出发", color: "muted" },
+  done: { label: "QUEST", labelZh: "完成", color: "done" },
+  question: { label: "ASKS", labelZh: "提问", color: "#ffd35a" },
+  help: { label: "HELP!", labelZh: "求助!", color: "blocked" },
+  tests: { label: "TESTS", labelZh: "测试", color: "done" },
+  fail: { label: "HIT", labelZh: "受击", color: "blocked" },
+  rage: { label: "RAGE", labelZh: "狂暴", color: "blocked" },
+  loot: { label: "LOOT", labelZh: "战利品", color: "#ffc25c" },
+  inn: { label: "INN", labelZh: "旅馆", color: "#86b4ff" },
 };
 const FILTERS = [
-  { id: "all", label: "All", has: () => true },
-  { id: "quests", label: "Quests", has: (e) => e.kind === "done" || e.kind === "question" || e.kind === "start" },
-  { id: "trouble", label: "Trouble", has: (e) => e.kind === "help" || e.kind === "rage" || e.kind === "fail" || (e.kind === "tests" && !e.ok) },
-  { id: "loot", label: "Loot", has: (e) => e.kind === "loot" },
+  { id: "all", label: "All", labelZh: "全部", has: () => true },
+  { id: "quests", label: "Quests", labelZh: "任务", has: (e) => e.kind === "done" || e.kind === "question" || e.kind === "start" },
+  { id: "trouble", label: "Trouble", labelZh: "异常", has: (e) => e.kind === "help" || e.kind === "rage" || e.kind === "fail" || (e.kind === "tests" && !e.ok) },
+  { id: "loot", label: "Loot", labelZh: "战利品", has: (e) => e.kind === "loot" },
 ];
 const byName = new Map(ROSTER.map((c) => [c.name, c]));
+function resolveChar(name) {
+  if (!name) return null;
+  const exact = byName.get(name);
+  if (exact) return exact;
+  const low = String(name).toLowerCase();
+  const fuzzy = ROSTER.find((c) => low.includes(c.name.toLowerCase()) || low.includes(c.id.toLowerCase()));
+  return fuzzy ?? protagonistOf(shared("usagi.prefs")?.protagonist);
+}
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const dayOf = (ms) => {
+const dayOf = (ms, zh = false) => {
   const d = new Date(ms);
   const today = new Date();
   const y = new Date(today.getTime() - 86400000);
   const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  return same(d, today) ? "Today" : same(d, y) ? "Yesterday" : `${d.getMonth() + 1}/${d.getDate()}`;
+  if (same(d, today)) return zh ? "今天" : "Today";
+  if (same(d, y)) return zh ? "昨天" : "Yesterday";
+  return `${d.getMonth() + 1}/${d.getDate()}`;
 };
-const span = (ms) => {
+const span = (ms, zh = false) => {
   const m = Math.max(1, Math.round(ms / 60000));
+  if (zh) return m < 60 ? `${m} 分钟` : `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 };
 const parseLines = (text) => String(text ?? "").split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
@@ -54,8 +71,31 @@ const openFile = (path) => platform() === "windows"
   ? exec("powershell", ["-NoProfile", "-Command", "& { param($p) Invoke-Item -LiteralPath $p }", path])
   : platform() === "macos" ? exec("open", [path]) : exec("xdg-open", [path]);
 
+function localizeTestCounts(s) {
+  return s
+    .replace(/\((\d+) passed,\s*(\d+) failed\)/g, "（$1 通过，$2 失败）")
+    .replace(/\((\d+) passed\)/g, "（$1 通过）")
+    .replace(/\((\d+) failed\)/g, "（$1 失败）");
+}
+
+function localizeEventText(text, zh) {
+  const s = String(text ?? "");
+  if (!zh || !s) return s;
+  if (s === "Called for help") return "发起了求助";
+  if (s === "Quest complete") return "任务完成";
+  if (s.startsWith("ALL CLEAR: the check passed")) return localizeTestCounts(s.replace(/^ALL CLEAR: the check passed/, "全数通过：校验通过"));
+  if (s.startsWith("WOUNDED: the check failed")) return localizeTestCounts(s.replace(/^WOUNDED: the check failed/, "受击报错：校验失败"));
+  if (s.startsWith("3 failures in a row · ")) return `连续 3 次失败 · ${s.slice(22)}`;
+  if (s.startsWith("Build failed · ")) return `构建失败 · ${s.slice(15)}`;
+  if (s.startsWith("Loot dropped: ")) return `掉落战利品：${s.slice(14)}`;
+  const inn = s.match(/^Rested at the inn: the conversation was summarized \((.*)\)$/);
+  if (inn) return `在营地休整：上下文已自动压缩（${inn[1]}）`;
+  return s;
+}
+
 export default class UsagiChronicle extends View {
   init(_props, cx) {
+    this.alive = true;
     this.filter = "all";
     this.here = false;
     this.events = null;
@@ -63,12 +103,21 @@ export default class UsagiChronicle extends View {
     this.lastDeeds = null;
     this.lastLoot = null;
     if (props()?.overlay) {
-      if (!props()?.report) this.loadLog(cx);
+      this.handle = cx.focus_handle();
+      this.handle.focus();
+      if (!checking()) {
+        cx.timer.after(120, () => { if (this.alive) this.handle.focus(); });
+        if (!props()?.report) this.loadLog(cx);
+      }
       return;
     }
     if (checking()) return;
     cx.timer.every(EVERY, (cx) => this.tick(cx));
     this.tick(cx);
+  }
+
+  close() {
+    this.alive = false;
   }
 
   termsNow() {
@@ -84,16 +133,47 @@ export default class UsagiChronicle extends View {
     for (const q of panes()) {
       if (!q.terminal || known.has(q.terminal) || !isAgentPane(q) || q.terminal.includes("/")) continue;
       const at = where.get(q.tab);
+      known.add(q.terminal);
       out[q.terminal] = { st: shared("usagi.activity")?.[q.terminal]?.status ?? "idle", space: at?.s.name ?? "", tab: at?.t.name ?? "",
         ch: character(picks[`tab:${q.tab}`])?.name ?? null };
+    }
+    const dockedRaw = shared("usagi.collapsedDocked");
+    if (Array.isArray(dockedRaw) && dockedRaw.length) {
+      const liveTerms = new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
+      for (const dk of dockedRaw) {
+        const addr = dk?.terminal;
+        if (!addr || known.has(addr) || addr.includes("/")) continue;
+        const term = liveTerms.get(addr);
+        if (!term) continue;
+        const info = { app: dk.app ?? term.report?.app ?? null, program: term.program ?? dk.program ?? null };
+        if (!isAgentLike(info) && !isAgentPane(info)) continue;
+        const at = dk.tab ? where.get(dk.tab) : null;
+        const st = term.status && term.status !== "unknown" ? term.status : (shared("usagi.activity")?.[addr]?.status ?? "idle");
+        known.add(addr);
+        out[addr] = {
+          st,
+          space: at?.s.name ?? dk.spaceName ?? "",
+          tab: at?.t.name ?? dk.tabName ?? "",
+          ch: character(dk.charId ?? picks[`agent:${addr}`] ?? picks[`tab:${dk.tab}`])?.name ?? null,
+        };
+      }
     }
     return out;
   }
 
   tick(cx) {
     if (this.running) return;
+    const terms = this.termsNow();
+    const now = Date.now();
+    // Skip spawning python3 + ioreg every 4s when zero Claude/Codex agents exist (run at most every 30s for away-report).
+    if (!Object.keys(terms).length) {
+      if (this.lastEmptyAt && now - this.lastEmptyAt < IDLE_CHECK_MS) return;
+      this.lastEmptyAt = now;
+    } else {
+      this.lastEmptyAt = 0;
+    }
     this.running = true;
-    const input = JSON.stringify({ terms: this.termsNow() });
+    const input = JSON.stringify({ terms });
     cx.spawn(async (cx) => {
       try {
         const r = await exec(PY(), ["-X", "utf8", SCRIPT(), input], { timeout: 60000 });
@@ -136,6 +216,22 @@ export default class UsagiChronicle extends View {
   go(e) {
     if (e.kind === "loot" && e.path) return openFile(e.path);
     if (!e.t) return;
+    if (!checking()) {
+      const ag = agents().find((a) => a.address === e.t) ?? null;
+      const tm = terminals().find((x) => x?.address === e.t && x.state !== "exited") ?? null;
+      const actSt = shared("usagi.activity")?.[e.t]?.status ?? null;
+      if (ag?.status === "blocked" || tm?.status === "blocked" || actSt === "blocked") {
+        const res = markHelpDismissed(shared(DISMISSED_HELP_KEY), e.t, { agentEntry: ag, termEntry: tm });
+        if (res.changed) setShared(DISMISSED_HELP_KEY, res.dismissed);
+      }
+    }
+    const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((x) => x?.terminal === e.t);
+    const inlineMap = shared("usagi.collapsedInline");
+    const isInline = Boolean(inlineMap && typeof inlineMap === "object" && Object.values(inlineMap).some((x) => x?.terminal === e.t));
+    if ((docked || isInline) && !checking()) {
+      setShared("usagi.expandRequest", { terminal: e.t, pane: null, nonce: Date.now() });
+      return;
+    }
     if (agents().some((a) => a.address === e.t)) run("agent.focus", { terminal: e.t });
     else if (panes().some((q) => q.terminal === e.t)) run("pane.focus", { terminal: e.t });
   }
@@ -144,37 +240,45 @@ export default class UsagiChronicle extends View {
     return name?.startsWith("#") ? name : t[name] ?? t.muted;
   }
 
-  row(t, e, i, withDay) {
-    const k = KINDS[e.kind] ?? { label: e.kind?.toUpperCase() ?? "?", color: "muted" };
+  row(t, e, i, withDay, zh = false) {
+    const lang = zh ? "zh-CN" : "en";
+    const k = KINDS[e.kind] ?? { label: e.kind?.toUpperCase() ?? "?", labelZh: e.kind?.toUpperCase() ?? "?", color: "muted" };
     const c = this.color(t, e.kind === "tests" && !e.ok ? "blocked" : k.color);
-    const label = e.kind === "tests" ? (e.ok ? "CLEAR" : "WOUNDED") : k.label;
-    const ch = byName.get(e.ch) ?? null;
-    const live = e.t && (agents().some((a) => a.address === e.t) || panes().some((q) => q.terminal === e.t));
+    const label = e.kind === "tests"
+      ? (e.ok ? (zh ? "通过" : "CLEAR") : (zh ? "失败" : "WOUNDED"))
+      : (zh ? (k.labelZh ?? k.label) : k.label);
+    const ch = resolveChar(e.ch);
+    const chDisp = ch ? charName(ch, lang) : (e.ch ?? "—");
+    const dockedLive = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((x) => x?.terminal === e.t);
+    const live = e.t && (dockedLive || agents().some((a) => a.address === e.t) || panes().some((q) => q.terminal === e.t));
     const where = [e.space, e.tab].filter(Boolean).join(" · ");
+    const textDisp = localizeEventText(e.text, zh);
+    const actionTip = live
+      ? (e.kind === "loot" ? (zh ? "点击：打开文件" : "Click: open the file") : (zh ? "点击：跳转到该伙伴窗口" : "Click: go to this member"))
+      : e.kind === "loot" ? (zh ? "点击：打开文件" : "Click: open the file") : (zh ? "该终端窗口已关闭" : "Its terminal is closed");
     return h_flex().id(`ev-${i}`).w_full().flex_none().h(26).px(8).gap(7).items_center()
       .when(withDay, (el) => el.border_t(1).border_color(alpha(t.border, "30")))
       .hover((s) => s.bg(t.hover))
       .when(Boolean(live || (e.kind === "loot" && e.path)), (el) => el.cursor_pointer().on_click(() => this.go(e)))
-      .tooltip([e.text, where, e.path, live ? (e.kind === "loot" ? "Click: open the file" : "Click: go to this member") : e.kind === "loot" ? "Click: open the file" : "Its terminal is closed"]
-        .filter(Boolean).join("\n"))
-      .child(div().flex_none().w(34).font_family("Galmuri9").text_size(10).text_color(t.dim).child(clock(e.at)))
+      .tooltip([textDisp, where, e.path, actionTip].filter(Boolean).join("\n"))
+      .child(div().flex_none().w(34).font_family(uiFont("Galmuri9", "0")).text_size(10).line_height(1.15).text_color(t.dim).child(clock(e.at)))
       .child(ch ? image(facePath(ch)).size(18).flex_none() : div().size(18).flex_none())
-      .child(div().flex_none().w(68).truncate().font_family("Galmuri9").text_size(10).text_color(ch?.color ?? t.muted).child(e.ch ?? "—"))
-      .child(div().flex_none().px(3).border(1).border_color(c).font_family("Galmuri9").text_size(10).text_color(c).child(label))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(e.text ?? ""))
-      .child(div().flex_none().max_w(150).truncate().font_family("Galmuri9").text_size(10).text_color(t.dim).child(where));
+      .child(div().flex_none().w(68).truncate().font_family(uiFont("Galmuri9", chDisp)).text_size(10).line_height(1.15).text_color(ch?.color ?? t.muted).child(chDisp))
+      .child(div().flex_none().px(3).border(1).border_color(c).font_family(uiFont("Galmuri9", label)).text_size(10).line_height(1.15).text_color(c).child(label))
+      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", textDisp)).text_size(12).line_height(1.15).text_color(t.foreground).child(textDisp))
+      .child(div().flex_none().max_w(150).truncate().font_family(uiFont("Galmuri9", where)).text_size(10).line_height(1.15).text_color(t.dim).child(where));
   }
 
-  list(t, events) {
+  list(t, events, zh = false) {
     let day = null;
     const rows = [];
     events.forEach((e, i) => {
-      const d = dayOf(e.at);
+      const d = dayOf(e.at, zh);
       if (d !== day) {
-        rows.push(div().id(`day-${i}`).flex_none().px(8).pt(i ? 8 : 2).pb(2).font_family("Galmuri9").text_size(10).text_color(t.accent).child(d));
+        rows.push(div().id(`day-${i}`).flex_none().px(8).pt(i ? 8 : 2).pb(2).font_family(uiFont("Galmuri9", d)).text_size(10).line_height(1.15).text_color(t.accent).child(d));
         day = d;
       }
-      rows.push(this.row(t, e, i, false));
+      rows.push(this.row(t, e, i, false, zh));
     });
     return rows;
   }
@@ -182,28 +286,30 @@ export default class UsagiChronicle extends View {
   chip(t, id, label, on, click) {
     return div().id(id).flex_none().px(6).h(18).flex().items_center().border(1)
       .border_color(on ? t.accent : alpha(t.border, "80")).when(on, (el) => el.bg(alpha(t.accent, "18")))
-      .font_family("Galmuri9").text_size(10).text_color(on ? t.accent : t.muted)
+      .font_family(uiFont("Galmuri9", label)).text_size(10).line_height(1.15).text_color(on ? t.accent : t.muted)
       .cursor_pointer().hover((s) => s.border_color(t.accent))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { click(); cx.notify(); })
+      .on_click((_e, cx) => { click(cx); cx.notify(); })
       .child(label);
   }
 
   button(t, id, label, click) {
     return div().id(id).flex_none().px(8).h(22).flex().items_center().border(1).border_color(alpha(t.border, "a0"))
-      .text_size(12).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent))
+      .font_family(uiFont("Galmuri11", label)).text_size(12).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => click()).child(label);
   }
 
   frame(t, title, sub, body, foot) {
-    return v_flex().id("chronicle-window").size_full().bg(alpha(t.popover, "")).text_color(t.foreground)
-      .on_key_down((e) => { if (e.key === "escape") closeOverlay(props().overlay); })
+    return v_flex().id("chronicle-window").when(Boolean(this.handle), (el) => el.track_focus(this.handle))
+      .size_full().bg(alpha(t.popover, "")).text_color(t.foreground)
+      .on_mouse_down("left", () => this.handle?.focus())
+      .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); closeOverlay(props().overlay); } })
       .child(h_flex().flex_none().h(34).px(10).gap(8).items_center().border_b(2).border_color(alpha(t.border, "60"))
         .bg(alpha(t.chrome, ""))
         .child(svg(ICON("quill")).size(14).text_color("#ffc25c"))
-        .child(div().flex_none().text_color(t.accent).child(title))
-        .child(div().flex_1().min_w(0).truncate().font_family("Galmuri9").text_size(10).text_color(t.muted).child(sub))
+        .child(div().flex_none().font_family(uiFont("Galmuri14", title)).text_color(t.accent).child(title))
+        .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", sub)).text_size(10).line_height(1.15).text_color(t.muted).child(sub))
         .child(div().id("cw-close").flex_none().p(3).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.accent))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click(() => closeOverlay(props().overlay))
@@ -213,64 +319,108 @@ export default class UsagiChronicle extends View {
   }
 
   report(t) {
+    const zh = isZh();
     const r = props().report;
     const ev = [...(r.events ?? [])].reverse();
     const count = (f) => ev.filter(f).length;
     const quests = count((e) => e.kind === "done");
     const asks = count((e) => e.kind === "question");
-    const helpNow = agents().filter((a) => a.status === "blocked");
+    const disHelp = shared(DISMISSED_HELP_KEY) ?? {};
+    const liveTerms = new Map(terminals().filter((x) => x?.address && x.state !== "exited").map((x) => [x.address, x]));
+    const allAgents = agents();
+    const dockedBlocked = (Array.isArray(shared("usagi.collapsedDocked")) ? shared("usagi.collapsedDocked") : [])
+      .filter((dk) => dk?.terminal
+        && liveTerms.get(dk.terminal)?.status === "blocked"
+        && !allAgents.some((a) => a.address === dk.terminal)
+        && !isHelpDismissed(dk.terminal, disHelp, null, liveTerms.get(dk.terminal) ?? null));
+    const helpNow = [
+      ...allAgents.filter((a) => a.status === "blocked" && !isHelpDismissed(a.address, disHelp, a, liveTerms.get(a.address) ?? null)),
+      ...dockedBlocked,
+    ];
     const trouble = count((e) => e.kind === "rage" || e.kind === "fail" || (e.kind === "tests" && !e.ok));
     const loot = count((e) => e.kind === "loot");
-    const parts = [quests && `${quests} quest${quests > 1 ? "s" : ""} complete`, asks && `${asks} asked you something`,
-      helpNow.length && `${helpNow.length} still need${helpNow.length > 1 ? "" : "s"} you`, trouble && `${trouble} took hits`,
-      loot && `${loot} loot`].filter(Boolean);
+    const parts = zh
+      ? [
+        quests && `完成 ${quests} 项任务`,
+        asks && `${asks} 次向你提问`,
+        helpNow.length && `${helpNow.length} 个仍需处理`,
+        trouble && `${trouble} 次受击报错`,
+        loot && `掉落 ${loot} 份战利品`,
+      ].filter(Boolean)
+      : [
+        quests && `${quests} quest${quests > 1 ? "s" : ""} complete`,
+        asks && `${asks} asked you something`,
+        helpNow.length && `${helpNow.length} still need${helpNow.length > 1 ? "" : "s"} you`,
+        trouble && `${trouble} took hits`,
+        loot && `${loot} loot`,
+      ].filter(Boolean);
+    const summaryText = parts.length
+      ? (zh ? `你离开期间：${parts.join(" · ")}` : `While you were away: ${parts.join(" · ")}`)
+      : (zh ? "你离开期间，吉伊卡哇小队一直在认真探索。" : "While you were away, the Chiikawa squad kept exploring.");
+    const clickHint = zh ? "点击任意一行即可跳转到对应窗口" : "Click a line to go there";
     const body = v_flex().flex_1().min_h(0)
-      .child(div().flex_none().px(12).py(8).text_size(13).text_color(t.foreground)
-        .child(parts.length ? `While you were away: ${parts.join(" · ")}` : "While you were away, the Chiikawa squad kept exploring."))
-      .child(v_flex().id("report-list").flex_1().min_h(0).overflow_y_scrollbar().pb(6).children(this.list(t, ev)));
+      .child(div().flex_none().px(12).py(8).font_family(uiFont("Galmuri11", summaryText)).text_size(13).text_color(t.foreground).child(summaryText))
+      .child(v_flex().id("report-list").flex_1().min_h(0).overflow_y_scrollbar().pb(6).children(this.list(t, ev, zh)));
     const foot = h_flex().flex_none().h(38).px(10).gap(8).items_center().border_t(2).border_color(alpha(t.border, "60"))
-      .child(div().flex_1().font_family("Galmuri9").text_size(10).text_color(t.dim).child("Click a line to go there"))
-      .when(helpNow.length > 0, (el) => el.child(this.button(t, "cw-help", `Answer HELP! (${helpNow.length})`, () => {
+      .child(div().flex_1().font_family(uiFont("Galmuri9", clickHint)).text_size(10).line_height(1.15).text_color(t.dim).child(clickHint))
+      .when(helpNow.length > 0, (el) => el.child(this.button(t, "cw-help", zh ? `回复求助! (${helpNow.length})` : `Answer HELP! (${helpNow.length})`, () => {
         closeOverlay(props().overlay);
-        openOverlay({ mod: "usagi-help", kind: "dialog", width: 620, height: 470, frame: "none", props: {} });
+        const vp = globalThis.window?.viewport_size?.();
+        const z = Number(settings()?.zoom) || 1;
+        const vw = vp?.width ? vp.width / z : 1440;
+        const vh = vp?.height ? vp.height / z : 900;
+        const width = Math.max(660, Math.min(860, Math.round(vw * 0.86)));
+        const height = Math.max(520, Math.min(680, Math.round(vh * 0.86)));
+        openOverlay({ mod: "usagi-help", kind: "dialog", width, height, frame: "none", props: {} });
       })))
-      .child(this.button(t, "cw-log", "Usagi log", () => {
+      .child(this.button(t, "cw-log", zh ? "冒险日志" : "Usagi log", () => {
         closeOverlay(props().overlay);
         openOverlay({ mod: "usagi-chronicle", kind: "window", key: "usagi-log", width: 700, height: 560, props: {} });
       }))
-      .child(this.button(t, "cw-ok", "Got it", () => closeOverlay(props().overlay)));
-    return this.frame(t, "SINCE YOU LEFT", `${clock(r.since)} – ${clock(r.until)} · away ${span(r.until - r.since)}`, body, foot);
+      .child(this.button(t, "cw-ok", zh ? "知道了" : "Got it", () => closeOverlay(props().overlay)));
+    return this.frame(
+      t,
+      zh ? "离开期间动态" : "SINCE YOU LEFT",
+      `${clock(r.since)} – ${clock(r.until)} · ${zh ? `离开 ${span(r.until - r.since, true)}` : `away ${span(r.until - r.since, false)}`}`,
+      body,
+      foot,
+    );
   }
 
   log(t) {
+    const zh = isZh();
     const shown = spaces().find((s) => s.active)?.name ?? null;
     const f = FILTERS.find((x) => x.id === this.filter) ?? FILTERS[0];
     const all = this.events ?? [];
     const ev = all.filter((e) => f.has(e) && (!this.here || !shown || e.space === shown));
+    const hereLabel = shown ? (zh ? `仅看 ${shown}` : `Only ${shown}`) : (zh ? "仅看当前空间" : "Only this space");
+    const emptyText = all.length
+      ? (zh ? "此分类下暂无记录。" : "Nothing of this kind yet.")
+      : (zh
+        ? `${protagonistOf(shared("usagi.prefs")?.protagonist).cry} 当小队开始行动后，冒险日志会自动记录在此。`
+        : `${protagonistOf(shared("usagi.prefs")?.protagonist).cry} The adventure log starts filling as your squad works.`);
     const bar = h_flex().flex_none().h(30).px(10).gap(5).items_center().border_b(1).border_color(alpha(t.border, "40"))
-      .children(FILTERS.map((x) => this.chip(t, `f-${x.id}`, x.label, this.filter === x.id, () => { this.filter = x.id; })))
+      .children(FILTERS.map((x) => this.chip(t, `f-${x.id}`, zh ? x.labelZh : x.label, this.filter === x.id, () => { this.filter = x.id; })))
       .child(div().flex_1())
-      .child(this.chip(t, "f-here", shown ? `Only ${shown}` : "Only this space", this.here, () => { this.here = !this.here; }))
-      .child(this.chip(t, "f-reload", "Reload", false, () => { this.events = null; }));
-    if (this.events === null) {
-      this.events = [];
-      this.pendingReload = true;
-    }
+      .child(this.chip(t, "f-here", hereLabel, this.here, () => { this.here = !this.here; }))
+      .child(this.chip(t, "f-reload", zh ? "刷新" : "Reload", false, (cx) => { this.events = []; this.loadLog(cx); }));
     const body = v_flex().flex_1().min_h(0).child(bar)
       .child(v_flex().id("log-list").flex_1().min_h(0).overflow_y_scrollbar().pb(6)
-        .children(ev.length ? this.list(t, ev)
-          : [div().p(16).text_size(12).text_color(t.dim).child(all.length ? "Nothing of this kind yet." : `${protagonistOf(shared("usagi.prefs")?.protagonist).cry} The adventure log starts filling as your squad works.`)]));
-    return this.frame(t, "USAGI ADVENTURE LOG", `${all.length} events · every space`, body, null);
+        .children(ev.length ? this.list(t, ev, zh)
+          : [div().p(16).font_family(uiFont("Galmuri11", emptyText)).text_size(12).text_color(t.dim).child(emptyText)]));
+    return this.frame(
+      t,
+      zh ? "乌萨奇冒险日志" : "USAGI ADVENTURE LOG",
+      zh ? `共 ${all.length} 条记录 · 全部空间` : `${all.length} events · every space`,
+      body,
+      null,
+    );
   }
 
-  render(cx) {
+  render() {
     const t = theme();
     if (!props()?.overlay) return div();
     if (props().report) return this.report(t);
-    if (this.pendingReload) {
-      this.pendingReload = false;
-      this.loadLog(cx);
-    }
     return this.log(t);
   }
 }

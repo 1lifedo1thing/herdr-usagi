@@ -22,6 +22,8 @@ import { exec, run, spaces, theme, props, openOverlay, closeOverlay, notify, app
 
 const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
 const PY_BIN = () => (platform() === "windows" ? "python" : "python3");
+const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const isUsagiZh = () => shared("layout") === "usagi-pixel" && shared("usagi.prefs")?.lang === "zh-CN";
 
 // The session panels' spaces (see claude-sessions/main.js): a session opens in its space.
 const SPACES = "sessions.spaces";
@@ -94,14 +96,16 @@ export default class SessionMenu extends View {
       const rows = Math.ceil((action.confirm.body.length + action.confirm.hint.length) / 46);
       return openOverlay({ mod: "session-menu", kind: "dialog", width: 420, height: 150 + rows * 19, props: { confirm: action.confirm } });
     }
-    if (action.toCodex) return this.work(cx, "Handing over to Codex…", "Couldn't hand over", async () => ({ tab: await this.toCodex(action.toCodex) }));
-    if (action.toClaude) return this.work(cx, "Preparing the handover to Claude…", "Couldn't hand over", async () => ({ tab: await this.toClaude(action.toClaude) }));
-    if (action.resetPass) return this.work(cx, "Using a reset pass…", "Couldn't use the reset pass", () => this.resetPass(action.resetPass));
-    if (action.forget) return this.work(cx, "Deleting…", "Couldn't delete", () => this.forget(action.forget));
+    const zh = isUsagiZh();
+    if (action.toCodex) return this.work(cx, zh ? "正在转交 Codex…" : "Handing over to Codex…", zh ? "转交失败" : "Couldn't hand over", async () => ({ tab: await this.toCodex(action.toCodex) }));
+    if (action.toClaude) return this.work(cx, zh ? "正在准备转交 Claude…" : "Preparing the handover to Claude…", zh ? "转交失败" : "Couldn't hand over", async () => ({ tab: await this.toClaude(action.toClaude) }));
+    if (action.resetPass) return this.work(cx, zh ? "正在使用重置券…" : "Using a reset pass…", zh ? "无法使用重置券" : "Couldn't use the reset pass", () => this.resetPass(action.resetPass));
+    if (action.forget) return this.work(cx, zh ? "正在删除…" : "Deleting…", zh ? "删除失败" : "Couldn't delete", () => this.forget(action.forget));
   }
 
   // Deletes it, then takes it out of the lists, the hidden lists and the space picks.
   async forget({ kind, id, home, title }) {
+    const zh = isUsagiZh();
     await this.python("session-menu/forget.py", kind === "codex" ? [kind, id, home] : [kind, id]);
     const key = `${kind}:${id}`;
     setShared(DELETED, [...(shared(DELETED) ?? []).filter((k) => k !== key), key].slice(-300));
@@ -114,8 +118,10 @@ export default class SessionMenu extends View {
       const { [key]: _gone, ...rest } = picks;
       setShared(ASSIGN, rest);
     }
-    const where = kind === "claude" ? (platform() === "macos" ? "Its conversation is in the Trash." : "Its conversation is in the Recycle Bin.") : "Codex deleted it.";
-    return { notice: { title: "Deleted", body: `${title || "(untitled)"} · ${where}`, level: "success", timeout: 8000 } };
+    const where = kind === "claude"
+      ? (platform() === "macos" ? (zh ? "会话记录已移入废纸篓。" : "Its conversation is in the Trash.") : (zh ? "会话记录已移入回收站。" : "Its conversation is in the Recycle Bin."))
+      : (zh ? "Codex 已永久删除该记录。" : "Codex deleted it.");
+    return { notice: { title: zh ? "已删除" : "Deleted", body: `${title || (zh ? "（无标题）" : "(untitled)")} · ${where}`, level: "success", timeout: 8000 } };
   }
 
   // Shows what's happening, then closes. The job returns what to do next: open a tab, say
@@ -138,13 +144,14 @@ export default class SessionMenu extends View {
   }
 
   async resetPass({ account }) {
+    const zh = isUsagiZh();
     const r = await this.python("usage-gauge/reset.py", [account]);
     const said = {
-      reset: { title: `Reset ${account}'s limit`, body: `Reset passes left: ${r.left}`, level: "success" },
-      nothingToReset: { title: "Nothing to reset", body: "No reset pass was used.", level: "info" },
-      noCredit: { title: "No reset passes left", body: account, level: "warning" },
-      alreadyRedeemed: { title: "That pass was already used", body: "Refresh the gauge to check.", level: "warning" },
-    }[r.outcome] ?? { title: `Result: ${r.outcome}`, level: "info" };
+      reset: { title: zh ? `已重置 ${account} 的额度` : `Reset ${account}'s limit`, body: zh ? `剩余重置券：${r.left}` : `Reset passes left: ${r.left}`, level: "success" },
+      nothingToReset: { title: zh ? "无需重置" : "Nothing to reset", body: zh ? "未消耗重置券。" : "No reset pass was used.", level: "info" },
+      noCredit: { title: zh ? "没有可用的重置券" : "No reset passes left", body: account, level: "warning" },
+      alreadyRedeemed: { title: zh ? "该重置券已使用过" : "That pass was already used", body: zh ? "请刷新用量条查看。" : "Refresh the gauge to check.", level: "warning" },
+    }[r.outcome] ?? { title: zh ? `结果：${r.outcome}` : `Result: ${r.outcome}`, level: "info" };
     return { notice: { ...said, timeout: 10000 }, command: "usage-gauge.refresh" };
   }
 
@@ -175,8 +182,9 @@ export default class SessionMenu extends View {
   }
 
   menu(t, m) {
+    const zh = isUsagiZh();
     if (this.busy) {
-      return h_flex().size_full().p(14).gap(10).items_center().bg(t.popover).text_size(12.8).text_color(t.muted)
+      return h_flex().size_full().p(14).gap(10).items_center().bg(t.popover).when(zh, (el) => el.font_family(NORMAL_FONT())).text_size(12.8).text_color(t.muted)
         .child(svg("mods/workspace-chrome/spinner.svg").size(14).flex_none().text_color(t.working).spin(900))
         .child(div().child(this.busy));
     }
@@ -197,6 +205,7 @@ export default class SessionMenu extends View {
       .w_full()
       .p(5)
       .bg(t.popover)
+      .when(zh, (el) => el.font_family(NORMAL_FONT()))
       .text_size(12.8)
       .child(div().px(8).pt(4).pb(4).text_size(11).text_color(t.dim).truncate().child(m.title))
       .children(m.groups.flatMap((g, gi) => [
@@ -206,6 +215,7 @@ export default class SessionMenu extends View {
   }
 
   confirm(t, c) {
+    const zh = isUsagiZh();
     const button = (a, i) => div()
       .id(`sm-c-${i}`)
       .h(30)
@@ -226,6 +236,7 @@ export default class SessionMenu extends View {
       .p(18)
       .gap(10)
       .bg(t.popover)
+      .when(zh, (el) => el.font_family(NORMAL_FONT()))
       .text_size(13)
       .text_color(t.foreground)
       .child(div().font_semibold().child(c.heading))

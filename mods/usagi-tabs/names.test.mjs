@@ -96,6 +96,12 @@ test("tab facts: session, then repo, then folder, then program", () => {
 
   assert.deepEqual(tabFacts([], opts), { name: null, project: null });
   assert.equal(unnamedTip("repo"), "Unnamed tab: name shown from the repo");
+  assert.doesNotMatch(unnamedTip("session", "en"), /[\u3400-\u9fff]/);
+  assert.doesNotMatch(unnamedTip("folder", "en"), /[\u3400-\u9fff]/);
+  assert.equal(unnamedTip("repo", "zh-CN"), "未命名标签页：名称取自代码仓库");
+  assert.equal(unnamedTip("session", "zh-CN"), "未命名标签页：名称取自Agent 会话");
+  assert.equal(unnamedTip("folder", "zh-CN"), "未命名标签页：名称取自所在目录");
+  assert.equal(unnamedTip("program", "zh-CN"), "未命名标签页：名称取自运行程序");
 });
 
 if (failures) {

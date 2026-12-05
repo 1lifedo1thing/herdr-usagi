@@ -16,6 +16,12 @@ const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "
 const PY = () => (platform() === "windows" ? "python" : "python3");
 const iconMod = () => props()?.icons ?? (shared("layout") === "usagi-pixel" ? "usagi-chrome" : "pixel-chrome");
 const agentIconMod = () => props()?.icons ?? "usagi-chrome";
+const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+const useNormalFont = () => shared("layout") === "usagi-pixel" && Boolean(shared("usagi.prefs")?.normalFont);
+const isUsagiZh = () => shared("layout") === "usagi-pixel" && shared("usagi.prefs")?.lang === "zh-CN";
+const GROUP_ZH = { Today: "今天", Yesterday: "昨天", "Last 7 days": "近 7 天", "Last 30 days": "近 30 天", Older: "更早", "Not sorted": "未分类", Hidden: "已隐藏" };
+const groupDisp = (label, zh) => (zh ? (GROUP_ZH[label] ?? label) : label);
 
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
 
@@ -96,21 +102,24 @@ async function openWithPanes(cx, open, extra, focusAt = 0) {
     }
     run("pane.focus", { pane: (opened[focusAt] ?? opened[0]).pane });
   } catch (e) {
-    notify({ title: "Couldn't open its panes", body: String(e?.message ?? e), level: "warning" });
+    const zh = isUsagiZh();
+    notify({ title: zh ? "无法打开关联分屏" : "Couldn't open its panes", body: String(e?.message ?? e), level: "warning" });
   }
 }
 
-function spaceGroup(key) {
+function spaceGroup(key, zh = isUsagiZh()) {
   const mine = (shared(ASSIGN) ?? {})[key];
   const auto = shared(SPACES)?.map?.[key] ?? null;
   const now = mine ?? auto;
   const items = sortedSpaces().map((s) => ({
     label: s.name,
-    note: s.name === now ? (mine ? "Here now · your pick" : "Here now · sorted by its words") : s.about,
+    note: s.name === now
+      ? (mine ? (zh ? "当前所在 · 手动指定" : "Here now · your pick") : (zh ? "当前所在 · 按内容自动归类" : "Here now · sorted by its words"))
+      : s.about,
     action: s.name === now ? null : { assign: { key, space: s.name } },
   }));
-  if (mine) items.push({ label: "Sort by its words", note: auto ? `That gives ${auto}` : "That leaves it unsorted", action: { assign: { key, space: null } } });
-  return { label: "Space", items };
+  if (mine) items.push({ label: zh ? "恢复按内容自动归类" : "Sort by its words", note: auto ? (zh ? `将归入「${auto}」` : `That gives ${auto}`) : (zh ? "将归为未分类" : "That leaves it unsorted"), action: { assign: { key, space: null } } });
+  return { label: zh ? "归属空间" : "Space", items };
 }
 
 function find(node, id) {
@@ -137,19 +146,19 @@ function group(ms, now) {
   return "Older";
 }
 
-function ago(ms) {
+function ago(ms, zh = false) {
   const m = Math.floor(ms / 60000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
+  if (m < 1) return zh ? "刚刚" : "now";
+  if (m < 60) return zh ? `${m}分` : `${m}m`;
   const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+  return h < 24 ? (zh ? `${h}时` : `${h}h`) : (zh ? `${Math.floor(h / 24)}天` : `${Math.floor(h / 24)}d`);
 }
 
 // The filter under the header: both kinds, or one. The pick is kept in localStorage.
 const KINDS = [
-  { id: "all", label: "All", tip: "Claude and Codex sessions", keep: () => true },
-  { id: "claude", label: "Claude", tip: "claude · claude2 · claude3", keep: (s) => s.kind === "claude" },
-  { id: "codex", label: "Codex", tip: "codex · codex2 – codex5", keep: (s) => s.kind === "codex" },
+  { id: "all", label: "All", labelZh: "全部", tip: "Claude and Codex sessions", tipZh: "Claude 与 Codex 会话", keep: () => true },
+  { id: "claude", label: "Claude", labelZh: "Claude", tip: "claude · claude2 · claude3", tipZh: "claude · claude2 · claude3", keep: (s) => s.kind === "claude" },
+  { id: "codex", label: "Codex", labelZh: "Codex", tip: "codex · codex2 – codex5", tipZh: "codex · codex2 – codex5", keep: (s) => s.kind === "codex" },
 ];
 function savedFilter() {
   try {
@@ -174,18 +183,23 @@ const DELETED = "sessions.deleted";
 const deletedKeys = () => new Set(shared(DELETED) ?? []);
 // "Delete…": asks first; session-menu's forget.py removes it (Claude: to the Recycle Bin; Codex:
 // its own delete, for good). Not while it's open somewhere.
-function deleteItem(kind, id, title, home, openWhere) {
-  if (openWhere) return { label: "Delete…", note: `Open ${openWhere}: close it first`, action: null };
+function deleteItem(kind, id, title, home, openWhere, zh = isUsagiZh()) {
+  if (openWhere) return { label: zh ? "删除…" : "Delete…", note: zh ? `当前已在${openWhere}中打开：请先关闭` : `Open ${openWhere}: close it first`, action: null };
   const claude = kind === "claude";
+  const bin = platform() === "macos" ? "废纸篓" : "回收站";
   return {
-    label: "Delete…",
-    note: claude ? "Its conversation goes to the Recycle Bin" : "Codex deletes it for good",
+    label: zh ? "删除…" : "Delete…",
+    note: claude ? (zh ? `会话记录将移入${bin}` : "Its conversation goes to the Recycle Bin") : (zh ? "Codex 将永久删除该记录" : "Codex deletes it for good"),
     action: {
       confirm: {
-        heading: claude ? "Delete this Claude session?" : "Delete this Codex task?",
-        body: `‘${title || "(untitled)"}’ leaves every list, and ${claude ? "its conversation goes to the Recycle Bin" : "Codex deletes its history for good"}.`,
-        hint: claude ? "Its working folder stays. The Claude desktop app may list it until it restarts." : "Its working folder stays. Sub-agent tasks it started go too.",
-        actions: [{ label: "Cancel", action: null }, { label: "Delete", primary: true, danger: true, action: { forget: { kind, id, home, title } } }],
+        heading: claude ? (zh ? "删除这条 Claude 会话？" : "Delete this Claude session?") : (zh ? "删除这条 Codex 任务？" : "Delete this Codex task?"),
+        body: zh
+          ? `「${title || "（无标题）"}」将从所有列表移除，且${claude ? `对话记录会移入${bin}` : "Codex 会永久删除其历史记录"}。`
+          : `‘${title || "(untitled)"}’ leaves every list, and ${claude ? "its conversation goes to the Recycle Bin" : "Codex deletes its history for good"}.`,
+        hint: claude
+          ? (zh ? "工作目录会保留。Claude 桌面端可能在重启前仍显示该记录。" : "Its working folder stays. The Claude desktop app may list it until it restarts.")
+          : (zh ? "工作目录会保留。它派生的子 Agent 任务也会一并移除。" : "Its working folder stays. Sub-agent tasks it started go too."),
+        actions: [{ label: zh ? "取消" : "Cancel", action: null }, { label: zh ? "删除" : "Delete", primary: true, danger: true, action: { forget: { kind, id, home, title } } }],
       },
     },
   };
@@ -340,14 +354,15 @@ export default class HerdrSessions extends View {
   // What opening the session with an account does: go to its tab, or resume it in a new one with
   // the panes that were open beside it (`panes`; none for a copy or `alone`).
   action(s, account, fork = false, alone = false) {
+    const zh = isUsagiZh();
     if (!fork && this.liveTerminal(s, terminals())) {
       const p = panes().find((p) => p.terminal === s.terminal);
       return p ? { focus: p.pane } : { focusTerminal: s.terminal };
     }
-    if (s.kind === "claude" && !s.path) return { problem: "This PC has no transcript (.jsonl) for it." };
-    if (!s.folder) return { problem: `Working folder is missing: ${s.cwd ?? ""}` };
-    const title = s.title || "(untitled)";
-    const name = fork ? `${title} (copy)` : account.name === s.account ? title : `${title} · ${account.name}`;
+    if (s.kind === "claude" && !s.path) return { problem: zh ? "本机未找到该会话的记录文件 (.jsonl)。" : "This PC has no transcript (.jsonl) for it." };
+    if (!s.folder) return { problem: zh ? `工作目录不存在：${s.cwd ?? ""}` : `Working folder is missing: ${s.cwd ?? ""}` };
+    const title = s.title || (zh ? "（无标题）" : "(untitled)");
+    const name = fork ? `${title} ${zh ? "(副本)" : "(copy)"}` : account.name === s.account ? title : `${title} · ${account.name}`;
     const argv = s.kind === "claude" ? claudeArgv(s, account, fork) : codexArgv(s, account, fork ? "fork" : "resume");
     const extra = fork || alone ? [] : this.panesOf(s).map((x) => ({ key: x.key, ...this.action(x, this.owner(x), false, true).tab })).filter((x) => x.argv);
     return { tab: { name, folder: s.cwd, argv }, key: s.key, ...(extra.length ? { panes: extra } : {}) };
@@ -370,7 +385,8 @@ export default class HerdrSessions extends View {
 
   // A tab with panes opens step by step, so it needs `cx` (any context that can sleep).
   perform(action, cx, focusAt = 0) {
-    if (action.problem) return notify({ title: "Can't open this session", body: action.problem, level: "warning" });
+    const zh = isUsagiZh();
+    if (action.problem) return notify({ title: zh ? "无法打开此会话" : "Can't open this session", body: action.problem, level: "warning" });
     if (action.focus) return run("pane.focus", { pane: action.focus });
     if (action.focusTerminal) return run("pane.focus", { terminal: action.focusTerminal });
     if (action.tab && action.panes?.length && cx) return openWithPanes(cx, () => openTab(action.tab, action.key), action.panes, focusAt);
@@ -406,18 +422,20 @@ export default class HerdrSessions extends View {
   }
 
   menu(s) {
+    const zh = isUsagiZh();
     const usable = (action) => (action.problem || action.focusTerminal ? null : action);
     // Opening with panes takes steps the menu can't wait for, so it hands those back here.
     const back = (req) => ({ request: { panel: "herdr", id: s.key, ...req } });
     const mails = new Map((shared(`sessions.${s.kind}`)?.accounts ?? []).map((a) => [a.name, a.email || ""]));
     const kind = s.kind === "claude" ? "Claude" : "Codex";
+    const untitled = zh ? "（无标题）" : "(untitled)";
     const groups = [{
-      label: `Continue with a ${kind} account`,
+      label: zh ? `使用 ${kind} 账号继续` : `Continue with a ${kind} account`,
       items: (this.accounts[s.kind] ?? []).map((a) => {
         const action = usable(this.action(s, a));
         return {
           label: a.name,
-          note: [a.name === s.account ? "made it" : null, mails.get(a.name)].filter(Boolean).join(" · "),
+          note: [a.name === s.account ? (zh ? "原创建账号" : "made it") : null, mails.get(a.name)].filter(Boolean).join(" · "),
           action: action?.panes ? back({ account: a.name }) : action,
         };
       }),
@@ -430,42 +448,45 @@ export default class HerdrSessions extends View {
     const main = this.mainOf(s);
     if (kids.length && !this.liveTerminal(s, terminals())) {
       groups.push({
-        label: "Panes",
+        label: zh ? "关联分屏" : "Panes",
         items: [
-          ...(withIt.size ? [{ label: "Open without its panes", note: `Leaves the ${withIt.size === 1 ? "pane" : `${withIt.size} panes`} out`, action: back({ alone: true }) }] : []),
+          ...(withIt.size ? [{ label: zh ? "仅打开主会话（不含分屏）" : "Open without its panes", note: zh ? `忽略旁边这 ${withIt.size} 个分屏` : `Leaves the ${withIt.size === 1 ? "pane" : `${withIt.size} panes`} out`, action: back({ alone: true }) }] : []),
           ...kids.slice(0, 5).map((x) => ({
-            label: x.title || "(untitled)",
-            note: this.liveTerminal(x, terminals()) ? "Open: go to it" : withIt.has(x.key) ? "Comes back with it · alone here" : "Closed earlier · opens alone",
+            label: x.title || untitled,
+            note: this.liveTerminal(x, terminals()) ? (zh ? "已打开：直接跳转" : "Open: go to it") : withIt.has(x.key) ? (zh ? "默认一同恢复 · 点此单独打开" : "Comes back with it · alone here") : (zh ? "此前已关闭 · 单独打开" : "Closed earlier · opens alone"),
             action: back({ id: x.key, alone: true }),
           })),
         ],
       });
     } else if (main && !this.liveTerminal(s, terminals())) {
       groups.push({
-        label: "Pane",
-        items: [{ label: "Open with its main session", note: main.title || "(untitled)", action: back({}) }],
+        label: zh ? "分屏" : "Pane",
+        items: [{ label: zh ? "随主会话一起打开" : "Open with its main session", note: main.title || untitled, action: back({}) }],
       });
     }
     groups.push({
-      label: "Copy",
-      items: [{ label: "Open a copy", note: "A new session from this one; the original stays as it is", action: usable(this.action(s, this.owner(s), true)) }],
+      label: zh ? "复制" : "Copy",
+      items: [{ label: zh ? "以副本方式打开" : "Open a copy", note: zh ? "从此会话分支出新会话，原会话保持不变" : "A new session from this one; the original stays as it is", action: usable(this.action(s, this.owner(s), true)) }],
     });
     const hidden = (shared(HIDDEN) ?? []).includes(s.key);
     groups.push({
-      label: "List",
+      label: zh ? "列表" : "List",
       items: [hidden
-        ? { label: "Show again", note: "Back from Hidden to its place", action: { hide: { key: HIDDEN, id: s.key, hidden: false } } }
-        : { label: "Hide from panel", note: "Collects it under 'Hidden' at the bottom", action: { hide: { key: HIDDEN, id: s.key, hidden: true } } },
-        deleteItem(s.kind, s.id, s.title, s.home, this.liveTerminal(s, terminals()) ? `in a Herdr tab (${s.where || s.terminal})` : null)],
+        ? { label: zh ? "恢复显示" : "Show again", note: zh ? "从「已隐藏」移回原列表" : "Back from Hidden to its place", action: { hide: { key: HIDDEN, id: s.key, hidden: false } } }
+        : { label: zh ? "从面板隐藏" : "Hide from panel", note: zh ? "折叠到底部的「已隐藏」分组" : "Collects it under 'Hidden' at the bottom", action: { hide: { key: HIDDEN, id: s.key, hidden: true } } },
+        deleteItem(s.kind, s.id, s.title, s.home, this.liveTerminal(s, terminals()) ? (zh ? ` Herdr 标签页（${s.where || s.terminal}）` : `in a Herdr tab (${s.where || s.terminal})`) : null, zh)],
     });
-    if (sortedSpaces().length) groups.push(spaceGroup(s.key));
+    if (sortedSpaces().length) groups.push(spaceGroup(s.key, zh));
     const rows = groups.reduce((n, g) => n + g.items.length, 0);
-    openOverlay({ mod: "session-menu", kind: "popup", width: 320, height: 40 + groups.length * 26 + rows * 32, props: { menu: { title: s.title || "(untitled)", groups } } });
+    openOverlay({ mod: "session-menu", kind: "popup", width: 320, height: 40 + groups.length * 26 + rows * 32, props: { menu: { title: s.title || untitled, groups } } });
   }
 
   render(cx) {
     const t = theme();
     const pixel = Boolean(props()?.pixel ?? (shared("layout") === "frieren-pixel" || shared("layout") === "usagi-pixel"));
+    const zh = isUsagiZh();
+    const pixelFont = pixel && !useNormalFont();
+    const labelFont = (el, text) => (pixel ? el.when(useNormalFont() || CJK_RE.test(String(text ?? "")), (d) => d.font_family(NORMAL_FONT())).when(pixelFont && !CJK_RE.test(String(text ?? "")), (d) => d.font_family("Galmuri9")) : el);
     const chromeIcons = iconMod();
     const icons = pixel ? pixelIcons(agentIconMod()) : ICON;
     const rail = narrow();
@@ -537,12 +558,12 @@ export default class HerdrSessions extends View {
       const extra = coming(s);
       const tip = [
         s.cwd,
-        every ? `Space: ${spaceIn(s.key) ?? "not sorted"}` : null,
-        `${s.kind === "claude" ? "Claude" : "Codex"} · ${s.account}${s.opened_with && s.opened_with !== s.account ? ` (last opened with ${s.opened_with})` : ""}`,
-        s.pane ? (s.beside_title ? `Added pane, beside «${s.beside_title}»` : "Added pane (not the session its tab was opened with)") : null,
-        extra.length ? `Opens with the ${extra.length === 1 ? "pane" : `${extra.length} panes`} open beside it last time:\n${extra.map((x) => `  ◫ ${x.title || "(untitled)"}`).join("\n")}` : null,
-        k ? `Open in a Herdr tab: ${s.where || k.address}` : s.where ? `Was in: ${s.where}` : null,
-        extra.length ? "Right-click: open without them, another account, a copy, hide or delete" : "Right-click: another account, a copy, hide or delete",
+        every ? (zh ? `空间：${spaceIn(s.key) ?? "未分类"}` : `Space: ${spaceIn(s.key) ?? "not sorted"}`) : null,
+        `${s.kind === "claude" ? "Claude" : "Codex"} · ${s.account}${s.opened_with && s.opened_with !== s.account ? (zh ? `（上次使用 ${s.opened_with} 打开）` : ` (last opened with ${s.opened_with})`) : ""}`,
+        s.pane ? (s.beside_title ? (zh ? `附加分屏，位于「${s.beside_title}」旁` : `Added pane, beside «${s.beside_title}»`) : (zh ? "附加分屏（非该标签页主会话）" : "Added pane (not the session its tab was opened with)")) : null,
+        extra.length ? `${zh ? `将同时恢复上次并排打开的 ${extra.length} 个分屏：` : `Opens with the ${extra.length === 1 ? "pane" : `${extra.length} panes`} open beside it last time:`}\n${extra.map((x) => `  ◫ ${x.title || (zh ? "（无标题）" : "(untitled)")}`).join("\n")}` : null,
+        k ? (zh ? `已在 Herdr 标签页中打开：${s.where || k.address}` : `Open in a Herdr tab: ${s.where || k.address}`) : s.where ? (zh ? `上次位于：${s.where}` : `Was in: ${s.where}`) : null,
+        extra.length ? (zh ? "右键：不含分屏打开、切换账号、复制、隐藏或删除" : "Right-click: open without them, another account, a copy, hide or delete") : (zh ? "右键：切换账号、复制、隐藏或删除" : "Right-click: another account, a copy, hide or delete"),
       ].filter(Boolean).join("\n");
       const right = (el) => el.on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
@@ -577,15 +598,15 @@ export default class HerdrSessions extends View {
         .child(dot(t, a?.status, pixel))
         .when(Boolean(s.pane), (el) => el.child(svg("mods/pane/split-right.svg").size(pixel ? 11 : 12).flex_none().text_color(t.accent)))
         .child(image(icons[s.kind]).w(pixel ? 13 : 12).h(pixel ? 13 : 12).flex_none())
-        .child(div().flex_1().min_w(0).truncate().text_color(off ? t.dim : t.foreground).child(s.title || "(untitled)"))
+        .child(div().flex_1().min_w(0).truncate().when(pixel && (useNormalFont() || CJK_RE.test(s.title || (zh ? "（无标题）" : ""))), (d) => d.font_family(NORMAL_FONT())).text_color(off ? t.dim : t.foreground).child(s.title || (zh ? "（无标题）" : "(untitled)")))
         // How many panes come back with it.
-        .when(extra.length > 0, (el) => el.child(h_flex().flex_none().gap(2).items_center().when(pixel, (d) => d.font_family("Galmuri9")).text_size(pixel ? 10 : 10.5).font_medium().text_color(t.accent)
+        .when(extra.length > 0, (el) => el.child(h_flex().flex_none().gap(2).items_center().when(pixelFont, (d) => d.font_family("Galmuri9")).text_size(pixel ? 10 : 10.5).font_medium().text_color(t.accent)
           .child(svg("mods/pane/split-right.svg").size(pixel ? 10 : 11).flex_none())
           .child(div().child(`+${extra.length}`))))
         // In the all-space the chip names the session's space (the account stays in the tooltip).
-        .when(!every, (el) => el.child(div().flex_none().px(pixel ? 4 : 5).h(pixel ? 14 : 16).rounded(pixel ? 0 : 4).bg(t.raised).when(pixel, (d) => d.font_family("Galmuri9")).text_size(10).text_color(t.dim).flex().items_center().child(s.account)))
-        .when(Boolean(every && spaceIn(s.key)), (el) => el.child(div().flex_none().max_w(52).truncate().when(pixel, (d) => d.font_family("Galmuri9")).text_size(10).text_color(t.muted).child(spaceIn(s.key))))
-        .child(div().flex_none().when(pixel, (d) => d.font_family("Galmuri9")).text_size(pixel ? 10 : 11).text_color(t.dim).child(ago(now - (s.last ?? 0)))));
+        .when(!every, (el) => el.child(div().flex_none().px(pixel ? 4 : 5).h(pixel ? 14 : 16).rounded(pixel ? 0 : 4).bg(t.raised).when(pixelFont && !CJK_RE.test(s.account || ""), (d) => d.font_family("Galmuri9")).text_size(10).text_color(t.dim).flex().items_center().child(s.account)))
+        .when(Boolean(every && spaceIn(s.key)), (el) => el.child(div().flex_none().max_w(52).truncate().when(pixelFont && !CJK_RE.test(spaceIn(s.key) || ""), (d) => d.font_family("Galmuri9")).text_size(10).text_color(t.muted).child(spaceIn(s.key))))
+        .child(labelFont(div().flex_none().text_size(pixel ? 10 : 11).text_color(t.dim), ago(now - (s.last ?? 0), zh)).child(ago(now - (s.last ?? 0), zh))));
     };
 
     // Date groups in list order; a header folds its group and, folded, says how many.
@@ -602,26 +623,26 @@ export default class HerdrSessions extends View {
     const isFolded = (label) => (startsFolded(label) ? !this.folded.has(`${label}:open`) : this.folded.has(label));
     const header = (g, i) => {
       const open = !isFolded(g.label);
-      return h_flex()
+      const disp = groupDisp(g.label, zh);
+      return labelFont(h_flex()
         .id(`hs-group-${i}`)
         .px(pixel ? 6 : 8)
         .pt(pixel ? 3 : 8)
         .h(pixel ? 20 : 30)
         .flex_none()
         .gap(6)
-        .items_center()
-        .when(pixel, (el) => el.font_family("Galmuri9"))
+        .items_center(), disp)
         .text_size(pixel ? 10 : 11)
         .font_medium()
         .text_color(t.dim)
         .cursor_pointer()
         .hover((el) => el.text_color(t.foreground))
-        .when(g.label === NOT_SORTED, (el) => el.tooltip("Sessions with too few words to sort, and in no known folder.\nRight-click one to pick its space."))
+        .when(g.label === NOT_SORTED, (el) => el.tooltip(zh ? "关键词过少且不在已知目录中的会话。\n右键可手动指定归属空间。" : "Sessions with too few words to sort, and in no known folder.\nRight-click one to pick its space."))
         .on_click((_e, cx) => {
           this.fold(startsFolded(g.label) ? `${g.label}:open` : g.label);
           cx.notify();
         })
-        .child(div().truncate().child(g.label))
+        .child(div().truncate().child(disp))
         .when(!open, (el) => el.child(div().child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el.child(svg(pixel ? `mods/${chromeIcons}/icons/chevron-right.svg` : "mods/workspace-chrome/chevron-right.svg").size(pixel ? 9 : 11).flex_none()));
@@ -648,27 +669,27 @@ export default class HerdrSessions extends View {
         .overflow_hidden()
         .children(KINDS.map((f, i) => {
           const on = f === filter;
-          return h_flex()
+          const lbl = zh ? (f.labelZh ?? f.label) : f.label;
+          return labelFont(h_flex()
             .id(`hs-filter-${f.id}`)
             .px(pixel ? 4 : 5)
             .h(pixel ? 15 : 16)
             .flex_none()
             .gap(3)
             .items_center()
-            .rounded(pixel ? 0 : 4)
-            .when(pixel, (el) => el.font_family("Galmuri9"))
+            .rounded(pixel ? 0 : 4), lbl)
             .text_size(pixel ? 10 : 11)
             .font_medium()
             .text_color(on ? t.foreground : t.dim)
             .when(on, (el) => el.bg(t.raised))
             .cursor_pointer()
             .hover((el) => el.text_color(t.foreground))
-            .tooltip(`${f.tip} · ${counts[i]}`)
+            .tooltip(`${zh ? (f.tipZh ?? f.tip) : f.tip} · ${counts[i]}`)
             .on_click((_e, cx) => {
               this.setFilter(f.id);
               cx.notify();
             })
-            .child(div().child(f.label))
+            .child(div().child(lbl))
             .when(numbers, (el) => el.child(div().text_size(10).text_color(t.dim).child(String(counts[i]))));
         }));
     };
@@ -676,7 +697,8 @@ export default class HerdrSessions extends View {
     // The header chip: the shown space (its sessions only) or every space; a click switches.
     const scopeChip = () => {
       const on = Boolean(here);
-      return div()
+      const text = on ? shownSorted.name : (zh ? "全部空间" : "All spaces");
+      return labelFont(div()
         .id("hs-scope")
         .mr(pixel ? 0 : 8)
         .px(pixel ? 4 : 5)
@@ -685,24 +707,23 @@ export default class HerdrSessions extends View {
         .flex()
         .items_center()
         .rounded(pixel ? 0 : 4)
-        .bg(t.raised)
-        .when(pixel, (el) => el.font_family("Galmuri9"))
+        .bg(t.raised), text)
         .text_size(pixel ? 10 : 10.5)
         .font_medium()
         .text_color(on || every ? t.foreground : t.dim)
-        .when(Boolean(every), (el) => el.tooltip(`${every.name}: every space's sessions in one list, each row naming its space\nNot sorted ones fold at the bottom`))
+        .when(Boolean(every), (el) => el.tooltip(zh ? `${every.name}：汇集全部空间的会话，每行标注归属空间\n未分类会话折叠在底部` : `${every.name}: every space's sessions in one list, each row naming its space\nNot sorted ones fold at the bottom`))
         .when(!every, (el) => el
           .cursor_pointer()
           .hover((el) => el.text_color(t.foreground))
-          .tooltip(on ? `Sessions sorted into ${shownSorted.name}, and any open in its tabs\nClick: every space` : `Every space's sessions\nClick: only ${shownSorted.name}'s`)
+          .tooltip(on ? (zh ? `归属「${shownSorted.name}」的会话及其标签页中打开的会话\n点击切换到全部空间` : `Sessions sorted into ${shownSorted.name}, and any open in its tabs\nClick: every space`) : (zh ? `全部空间的会话\n点击仅看「${shownSorted.name}」` : `Every space's sessions\nClick: only ${shownSorted.name}'s`))
           .on_click((_e, cx) => {
             this.setScope(on ? "all" : "space");
             cx.notify();
           }))
-        .child(on ? shownSorted.name : "All spaces");
+        .child(text);
     };
 
-    const note = (text, color) => div().px(pixel ? 10 : 16).py(4).when(pixel, (el) => el.font_family("Galmuri9")).text_size(pixel ? 10 : 12).text_color(color).child(text);
+    const note = (text, color) => labelFont(div().px(pixel ? 10 : 16).py(4), text).text_size(pixel ? 10 : 12).text_color(color).child(text);
     return v_flex()
       .id("hs-root")
       .on_size_change((size, cx) => {
@@ -723,14 +744,14 @@ export default class HerdrSessions extends View {
           .items_center()
           .justify_between()
           .when(pixel, (el) => el.child(svg(`mods/${chromeIcons}/icons/monitor.svg`).size(14).flex_none().text_color(t.accent)))
-          .child(div().flex_1().min_w(0).truncate().text_size(pixel ? 11 : 11.5).font_medium().text_color(pixel ? t.accent : t.dim).child("Herdr sessions"))
+          .child(labelFont(div().flex_1().min_w(0).truncate().text_size(pixel ? 11 : 11.5).font_medium().text_color(pixel ? t.accent : t.dim), zh ? "Herdr 会话" : "Herdr sessions").child(zh ? "Herdr 会话" : "Herdr sessions"))
           .when(Boolean(shownSorted || every), (el) => el.child(scopeChip()))
           .child(div()
             .id("hs-search")
             .mr(pixel ? 0 : 10)
             .text_color(t.dim)
             .hover((el) => el.text_color(pixel ? t.accent : t.foreground))
-            .tooltip("Find a session (Ctrl+Shift+S)")
+            .tooltip(zh ? "查找会话 (Ctrl+Shift+S)" : "Find a session (Ctrl+Shift+S)")
             .on_click(() => {
               setShared("sessions.search.kind", "herdr");
               run("mod.open", { name: "session-search" });
@@ -742,7 +763,7 @@ export default class HerdrSessions extends View {
               .id("hs-refresh")
               .text_color(t.dim)
               .hover((el) => el.text_color(pixel ? t.accent : t.foreground))
-              .tooltip("Refresh")
+              .tooltip(zh ? "刷新" : "Refresh")
               .on_click((_e, cx) => {
                 this.spin = true;
                 this.refresh(cx);
@@ -751,9 +772,9 @@ export default class HerdrSessions extends View {
               .child(svg("mods/claude-sessions/refresh.svg").size(pixel ? 12 : 13))))
         .child(filterBar())
         .when(Boolean(this.error), (el) => el.child(note(this.error, t.blocked)))
-        .when(this.sessions?.length === 0, (el) => el.child(note("No sessions started in Herdr yet.", t.dim)))
-        .when(Boolean(here) && this.sessions?.length > 0 && listed.length === 0, (el) => el.child(note(`No sessions sorted into ${here.name}.`, t.dim)))
-        .when(listed.length > 0 && list.length === 0, (el) => el.child(note(`No ${filter.label} sessions.`, t.dim))))
+        .when(this.sessions?.length === 0, (el) => el.child(note(zh ? "还没有在 Herdr 中启动过的会话。" : "No sessions started in Herdr yet.", t.dim)))
+        .when(Boolean(here) && this.sessions?.length > 0 && listed.length === 0, (el) => el.child(note(zh ? `「${here.name}」下暂无已分类会话。` : `No sessions sorted into ${here.name}.`, t.dim)))
+        .when(listed.length > 0 && list.length === 0, (el) => el.child(note(zh ? `暂无 ${filter.labelZh ?? filter.label} 会话。` : `No ${filter.label} sessions.`, t.dim))))
       .child(v_flex().id("hs-list").flex_1().min_h(0).px(rail ? 0 : (pixel ? 6 : 8)).overflow_y_scrollbar().mode("always").children(rows));
   }
 }

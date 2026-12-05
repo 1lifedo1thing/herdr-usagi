@@ -174,3 +174,39 @@ export function roomiest(accounts, now, maxAge = MAX_AGE) {
 }
 
 export const isRoomiest = (best, a) => Boolean(a && best?.[a.agent]?.name === a.name);
+
+export function localizeWindowLabel(label, zh = false) {
+  const s = String(label ?? "");
+  if (!zh || !s) return s;
+  const k = s.toLowerCase().trim();
+  if (k === "weekly" || k === "7d") return "每周";
+  if (k === "limit") return "额度";
+  const hm = k.match(/^(\d+(?:\.\d+)?)h$/);
+  if (hm) return `${hm[1]}小时`;
+  const dm = k.match(/^(\d+(?:\.\d+)?)d$/);
+  if (dm) return `${dm[1]}天`;
+  return s;
+}
+
+export function localizeUsageMessage(msg, zh = false) {
+  const s = String(msg ?? "");
+  if (!zh || !s) return s;
+  let m = s.match(/^Usage reads for this account are rate-limited\. Reading again in (\d+) min\.$/);
+  if (m) return `该账号额度读取触发限流，约 ${m[1]} 分钟后自动重试。`;
+  m = s.match(/^Actually logged in as (.+?) \(the profile says (.+?)\)\.$/);
+  if (m) return `当前实际登录账号为 ${m[1]}（配置文件记录为 ${m[2]}）。`;
+  if (s === "Login expired. Open Claude Code once with this account to renew it.") {
+    return "登录已过期，请用该账号打开一次 Claude Code 刷新凭据。";
+  }
+  m = s.match(/^Logged out, so usage can't be read\. Run `(.+?)` in a terminal to log in again\.$/);
+  if (m) return `已退出登录，无法读取额度。请在终端运行 \`${m[1]}\` 重新登录。`;
+  if (s === "Claude credentials were not found in the config directory or macOS Keychain.") {
+    return "在配置目录与 macOS 钥匙串中均未找到 Claude 凭据。";
+  }
+  if (s === "Claude credentials were not found.") return "未找到 Claude 凭据。";
+  if (s === "Codex executable not found.") return "未找到 Codex 可执行文件。";
+  if (s === "app-server didn't answer.") return "app-server 无响应。";
+  if (s === "app-server error") return "app-server 报错";
+  if (s === "agy usage failed") return "读取 Antigravity 额度失败";
+  return s;
+}

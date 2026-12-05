@@ -50,29 +50,80 @@
               "id": "sessions",
               "type": "stack",
               "header": { "content": { "mod": "usagi-session-tabs" }, "height": 28 },
-              "active": "sessions-herdr",
+              "active": "sessions-quota",
               "size": { "weight": 1.85 },
               "min": 32,
               "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 },
               "border": { "width": 2, "color": "#f6ebc4" },
               "children": [
                 {
-                  "id": "sessions-herdr",
+                  "id": "sessions-quota",
                   "type": "block",
-                  "content": { "mod": "herdr-sessions", "props": { "pixel": true, "icons": "usagi-chrome" } },
+                  "content": { "mod": "usagi-quota" },
                   "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
                 },
                 {
-                  "id": "sessions-claude",
-                  "type": "block",
-                  "content": { "mod": "claude-sessions", "props": { "pixel": true, "icons": "usagi-chrome" } },
-                  "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
-                },
-                {
-                  "id": "sessions-codex",
-                  "type": "block",
-                  "content": { "mod": "codex-sessions", "props": { "pixel": true, "icons": "usagi-chrome" } },
-                  "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                  "id": "sessions-history",
+                  "type": "stack",
+                  "header": { "content": { "mod": "usagi-session-tabs", "props": { "sub": true } }, "height": 26 },
+                  "active": "sessions-herdr",
+                  "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 },
+                  "children": [
+                    {
+                      "id": "sessions-herdr",
+                      "type": "block",
+                      "content": { "mod": "herdr-sessions", "props": { "pixel": true, "icons": "usagi-chrome" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    },
+                    {
+                      "id": "sessions-claude",
+                      "type": "block",
+                      "content": { "mod": "claude-sessions", "props": { "pixel": true, "icons": "usagi-chrome" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    },
+                    {
+                      "id": "sessions-codex",
+                      "type": "block",
+                      "content": { "mod": "codex-sessions", "props": { "pixel": true, "icons": "usagi-chrome" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    },
+                    {
+                      "id": "sessions-antigravity",
+                      "type": "block",
+                      "content": { "mod": "usagi-agent-sessions", "props": { "agent": "antigravity" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    },
+                    {
+                      "id": "sessions-pi",
+                      "type": "block",
+                      "content": { "mod": "usagi-agent-sessions", "props": { "agent": "pi" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    },
+                    {
+                      "id": "sessions-opencode",
+                      "type": "block",
+                      "content": { "mod": "usagi-agent-sessions", "props": { "agent": "opencode" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    },
+                    {
+                      "id": "sessions-gemini",
+                      "type": "block",
+                      "content": { "mod": "usagi-agent-sessions", "props": { "agent": "gemini" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    },
+                    {
+                      "id": "sessions-kimi",
+                      "type": "block",
+                      "content": { "mod": "usagi-agent-sessions", "props": { "agent": "kimi" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    },
+                    {
+                      "id": "sessions-copilot",
+                      "type": "block",
+                      "content": { "mod": "usagi-agent-sessions", "props": { "agent": "copilot" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    }
+                  ]
                 },
                 {
                   "id": "sessions-hooks",
@@ -88,7 +139,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": { "mod": "usagi-chrome", "props": { "footer": true } },
-          "size": { "px": 88 },
+          "size": { "px": 28 },
           "border": { "width": 2, "color": "#f6ebc4" },
           "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
         }
@@ -108,18 +159,9 @@
           "resizable": false,
           "children": [
             {
-              "id": "usage",
-              "type": "block",
-              "content": { "mod": "usage-gauge", "props": { "font": "Galmuri9", "size": 10 } },
-              "size": { "weight": 1 },
-              "window_drag": true,
-              "border": { "width": 2, "color": "#f6ebc4" },
-              "background": { "gradient": ["#263878f2", "#111a43f2"], "angle": 180 }
-            },
-            {
               "id": "tabs-wrap",
               "type": "row",
-              "size": { "weight": 1.3 },
+              "size": { "weight": 1 },
               "gap": 0,
               "resizable": false,
               "children": [
@@ -134,7 +176,8 @@
                 },
                 { "id": "smart-paste", "type": "block", "content": { "mod": "smart-paste" }, "size": { "px": 0 } },
                 { "id": "chronicle", "type": "block", "content": { "mod": "usagi-chronicle" }, "size": { "px": 0 } },
-                { "id": "hooks-watch", "type": "block", "content": { "mod": "usagi-hooks", "props": { "watch": true } }, "size": { "px": 0 } }
+                { "id": "hooks-watch", "type": "block", "content": { "mod": "usagi-hooks", "props": { "watch": true } }, "size": { "px": 0 } },
+                { "id": "usage-feed", "type": "block", "content": { "mod": "usage-gauge", "props": { "headless": true } }, "size": { "px": 0 } }
               ]
             }
           ]
@@ -153,19 +196,35 @@
           "gap": 8,
           "children": [
             {
-              "id": "main",
-              "type": "block",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "header": { "content": { "mod": "usagi-pane" }, "reveal": "always", "height": 28, "position": "top" },
-                  "border": { "width": 2, "color": "#f6ebc4a8" },
-                  "focus": { "width": 2, "color": "#ffe066" },
-                  "radius": 0,
-                  "gap": 8,
-                  "lone": true
+              "id": "main-col",
+              "type": "column",
+              "gap": 8,
+              "resizable": false,
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "size": { "weight": 1 },
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": { "content": { "mod": "usagi-pane" }, "reveal": "always", "height": 28, "position": "top" },
+                      "border": { "width": 2, "color": "#f6ebc4a8" },
+                      "focus": { "width": 2, "color": "#ffe066" },
+                      "radius": 0,
+                      "gap": 8,
+                      "lone": true
+                    }
+                  }
+                },
+                {
+                  "id": "collapsed-panes",
+                  "type": "block",
+                  "content": { "mod": "usagi-pane", "props": { "collapsedDock": true } },
+                  "size": { "px": 0 },
+                  "hidden": true
                 }
-              }
+              ]
             },
             {
               "id": "panel",

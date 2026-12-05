@@ -1,6 +1,6 @@
 // Pure Hook log parser, reducer, and copyable log formatter (tested by `node logic.test.mjs`).
-import { DEFAULT_PREFS, normalizeProtagonist, normalizePrefs } from "./prefs-schema.js";
-export { DEFAULT_PREFS, normalizeProtagonist, normalizePrefs };
+import { DEFAULT_PREFS, normalizeProtagonist, normalizePrefs, hasBottomPanel } from "./prefs-schema.js";
+export { DEFAULT_PREFS, normalizeProtagonist, normalizePrefs, hasBottomPanel };
 
 export const TTL_MS = Object.freeze({
   running: 30000,
@@ -137,19 +137,31 @@ export function formatTimestamp(ms) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
+const HOOK_STATUS_ZH = { blocked: "被拦截", error: "报错", running: "触发中", allow: "已放行" };
+function hookDetailDisp(detail, zh) {
+  if (!zh || !detail) return detail;
+  if (detail === "Hook blocked termination") return "Hook 拦截了操作";
+  if (detail === "Running hook…") return "Hook 执行中…";
+  return detail;
+}
+
 export function formatHookLog(ev, who = null, lang = "en") {
   const zh = lang === "zh-CN";
   const rec = ev && typeof ev === "object" ? ev : {};
-  const winLabel = who?.name ? `${who.name}${who.where ? ` · ${who.where}` : ""}` : (zh ? "未知窗口" : "Unknown window");
+  const whoName = zh ? (who?.zh || who?.name) : who?.name;
+  const winLabel = whoName ? `${whoName}${who.where ? ` · ${who.where}` : ""}` : (zh ? "未知窗口" : "Unknown window");
+  const rawSt = String(rec.status || "allow").toLowerCase();
+  const stDisp = zh ? (HOOK_STATUS_ZH[rawSt] ?? rawSt.toUpperCase()) : rawSt.toUpperCase();
+  const exitPart = rec.exitCode != null ? (zh ? ` · 退出码 ${rec.exitCode}` : ` · exit ${rec.exitCode}`) : "";
   const lines = [
     `Hook: ${rec.hook || "hook"} (${rec.event || "Hook"})`,
-    `${zh ? "状态" : "Status"}: ${String(rec.status || "allow").toUpperCase()}${rec.ms != null ? ` · ${rec.ms}ms` : ""}${rec.exitCode != null ? ` · exit ${rec.exitCode}` : ""}`,
+    `${zh ? "状态" : "Status"}: ${stDisp}${rec.ms != null ? ` · ${rec.ms}ms` : ""}${exitPart}`,
     `${zh ? "时间" : "Time"}: ${formatTimestamp(rec.at ?? rec.ts)}`,
     `${zh ? "窗口" : "Window"}: ${winLabel}${rec.terminal ? ` (${rec.terminal})` : ""}`,
   ];
   if (rec.cwd) lines.push(`${zh ? "目录" : "CWD"}: ${rec.cwd}`);
   if (rec.cmd) lines.push(`${zh ? "命令" : "Command"}: ${rec.cmd}`);
-  if (rec.detail) lines.push(`${zh ? "说明" : "Detail"}: ${rec.detail}`);
+  if (rec.detail) lines.push(`${zh ? "说明" : "Detail"}: ${hookDetailDisp(rec.detail, zh)}`);
 
   const blocks = [];
   if (rec.stdout) blocks.push(`--- stdout ---\n${rec.stdout}`);

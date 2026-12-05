@@ -28,9 +28,52 @@
 // Every element is an absolutely placed glyph box whose frames run on the one clock all views share, STEP ms each, so
 // a beam reaches the monster on the step the monster flinches. Moving is done by boxes at each spot, blank (" ") when
 // nobody is there.
-import { familyOf, frames, ROSTER } from "./lib.js";
+import { familyOf, frames, ROSTER, charName } from "./lib.js";
 import { MELEE, WATER_SCENES } from "./manifest-data.js";
 import { STAGE } from "./stage.js";
+
+export const MONSTER_ZH = Object.freeze({
+  chimera: "粉红奇美拉",
+  goblin: "地牢哥布林",
+  mimic_bug: "大独角仙",
+  parasite: "蘑菇怪",
+  witch: "人偶魔女",
+  dekatsuyo: "强强",
+  siren: "人鱼海妖",
+  pudding_slime: "拟态布丁",
+  anoko: "那个孩子",
+});
+
+export const SPECIAL_ZH = Object.freeze({
+  "YAHA FIREWORKS!": "呀哈烟花连射！",
+  "PINK SASUMATA!": "粉色讨伐棒！",
+  "NANTOKA NARE!": "总会有办法的！",
+  "LOOK AT ME!": "快夸我可爱！",
+  "HUNTER SLASH!": "讨伐一闪！",
+  "SODA SPLASH!": "气泡痛饮冲击！",
+  "LION THUNDER!": "风狮雷鸣！",
+  "CRAB RIBBON!": "螃蟹发箍束缚！",
+  "PAJAMA GROOVE!": "睡衣律动圣域！",
+  "BEETLE BONK!": "独角仙重撞！",
+  "ODE SMASH!": "奥德重击！",
+  "POCHETTE FLASH!": "手工小包闪斩！",
+  "PAYDAY STAMP!": "发薪盖章制裁！",
+  "GARLIC MAX!": "蒜蓉加满烈焰！",
+  "ROYAL ORDER!": "伟大敕令！",
+  "STAR CHORUS!": "星光合唱！",
+  "FLOPPY METEOR!": "垂耳流星雨！",
+  "MAGICAL YAHA!": "魔法呀哈光束！",
+});
+
+const monsterName = (key, lang = "en") => (lang === "zh-CN" ? (MONSTER_ZH[key] ?? STAGE.monsters[key]?.name ?? key) : (STAGE.monsters[key]?.name ?? key));
+const weaponZh = (w) => {
+  const s = String(w ?? "").toLowerCase();
+  if (s.includes("sasumata")) return "讨伐棒";
+  if (s.includes("sword") || s.includes("blade")) return "讨伐剑";
+  if (s.includes("ladle")) return "拉面勺";
+  if (s.includes("club") || s.includes("axe")) return "重武器";
+  return "武器";
+};
 
 export const STEP = 90;
 export const MAX_PARTY = 4;
@@ -151,7 +194,9 @@ function rotation(kinds) {
 }
 
 // ---------------------------------------------------------------- battle
-function battle(members, sceneId, W, seed) {
+function battle(members, sceneId, W, seed, lang = "en") {
+  const zh = lang === "zh-CN";
+  const who = (b) => charName(b.ch, lang);
   const rand = rng(seed);
   const SPX = STAGE.sp;
   const first = STAGE.scenes[sceneId] ?? STAGE.scenes["starry-meadow"];
@@ -165,7 +210,7 @@ function battle(members, sceneId, W, seed) {
   let M, foe, front, centre, monTop, monMid, numRow, meleeHead, wave = 0;
   const useMonster = (key) => {
     M = STAGE.monsters[key];
-    foe = M.name;
+    foe = monsterName(key, lang);
     front = gx + M.x0 + 2; // where hits land
     centre = gx + M.x0 + Math.round(M.w / 2);
     monTop = Y0 + M.top;
@@ -292,7 +337,9 @@ function battle(members, sceneId, W, seed) {
     return at;
   };
   const weapon = (b) => MELEE[b.ch.id] ?? "blade";
-  const shotName = (b) => (b.style === "holy" ? "holy orb" : b.style === "slash" ? "blade of wind" : "bolt");
+  const shotName = (b) => (zh
+    ? (b.style === "holy" ? "圣光球" : b.style === "slash" ? "风之刃" : "魔法弹")
+    : (b.style === "holy" ? "holy orb" : b.style === "slash" ? "blade of wind" : "bolt"));
 
   // ----- normal attacks and skills: each draws from step t and returns its length in steps
   const T = {};
@@ -301,7 +348,7 @@ function battle(members, sceneId, W, seed) {
     hold(b, t, 5, B("attack"));
     const at = shoot(b, t + 1, 3);
     const n = strikeMon(at);
-    if (!silent) say(at, `${b.ch.name} attacks: a ${shotName(b)}! ${n}`);
+    if (!silent) say(at, zh ? `${who(b)} 发动攻击：${shotName(b)}！${n}` : `${who(b)} attacks: a ${shotName(b)}! ${n}`);
     return at - t + 2;
   };
   T.double = (b, t) => {
@@ -309,7 +356,7 @@ function battle(members, sceneId, W, seed) {
     const a1 = shoot(b, t + 1, 3, tipX(b), -2);
     const a2 = shoot(b, t + 3, 3, tipX(b), 2);
     const d = [strikeMon(a1), strikeMon(a2)];
-    say(a1, `${b.ch.name} attacks: two ${shotName(b)}s! ${d.join(" · ")}`);
+    say(a1, zh ? `${who(b)} 连发两道${shotName(b)}！${d.join(" · ")}` : `${who(b)} attacks: two ${shotName(b)}s! ${d.join(" · ")}`);
     return a2 - t + 2;
   };
   T.charged = (b, t) => {
@@ -319,8 +366,8 @@ function battle(members, sceneId, W, seed) {
     const at = shoot(b, t + 4, 3);
     own(b, "burst").play(at + 1, front - 6, toMid(b) - 3, [B("burst", 0), B("burst", 2)]);
     const n = strikeMon(at, { big: true });
-    say(t + 1, `${b.ch.name} charges up…`);
-    say(at, `${b.ch.name} attacks: a charged ${shotName(b)}! ${n}`);
+    say(t + 1, zh ? `${who(b)} 正在蓄力…` : `${who(b)} charges up…`);
+    say(at, zh ? `${who(b)} 释放蓄力${shotName(b)}！${n}` : `${who(b)} attacks: a charged ${shotName(b)}! ${n}`);
     return at - t + 3;
   };
   T.beam = (b, t) => {
@@ -335,7 +382,9 @@ function battle(members, sceneId, W, seed) {
       burstAt(b, at);
     } else at = shoot(b, from, grow, x0);
     const n = strikeMon(at);
-    say(at, `${b.ch.name} attacks: ${b.style === "slash" ? "a sasumata wave" : b.style === "holy" ? "starlight burst" : "YAHA beam"}! ${n}`);
+    say(at, zh
+      ? `${who(b)} 发动攻击：${b.style === "slash" ? "讨伐棒冲击波" : b.style === "holy" ? "星光爆发" : "呀哈光束"}！${n}`
+      : `${who(b)} attacks: ${b.style === "slash" ? "a sasumata wave" : b.style === "holy" ? "starlight burst" : "YAHA beam"}! ${n}`);
     return at - t + 3;
   };
   T.holy = (b, t) => {
@@ -350,12 +399,12 @@ function battle(members, sceneId, W, seed) {
       own(b, "burst").play(t0 + 3, x - 6, toMid(b), [B("burst", 0), B("burst", 2)]);
       total += strikeMon(t0 + 3, { small: true });
     }
-    say(t + 9, `${b.ch.name} attacks: holy rain! ${total}`);
+    say(t + 9, zh ? `${who(b)} 降下星光圣雨！${total}` : `${who(b)} attacks: holy rain! ${total}`);
     const t1 = t + 11;
     for (const o of [...party, ...allyBodies]) if (here(o, t1)) fxPlay(t1, "heal", o.head - 12, Y0 + 2, [0, 1, 2]);
     const n = 6 + Math.floor(rand() * 10);
     num(t1, `+${n}`, "heal", b.head - 6, Y0 + 2, [0, 1, 2, 2]);
-    say(t1, `${b.ch.name} heals the party +${n}`);
+    say(t1, zh ? `${who(b)} 为小队回复生命 +${n}` : `${who(b)} heals the party +${n}`);
     return 15;
   };
   // run up, strike (a combo when fast), leap back
@@ -376,8 +425,11 @@ function battle(members, sceneId, W, seed) {
     }
     if (fast) word(s - 2, "COMBO!", meleeHead - off - 14, Y0 + 1, [0, 0, 1, 1]);
     if (!silent) {
-      say(t + n + 1, fast ? `${b.ch.name} unleashes a ${swings}-hit combo! ${dmg.join(" · ")}`
-        : `${b.ch.name} attacks: ${label ?? (swings > 1 ? `${swings} swings of the ${weapon(b)}` : `a swing of the ${weapon(b)}`)}! ${dmg.join(" · ")}`);
+      say(t + n + 1, zh
+        ? (fast ? `${who(b)} 打出 ${swings} 连击！${dmg.join(" · ")}`
+          : `${who(b)} 发动攻击：${label ?? (swings > 1 ? `挥舞${weaponZh(weapon(b))} ${swings} 连斩` : `挥舞${weaponZh(weapon(b))}重击`)}！${dmg.join(" · ")}`)
+        : (fast ? `${who(b)} unleashes a ${swings}-hit combo! ${dmg.join(" · ")}`
+          : `${who(b)} attacks: ${label ?? (swings > 1 ? `${swings} swings of the ${weapon(b)}` : `a swing of the ${weapon(b)}`)}! ${dmg.join(" · ")}`));
     }
     [[-6, 0.66], [-8, 0.33], [-3, 0]].forEach(([dy, k], i) => b.actor.set(s + i, b.x + dist * k, Y0 + dy + 6, B("jump")));
     return s + 3 - t;
@@ -395,7 +447,7 @@ function battle(members, sceneId, W, seed) {
     own(b, "arc").play(s, centre - 16, monMid - 16, [B("arc", 0), B("arc", 1)]);
     spPlay(s + 1, SPX.shock, centre - 32, Y0, [0, 1, 2]);
     const d = strikeMon(s, { crit: rand() < 0.5 });
-    say(s, `${b.ch.name} attacks: a leaping strike! ${d}`);
+    say(s, zh ? `${who(b)} 腾空跃击！${d}` : `${who(b)} attacks: a leaping strike! ${d}`);
     [[-6, 0.66], [-8, 0.33], [-3, 0]].forEach(([dy, k], i) => b.actor.set(s + 2 + i, b.x + dist * k, Y0 + dy + 6, B("jump")));
     return s + 5 - t;
   };
@@ -406,7 +458,9 @@ function battle(members, sceneId, W, seed) {
     pose(b, t + 3, [B("swing", 1), B("swing", 2), B("swing", 2)], mx);
     own(b, "arc").play(t + 3, centre - 16, monMid - 18, [B("arc", 0), B("arc", 1)]);
     const d = strikeMon(t + 3);
-    say(t + 3, `${b.ch.name} attacks: a dashing ${weapon(b) === "axe" ? "axe blow" : "thrust"}! ${d}`);
+    say(t + 3, zh
+      ? `${who(b)} 疾冲${weapon(b) === "axe" ? "重斧猛劈" : "突刺"}！${d}`
+      : `${who(b)} attacks: a dashing ${weapon(b) === "axe" ? "axe blow" : "thrust"}! ${d}`);
     [[-6, 0.66], [-8, 0.33], [-3, 0]].forEach(([dy, k], i) => b.actor.set(t + 6 + i, b.x + dist * k, Y0 + dy + 6, B("jump")));
     return 9;
   };
@@ -431,7 +485,7 @@ function battle(members, sceneId, W, seed) {
     for (let k = 0; k < shots; k++) dmg.push(strikeMon(shoot(b, t + 2 + k * 2, 3), { small: true }));
     const end = t + 2 + (shots - 1) * 2 + 3;
     word(end, "COMBO!", b.head - 12, overHead(b), [0, 0, 1, 1]);
-    say(t + 5, `${b.ch.name} fires a ${shots}-shot volley! ${dmg.join(" · ")}`);
+    say(t + 5, zh ? `${who(b)} 倾泻 ${shots} 连发齐射！${dmg.join(" · ")}` : `${who(b)} fires a ${shots}-shot volley! ${dmg.join(" · ")}`);
     return end - t + 3;
   };
   // build: hammers a blade at an anvil, it flies over and falls on the monster
@@ -451,8 +505,8 @@ function battle(members, sceneId, W, seed) {
     bl.set(at + 1, tx, Y0 - 3, FX("blade", 1));
     fxPlay(at, "pillar", centre - 10, Y0, [1, 2]);
     const n = strikeMon(at, { crit: true });
-    say(t + 1, `${b.ch.name} forges a blade at the anvil`);
-    say(at, `The forged blade falls on the ${foe}! ${n}`);
+    say(t + 1, zh ? `${who(b)} 在铁砧上锻造利刃` : `${who(b)} forges a blade at the anvil`);
+    say(at, zh ? `锻造之刃从天而降命中${foe}！${n}` : `The forged blade falls on the ${foe}! ${n}`);
     return at - t + 3;
   };
   // git: plants the banner, everyone charges together
@@ -463,7 +517,7 @@ function battle(members, sceneId, W, seed) {
     word(t + 1, "RALLY!", bx - 8, Y0 + 1, [0, 0, 1, 1, 1]);
     const crew = [...party, ...allyBodies].filter((o) => o.st !== "blocked" && here(o, t));
     crew.forEach((o) => fxPlay(t + 2, "aura", o.head - 14, Y0, [0, 1, 2, 0, 1]));
-    say(t + 1, `${b.ch.name} raises the banner! The party charges together`);
+    say(t + 1, zh ? `${who(b)} 高举集结旗！小队全员冲锋！` : `${who(b)} raises the banner! The party charges together`);
     let end = t + 7;
     crew.forEach((o, i) => { end = Math.max(end, t + 7 + i + T.quick(o, t + 7 + i, true, i * 7)); });
     const fl = fx(STAGE.fx.banner.w);
@@ -478,7 +532,7 @@ function battle(members, sceneId, W, seed) {
     [[Y0 - 8, 0], [Y0 - 9, 1], [Y0 - 9, 0], [Y0 - 8, 1], [Y0 - 3, 0]].forEach(([y, f], i) => p.set(t + i, px, y, FX("potion", f)));
     fxPlay(t + 5, "aura", b.head - 14, Y0, [0, 1, 2, 0]);
     word(t + 5, "ATK UP", b.head - 12, overHead(b), [0, 0, 1, 1]);
-    say(t + 1, `${b.ch.name} restocks and drinks a potion. Attack up!`);
+    say(t + 1, zh ? `${who(b)} 补充物资并喝下药水，攻击力提升！` : `${who(b)} restocks and drinks a potion. Attack up!`);
     weak = true;
     return 9 + T.quick(b, t + 9);
   };
@@ -496,8 +550,8 @@ function battle(members, sceneId, W, seed) {
     });
     const end = t + 3 + 6 + 4;
     word(end + 1, "BOOM!", centre - 10, overHead(b), [0, 0, 1, 1]);
-    say(t + 2, `${b.ch.name} calls down a meteor storm!`);
-    say(end, `Meteors crash into the ${foe}! ${dmg.join(" · ")}`);
+    say(t + 2, zh ? `${who(b)} 召唤流星风暴！` : `${who(b)} calls down a meteor storm!`);
+    say(end, zh ? `流星雨轰击${foe}！${dmg.join(" · ")}` : `Meteors crash into the ${foe}! ${dmg.join(" · ")}`);
     return end - t + 4;
   };
   // search: follows the trail with a lens, finds the weak spot, strikes it
@@ -516,8 +570,8 @@ function battle(members, sceneId, W, seed) {
     const at = t + 3 + n;
     for (let i = 0; i < 3; i++) bub.set(at + i, b.head + 4, Y0 - 4, FX("bubble", 1));
     word(at, "FOUND!", centre - 14, numRow, [0, 0, 1, 1]);
-    say(t + 1, `${b.ch.name} tracks the ${foe}'s trail…`);
-    say(at, "Found its weak spot!");
+    say(t + 1, zh ? `${who(b)} 正在追踪${foe}的足迹…` : `${who(b)} tracks the ${foe}'s trail…`);
+    say(at, zh ? "发现弱点了！" : "Found its weak spot!");
     weak = true;
     return n + 6 + T.quick(b, at + 3);
   };
@@ -534,8 +588,8 @@ function battle(members, sceneId, W, seed) {
       for (let s = t + 3 + k; s < t + 12; s++) a.set(s, x, Y0, FX("arrow", (s - k) % 2));
     }
     word(t + 4, "TACTICS", a0, Y0 + 16, [0, 0, 1, 1, 1, 1]);
-    say(t + 2, `${b.ch.name} studies the map and plans the attack`);
-    say(t + 4, "Tactics! The next strike will crit");
+    say(t + 2, zh ? `${who(b)} 研读地图制定讨伐战术` : `${who(b)} studies the map and plans the attack`);
+    say(t + 4, zh ? "战术就绪！下一次攻击必定暴击" : "Tactics! The next strike will crit");
     weak = true;
     return 12 + (solo ? T.quick(b, t + 12) : 0);
   };
@@ -547,7 +601,7 @@ function battle(members, sceneId, W, seed) {
     const hg = fx(STAGE.fx.hourglass.w);
     for (let s = t; s <= end; s++) hg.set(s, b.head + 6, Y0 - 3, FX("hourglass", Math.floor((s - t) / 3) % 3));
     word(end, "COUNTER", b.head - 14, overHead(b), [0, 0, 1, 1]);
-    say(t, `${b.ch.name} stands guard and waits…`);
+    say(t, zh ? `${who(b)} 举盾戒备静待时机…` : `${who(b)} stands guard and waits…`);
     return end - t + 1 + T.quick(b, end + 1);
   };
   // media: illusions of itself; all three strike
@@ -562,8 +616,8 @@ function battle(members, sceneId, W, seed) {
     });
     const dmg = [[b.x, 0], ...spots].map(([x, dy]) => strikeMon(shoot(b, t + 4, 3, x + STAGE.sx + b.tip[0], dy)));
     spots.forEach(([x]) => fxPlay(t + 11, "poof", x + STAGE.sx - 16, Y0 - 4, [0, 1]));
-    say(t + 1, `${b.ch.name} conjures illusions of ${b.ch.name}!`);
-    say(t + 8, `Three ${b.ch.name}s strike at once! ${dmg.join(" · ")}`);
+    say(t + 1, zh ? `${who(b)} 变出了分身幻影！` : `${who(b)} conjures illusions of ${who(b)}!`);
+    say(t + 8, zh ? `三个${who(b)}同时发动攻击！${dmg.join(" · ")}` : `Three ${who(b)}s strike at once! ${dmg.join(" · ")}`);
     return 13;
   };
   // read: scans for the weak point, then strikes it
@@ -571,7 +625,7 @@ function battle(members, sceneId, W, seed) {
     anim(b, t, "read", 10);
     fxPlay(t + 2, "scan", centre - 14, monMid - 16, [0, 1, 0, 1, 0, 1]);
     word(t + 5, "WEAK!", centre - 12, numRow, [0, 0, 1, 1]);
-    say(t + 5, `${b.ch.name} reads the ${foe}'s weak point!`);
+    say(t + 5, zh ? `${who(b)} 看穿了${foe}的弱点！` : `${who(b)} reads the ${foe}'s weak point!`);
     weak = true;
     return 10 + T.quick(b, t + 10);
   };
@@ -581,7 +635,7 @@ function battle(members, sceneId, W, seed) {
     fxPlay(t + 2, "runes", centre - 22, Y0, [0, 1, 2, 2, 1, 2]);
     fxPlay(t + 8, "pillar", centre - 10, Y0, [0, 1, 1, 2]);
     const n = strikeMon(t + 8, { crit: true });
-    say(t + 8, `${b.ch.name}'s rune circle erupts! ${n}`);
+    say(t + 8, zh ? `${who(b)} 的符文法阵爆发！${n}` : `${who(b)}'s rune circle erupts! ${n}`);
     return 11;
   };
   // fly (the web): an aerial dive
@@ -594,7 +648,7 @@ function battle(members, sceneId, W, seed) {
     pose(b, t + 8, [B("swing", 1), B("swing", 2)], mx);
     own(b, "arc").play(t + 8, centre - 16, monMid - 18, [B("arc", 0), B("arc", 1)]);
     const n = strikeMon(t + 8, { crit: true });
-    say(t + 8, `${b.ch.name} dives from the sky! ${n}`);
+    say(t + 8, zh ? `${who(b)} 从高空俯冲突袭！${n}` : `${who(b)} dives from the sky! ${n}`);
     for (let k = 1; k <= 3; k++) b.actor.set(t + 9 + k, b.x + dist * (1 - k / 3), Y0 - 6 + k * 2, animAt("fly", k));
     return 13;
   };
@@ -608,7 +662,9 @@ function battle(members, sceneId, W, seed) {
       fxPlay(t + 5 + i, "poof", a.head - 16, Y0 - 4, [0, 1]);
       a.stays.push([t + 5 + i, Infinity]);
     });
-    say(t + 5, fresh.length ? `${b.ch.name} summons ${fresh.map((a) => a.ch.name).join(" and ")}!` : `${b.ch.name} commands the summoned allies!`);
+    say(t + 5, zh
+      ? (fresh.length ? `${who(b)} 召唤了 ${fresh.map((a) => who(a)).join("、")} 来助阵！` : `${who(b)} 指挥召唤伙伴齐攻！`)
+      : (fresh.length ? `${who(b)} summons ${fresh.map((a) => who(a)).join(" and ")}!` : `${who(b)} commands the summoned allies!`));
     let len = 7;
     for (const a of mine) len += T.quick(a, t + len) + 1;
     return len;
@@ -621,12 +677,12 @@ function battle(members, sceneId, W, seed) {
     if (v === 1) {
       const bub = fx(STAGE.fx.bubble.w);
       for (let i = 0; i < 5; i++) bub.set(t + i, b.head + 4, Y0 - 4, FX("bubble", 2));
-      say(t, `${b.ch.name} thinks it over…`);
+      say(t, zh ? `${who(b)} 正在认真思索对策…` : `${who(b)} thinks it over…`);
       return 5 + T.attack(b, t + 5);
     }
     fxPlay(t, "aura", b.head - 14, Y0, [0, 1, 2, 0]);
     hold(b, t, 4, B("attack"));
-    say(t, `${b.ch.name} gathers mana…`);
+    say(t, zh ? `${who(b)} 正在凝聚魔力…` : `${who(b)} gathers mana…`);
     weak = true;
     return 4 + T.attack(b, t + 4);
   };
@@ -717,7 +773,7 @@ function battle(members, sceneId, W, seed) {
     circleAt(b, t, 6);
     spPlay(t + 4, sp(b, "chains"), centre - 24, Y0, [0, 0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2]);
     for (let s = t + 6; s < t + 12; s++) monSet(s, S(M.hurt[1]));
-    say(t + 6, `The ${foe} is bound!`);
+    say(t + 6, zh ? `${foe} 被锁链束缚住了！` : `The ${foe} is bound!`);
     const d = [0, 1, 2].map((k) => strikeMon(shoot(b, t + 8 + k * 2, 3, tipX(b), (k - 1) * 3), { small: true }));
     const big = finish(b, t + 17);
     return { len: 21, flashes: [t + 17], hit: t + 17, dmg: [...d, big] };
@@ -808,7 +864,7 @@ function battle(members, sceneId, W, seed) {
     for (const o of [...party, ...allyBodies]) if (here(o, t1)) fxPlay(t1, "heal", o.head - 12, Y0 + 2, [0, 1, 2]);
     const n = 20 + Math.floor(rand() * 20);
     num(t1, `+${n}`, "heal", b.head - 6, Y0 + 2, [0, 1, 2, 2]);
-    say(t1, `The holy light heals the party +${n}`);
+    say(t1, zh ? `圣光为小队回复生命 +${n}` : `The holy light heals the party +${n}`);
     return { len: 16, flashes: [t + 5, t + 8], hit: t + 8, dmg: [...d, big] };
   };
   SPC.sanctuary = (b, t) => {
@@ -818,20 +874,20 @@ function battle(members, sceneId, W, seed) {
     for (const o of [...party, ...allyBodies]) if (here(o, t + 4)) fxPlay(t + 4, "heal", o.head - 12, Y0 + 2, [0, 1, 2]);
     const n = 20 + Math.floor(rand() * 20);
     num(t + 4, `+${n}`, "heal", b.head - 6, Y0 + 2, [0, 1, 2, 2]);
-    say(t + 4, `The sanctuary heals the party +${n}`);
+    say(t + 4, zh ? `圣域为小队回复生命 +${n}` : `The sanctuary heals the party +${n}`);
     const r = SPC.rain(b, t + 6, "spear", 6);
     return { len: r.len + 6, flashes: r.flashes, hit: r.hit, dmg: r.dmg };
   };
   const special = (b, t) => {
     const mv = SPX.moves[b.ch.id] ?? { name: "SPECIAL", how: b.fighter ? "skysplit" : "beam" };
     const play = SPC[mv.how] && sp(b, "impact") ? SPC[mv.how] : null;
-    const label = mv.name.endsWith("!") ? mv.name : `${mv.name}!`;
-    say(t, `★ ${b.ch.name}'s special move: ${label}`);
+    const label = zh ? (SPECIAL_ZH[mv.name] ?? mv.name) : (mv.name.endsWith("!") ? mv.name : `${mv.name}!`);
+    say(t, zh ? `★ ${who(b)} 发动必杀技：${label}` : `★ ${who(b)}'s special move: ${label}`);
     const r = play ? play(b, t) : { len: T.charged(b, t), flashes: [], hit: t + 6, dmg: [] };
     dim(t, r.len, r.flashes);
     banner(t, SPX.title[mv.name] ? mv.name : "SPECIAL");
     fxPlay(t, "aura", b.head - 14, Y0, [0, 1, 2]);
-    say(r.hit, `${label} ${r.dmg.join(" · ")} damage`);
+    say(r.hit, zh ? `${label} 造成 ${r.dmg.join(" · ")} 点伤害` : `${label} ${r.dmg.join(" · ")} damage`);
     return r.len;
   };
 
@@ -867,26 +923,26 @@ function battle(members, sceneId, W, seed) {
       pose(target, ti - 2, [B("guard", 0), B("guard", 1), B("guard", 0), B("guard", 1), B("guard", 0)]);
       fxPlay(ti, "spark", target.head + 2, toY, [0, 1]);
       word(ti, "BLOCK", target.head - 10, overHead(target));
-      say(ti, `${target.ch.name} blocks!`);
+      say(ti, zh ? `${who(target)} 格挡成功！` : `${who(target)} blocks!`);
       return ti + 4;
     }
     if (reaction === "dodge") {
       pose(target, ti - 1, [B("jump"), B("jump"), B("jump")]);
       word(ti, "MISS", target.head - 8, overHead(target));
-      say(ti, `${target.ch.name} dodges!`);
+      say(ti, zh ? `${who(target)} 灵巧闪避！` : `${who(target)} dodges!`);
       return ti + 4;
     }
     pose(target, ti, [B("hurt", 0), B("hurt", 1), B("hurt", 1)]);
     const n = 5 + Math.floor(rand() * 18);
     num(ti, n, "hurt", target.head - 4, Y0 + 2, [0, 1, 2, 2, 2]);
-    say(ti, `${target.ch.name} takes ${n} damage`);
+    say(ti, zh ? `${who(target)} 受到 ${n} 点伤害` : `${who(target)} takes ${n} damage`);
     const healer = party.find((o) => o.style === "holy" && o.st !== "blocked" && o !== target) ?? (target.style === "holy" ? target : null);
     if (!healer) return ti + 4;
     const th = ti + 3;
     hold(healer, th, 3, B("attack"));
     fxPlay(th, "heal", target.head - 12, Y0 + 2, [0, 1, 2]);
     num(th, `+${n + 4}`, "heal", target.head - 6, Y0 + 2, [0, 1, 2, 2]);
-    say(th, `${healer.ch.name} heals ${target.ch.name} +${n + 4}`);
+    say(th, zh ? `${who(healer)} 治疗了${who(target)} +${n + 4}` : `${who(healer)} heals ${who(target)} +${n + 4}`);
     return th + 4;
   };
   const shotAt = (target, t, delay = 0) => {
@@ -909,14 +965,14 @@ function battle(members, sceneId, W, seed) {
   };
   function strike(target, t, force) {
     [0, 0, 1, 2, 3].forEach((f, i) => monSet(t + i, S(M.attack[f])));
-    say(t + 2, `The ${foe} attacks ${target.ch.name}!`);
+    say(t + 2, zh ? `${foe} 攻击了${who(target)}！` : `The ${foe} attacks ${who(target)}!`);
     const [ti, toY] = shotAt(target, t);
     return react(target, ti, toY, force) - t;
   }
   const blastAll = (t) => {
     const pool = targetsAt(t);
     [0, 0, 1, 2, 2, 2, 3].forEach((f, i) => monSet(t + i, S(M.attack[f])));
-    say(t + 1, `The ${foe} lashes out at the whole party!`);
+    say(t + 1, zh ? `${foe} 向全队发起猛攻！` : `The ${foe} lashes out at the whole party!`);
     let end = t;
     pool.forEach((o, i) => { const [ti, toY] = shotAt(o, t, i); end = Math.max(end, react(o, ti, toY)); });
     return end - t;
@@ -927,7 +983,7 @@ function battle(members, sceneId, W, seed) {
     monSet(t + 1, S(M.attack[0]));
     for (let k = 1; k <= 3; k++) monSet(t + 1 + k, S(M.attack[1]), gx + ((to - gx) * k) / 3);
     const ti = t + 4;
-    say(t + 1, `The ${foe} charges at ${target.ch.name}!`);
+    say(t + 1, zh ? `${foe} 冲向${who(target)}！` : `The ${foe} charges at ${who(target)}!`);
     const end = react(target, ti, Y0 + 16 - STAGE.fx.y);
     monSet(ti + 1, S(M.attack[2]), to);
     for (let k = 1; k <= 3; k++) monSet(ti + 1 + k, S(M.idle[k % M.idle.length]), to + ((gx - to) * k) / 3);
@@ -944,7 +1000,9 @@ function battle(members, sceneId, W, seed) {
     if (wounded.length && monTurns % 2 === 0) {
       const target = wounded[monTurns++ % wounded.length];
       const len = strike(target, t, "hurt");
-      say(t + len - 1, `${target.ch.name} is wounded: ${target.hit?.what === "edit" ? "an edit failed" : "a command failed"} (${shortly(target.hit?.detail)})`);
+      say(t + len - 1, zh
+        ? `${who(target)} 受伤了：${target.hit?.what === "edit" ? "编辑失败" : "命令失败"} (${shortly(target.hit?.detail)})`
+        : `${who(target)} is wounded: ${target.hit?.what === "edit" ? "an edit failed" : "a command failed"} (${shortly(target.hit?.detail)})`);
       return len;
     }
     const target = pool[(turnNo + hash(foe) + monTurns) % pool.length];
@@ -970,9 +1028,13 @@ function battle(members, sceneId, W, seed) {
     const spawn = t;
     [0, 0, 1, 1].forEach((f, i) => monSet(t + i, S(M.spawn[f])));
     banner(t, W_.label, 12);
-    titles.push([t, `BATTLE · ${W_.boss ? "Boss" : `Wave ${w + 1}/3`} · vs ${foe}`]);
+    titles.push([t, zh
+      ? `讨伐战 · ${W_.boss ? "首领" : `第 ${w + 1}/3 波`} · 对战 ${foe}`
+      : `BATTLE · ${W_.boss ? "Boss" : `Wave ${w + 1}/3`} · vs ${foe}`]);
     const art = /^[aeiou]/i.test(foe) ? "an" : "a";
-    say(t, W_.boss ? `The boss appears: ${foe}!` : `Wave ${w + 1}: ${art} ${foe} appears!`);
+    say(t, zh
+      ? (W_.boss ? `首领现身：${foe}！` : `第 ${w + 1} 波：${foe} 出现了！`)
+      : (W_.boss ? `The boss appears: ${foe}!` : `Wave ${w + 1}: ${art} ${foe} appears!`));
     t += 5;
     if (w === 0) {
       // what really happened lately opens the fight: test runs (ALL CLEAR / WOUNDED) and a streak of failures (RAGE)
@@ -980,13 +1042,17 @@ function battle(members, sceneId, W, seed) {
         if (!b.tests) continue;
         if (b.tests.ok) {
           word(t, "COMBO!", b.head - 12, overHead(b), [0, 0, 1, 1, 1, 1, 1]);
-          say(t, `ALL CLEAR! ${b.ch.name}'s tests passed${b.tests.passed ? ` (${b.tests.passed})` : ""}`);
-          titles.push([t, `ALL CLEAR · ${b.ch.name}'s tests passed`]);
+          say(t, zh
+            ? `全员通过！${who(b)} 的测试全部通过${b.tests.passed ? ` (${b.tests.passed})` : ""}`
+            : `ALL CLEAR! ${who(b)}'s tests passed${b.tests.passed ? ` (${b.tests.passed})` : ""}`);
+          titles.push([t, zh ? `全员通过 · ${who(b)} 的测试已通过` : `ALL CLEAR · ${who(b)}'s tests passed`]);
         } else {
           pose(b, t, [B("hurt", 0), B("hurt", 1), B("hurt", 1), B("hurt", 0)]);
           num(t, b.tests.failed || 1, "hurt", b.head - 4, Y0 + 2, [0, 1, 2, 2, 2]);
-          say(t, `WOUNDED! ${b.ch.name}'s tests failed${b.tests.failed ? ` (${b.tests.failed} failed)` : ""}`);
-          titles.push([t, `WOUNDED · ${b.ch.name}'s tests failed`]);
+          say(t, zh
+            ? `受创！${who(b)} 的测试失败${b.tests.failed ? ` (${b.tests.failed} 项失败)` : ""}`
+            : `WOUNDED! ${who(b)}'s tests failed${b.tests.failed ? ` (${b.tests.failed} failed)` : ""}`);
+          titles.push([t, zh ? `受创 · ${who(b)} 的测试失败` : `WOUNDED · ${who(b)}'s tests failed`]);
         }
         t += 7;
       }
@@ -994,8 +1060,12 @@ function battle(members, sceneId, W, seed) {
         rage = true;
         banner(t, "RAGE!", 10);
         for (let s = t; s < t + 4; s++) monSet(s, S(M.hurt[s % 2]));
-        say(t, `The ${foe} is enraged: ${furious.ch.name} failed ${furious.streak} times in a row`);
-        titles.push([t, `RAGE · ${furious.ch.name} failed ${furious.streak} times in a row`]);
+        say(t, zh
+          ? `${foe} 进入狂暴状态：${who(furious)} 已连续失败 ${furious.streak} 次`
+          : `The ${foe} is enraged: ${who(furious)} failed ${furious.streak} times in a row`);
+        titles.push([t, zh
+          ? `狂暴 · ${who(furious)} 连续失败 ${furious.streak} 次`
+          : `RAGE · ${who(furious)} failed ${furious.streak} times in a row`]);
         t += 6;
       }
     }
@@ -1025,7 +1095,7 @@ function battle(members, sceneId, W, seed) {
         rage = true;
         banner(t, "RAGE!", 10);
         for (let s = t; s < t + 4; s++) monSet(s, S(M.hurt[s % 2]));
-        say(t, `The ${foe} is enraged!`);
+        say(t, zh ? `${foe} 狂暴了！` : `The ${foe} is enraged!`);
         t += 5;
       }
       if (!last && since >= 2) {
@@ -1037,7 +1107,7 @@ function battle(members, sceneId, W, seed) {
     const ko = t;
     fxPlay(ko, "smoke", centre - 20, monMid - 20, [0, 0, 1, 1, 2, 2]);
     word(ko + 1, "KO!", centre - 7, numRow, [0, 0, 1, 1, 2, 2]);
-    say(ko, `The ${foe} is defeated!`);
+    say(ko, zh ? `${foe} 已被击倒！` : `The ${foe} is defeated!`);
     spans.push({ spawn, ko, M, centre, monTop });
     const cheer = W_.boss ? 16 : 7;
     for (const b of [...party, ...allyBodies]) {
@@ -1052,8 +1122,8 @@ function battle(members, sceneId, W, seed) {
     });
     if (W_.boss) {
       banner(ko + 2, "VICTORY!", 16);
-      titles.push([ko, "VICTORY · the boss is down"]);
-      say(ko + 2, `Victory! The party cleared all three waves`);
+      titles.push([ko, zh ? "讨伐胜利 · 首领已被击败" : "VICTORY · the boss is down"]);
+      say(ko + 2, zh ? "胜利！小队成功讨伐全部三波怪物" : "Victory! The party cleared all three waves");
       const tr = STAGE.props.treasure;
       const chest = new Actor(FAMILY.props, tr.w);
       fxs.push(chest);
@@ -1107,9 +1177,9 @@ function battle(members, sceneId, W, seed) {
   }
   const items = [...props, ...boxes([shade, shadeTop, ...mons, bar, ...bodies, ...gauges, ...fxs], L)];
   return {
-    mode: "battle", monster: waves[0].key, foe: STAGE.monsters[waves[0].key].name, L, items,
+    mode: "battle", monster: waves[0].key, foe: monsterName(waves[0].key, lang), L, items,
     heads: party.map((b) => b.head),
-    log: logTracks(log, L), title: track(titles, L), turns: turnLog, cast: [...party, ...allyBodies].map((b) => b.ch.name),
+    log: logTracks(log, L), title: track(titles, L), turns: turnLog, cast: [...party, ...allyBodies].map((b) => who(b)),
   };
 }
 
@@ -1150,7 +1220,8 @@ export function pastime(sceneId, night, pick) {
   return list[pick % list.length];
 }
 
-function still(members, sceneId, W, night, mode, pick) {
+function still(members, sceneId, W, night, mode, pick, lang = "en") {
+  const zh = lang === "zh-CN";
   const items = [];
   const at = (family, x, y, w, list, ms) => items.push({ key: `s${items.length}`, family, x: Math.round(x), y, w, frames: list, ms });
   const prop = (n, x) => { const p = STAGE.props[n]; at(FAMILY.props, x, Y0, p.w, p.cps.map(S), p.ms); };
@@ -1162,8 +1233,8 @@ function still(members, sceneId, W, night, mode, pick) {
   const B2 = (m, key, i) => S(STAGE.battle[key].cps[i]);
   const cx = Math.max(110, Math.min(260, Math.round(W * 0.45)));
   const start = Math.max(24, Math.min(64, Math.round(W * 0.08)));
-  const lead = members[0]?.ch.name ?? "The party";
-  const names = members.map((m) => m.ch.name).join(", ");
+  const lead = members[0] ? charName(members[0].ch, lang) : (zh ? "小队" : "The party");
+  const names = members.map((m) => charName(m.ch, lang)).join(zh ? "、" : ", ");
   const many = members.length > 1;
   const ring = (head) => { if (many) prop("ring", head - 11); };
   const ownAt = members.findIndex((m) => m.own);
@@ -1180,15 +1251,15 @@ function still(members, sceneId, W, night, mode, pick) {
       if (m.asks) items.push({ key: `q${i}`, text: true, family: "Galmuri11", color: "#ffd35a", size: 13, x: head + 1, y: Y0 - 3, w: 10, frames: ["?", "?", "?", " "], ms: 380 });
     });
     const a = members.find((m) => m.asks) ?? members[0];
-    line = [`${a.ch.name} asks you: ${a.q ?? "an answer"}`, names];
-    return { mode, activity: "question", monster: null, foe: null, L: 1, items, log: [[line[0]], [line[1]]], cast: members.map((m) => m.ch.name) };
+    line = [zh ? `${charName(a.ch, lang)} 向你提问：${a.q ?? "等待你的答复"}` : `${charName(a.ch, lang)} asks you: ${a.q ?? "an answer"}`, names];
+    return { mode, activity: "question", monster: null, foe: null, L: 1, items, log: [[line[0]], [line[1]]], cast: members.map((m) => charName(m.ch, lang)) };
   }
 
   if (mode === "victory") {
     kind = VICTORY[pick % VICTORY.length];
     // the loot a done member really made (pixel-chronicle) is what's in the chest
     const looter = members.find((m) => m.lootName);
-    const loot = looter ? `Loot: ${looter.lootName}${looter.lootCount > 1 ? ` (+${looter.lootCount - 1})` : ""}` : null;
+    const loot = looter ? `${zh ? "战利品：" : "Loot: "}${looter.lootName}${looter.lootCount > 1 ? ` (+${looter.lootCount - 1})` : ""}` : null;
     const chestX = W - 60;
     if (kind === "mimic") {
       const Mm = STAGE.monsters.mimic_bug;
@@ -1203,7 +1274,7 @@ function still(members, sceneId, W, night, mode, pick) {
         if (i === ownAt) ring(head);
         body(m, head, i === 0 ? "alert" : m.st === "done" ? "victory" : wake(m, "stand"));
       });
-      line = [`Oh no, a Giant Beetle! ${lead} shouts "${members[0]?.ch.cry ?? "Yaha!"}"`, names];
+      line = [zh ? `糟了，是大独角仙！${lead} 大喊“${members[0]?.ch.cry ?? "Yaha!"}”` : `Oh no, a Giant Beetle! ${lead} shouts "${members[0]?.ch.cry ?? "Yaha!"}"`, names];
     } else if (kind === "pudding") {
       prop("pudding", chestX - 4);
       members.forEach((m, i) => {
@@ -1211,7 +1282,9 @@ function still(members, sceneId, W, night, mode, pick) {
         if (i === ownAt) ring(head);
         body(m, head, m.st === "done" ? "victory" : wake(m, "stand"));
       });
-      line = loot ? [`Tōbatsu complete! ${loot}`, names] : [`Tōbatsu complete! Giant Caramel Pudding bounty!`, names];
+      line = loot
+        ? [zh ? `讨伐完成！${loot}` : `Tōbatsu complete! ${loot}`, names]
+        : [zh ? "讨伐完成！获得巨型焦糖布丁赏金！" : "Tōbatsu complete! Giant Caramel Pudding bounty!", names];
     } else {
       prop("treasure", chestX);
       if (kind === "grimoire") fxAt("grimoire", chestX + 2, Y0 - 6, [0, 1], 300);
@@ -1220,9 +1293,13 @@ function still(members, sceneId, W, night, mode, pick) {
         if (i === ownAt) ring(head);
         body(m, head, m.st === "done" ? "victory" : wake(m, "stand"));
       });
-      line = loot ? [`Tōbatsu complete! ${loot}`, names] : kind === "grimoire" ? [`Weeding Exam Lv.3 passed! ${lead} is overjoyed`, names] : ["Tōbatsu complete! A treasure chest", names];
+      line = loot
+        ? [zh ? `讨伐完成！${loot}` : `Tōbatsu complete! ${loot}`, names]
+        : kind === "grimoire"
+          ? [zh ? `除草检验 3 级合格！${lead} 开心坏了` : `Weeding Exam Lv.3 passed! ${lead} is overjoyed`, names]
+          : [zh ? "讨伐完成！发现一个宝箱" : "Tōbatsu complete! A treasure chest", names];
     }
-    return { mode, activity: kind, monster: null, foe: null, L: 1, items, log: [[line[0]], [line[1]]], cast: members.map((m) => m.ch.name) };
+    return { mode, activity: kind, monster: null, foe: null, L: 1, items, log: [[line[0]], [line[1]]], cast: members.map((m) => charName(m.ch, lang)) };
   }
 
   kind = pastime(sceneId, night, pick);
@@ -1236,7 +1313,9 @@ function still(members, sceneId, W, night, mode, pick) {
       if (i === ownAt) ring(head);
       body(m, head, wake(m, "eat"), flip);
     });
-    line = [many ? "Ramen Rou feast! Extra garlic & bean sprouts!" : `${lead} slurps a giant Ramen Rou bowl!`, names];
+    line = [zh
+      ? (many ? "郎拉面大餐！蒜蓉和豆芽全都加满！" : `${lead} 正在大口吸溜巨碗郎拉面！`)
+      : (many ? "Ramen Rou feast! Extra garlic & bean sprouts!" : `${lead} slurps a giant Ramen Rou bowl!`), names];
   } else if (kind === "meal" || kind === "sleep" || kind === "stargaze") {
     if (cx - 120 >= 0) prop("signpost", cx - 120);
     prop("backpack", cx - 90);
@@ -1258,9 +1337,11 @@ function still(members, sceneId, W, night, mode, pick) {
         fxAt("star", W * k, Y0 - 4, seq, 110);
       });
     }
-    line = kind === "meal" ? [many ? "The party shares a meal by the campfire" : `${lead} has a meal by the campfire`, names]
-      : kind === "sleep" ? ["The party sleeps by the campfire… Zzz", names]
-        : [`${lead} keeps watch under the shooting stars`, names];
+    line = kind === "meal"
+      ? [zh ? (many ? "小队围在篝火旁分享美食" : `${lead} 正在篝火旁享用美食`) : (many ? "The party shares a meal by the campfire" : `${lead} has a meal by the campfire`), names]
+      : kind === "sleep"
+        ? [zh ? "小队在篝火旁熟睡中… Zzz" : "The party sleeps by the campfire… Zzz", names]
+        : [zh ? `${lead} 在流星雨下安静守夜` : `${lead} keeps watch under the shooting stars`, names];
   } else if (kind === "flowers") {
     for (let x = 6, k = 0; x < W - 40; x += 46, k++) {
       const grow = [0, 1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3];
@@ -1272,7 +1353,9 @@ function still(members, sceneId, W, night, mode, pick) {
       if (i === ownAt) ring(head);
       body(m, head, wake(m, "stand"));
     });
-    line = [many ? "The party walks through a field of flowers" : `${lead} casts a favorite spell: a field of flowers`, names];
+    line = [zh
+      ? (many ? "小队漫步在盛开的花海中" : `${lead} 施放了最爱的魔法：变出一片花海`)
+      : (many ? "The party walks through a field of flowers" : `${lead} casts a favorite spell: a field of flowers`), names];
   } else if (kind === "fishing") {
     const fisher = members.length - 1;
     members.forEach((m, i) => {
@@ -1285,7 +1368,7 @@ function still(members, sceneId, W, night, mode, pick) {
       }
     });
     prop("backpack", Math.max(0, start - 24));
-    line = [`${members[fisher].ch.name} goes fishing… a bite!`, names];
+    line = [zh ? `${charName(members[fisher].ch, lang)} 正在悠闲钓鱼… 上钩啦！` : `${charName(members[fisher].ch, lang)} goes fishing… a bite!`, names];
   } else if (kind === "training") {
     let x = start;
     members.forEach((m, i) => {
@@ -1303,7 +1386,9 @@ function still(members, sceneId, W, night, mode, pick) {
       }
       x += fighter ? 52 : 92;
     });
-    line = [many ? "The party trains with straw dummies" : `${lead} trains with a straw dummy`, names];
+    line = [zh
+      ? (many ? "小队正在对着稻草人刻苦特训" : `${lead} 正在对着稻草人练习讨伐`)
+      : (many ? "The party trains with straw dummies" : `${lead} trains with a straw dummy`), names];
   } else {
     // reading: studying for the Weeding Exam
     members.forEach((m, i) => {
@@ -1312,26 +1397,17 @@ function still(members, sceneId, W, night, mode, pick) {
       body(m, head, wake(m, i % 2 ? "write" : "read"));
     });
     fxAt("grimoire", start + members.length * 34 + 6, Y0 - 2, [0, 1], 320);
-    line = [many ? "The squad studies for the Weeding Exam" : `${lead} studies for the Weeding Exam`, names];
+    line = [zh
+      ? (many ? "小队正在一起备考除草检验" : `${lead} 正在认真复习除草检验`)
+      : (many ? "The squad studies for the Weeding Exam" : `${lead} studies for the Weeding Exam`), names];
   }
-  return { mode, activity: kind, monster: null, foe: null, L: 1, items, log: [[line[0]], [line[1]]], cast: members.map((m) => m.ch.name) };
+  return { mode, activity: kind, monster: null, foe: null, L: 1, items, log: [[line[0]], [line[1]]], cast: members.map((m) => charName(m.ch, lang)) };
 }
 
-// members: [{ ch, st, anim, own, key, summons, kinds }] (the shown tab's panes, MAX_PARTY at most; kinds: the kinds of
-// work the member did lately, oldest first, its turns go through them); W: the stage's width in art pixels;
-// pick: which pastime / victory scene (e.g. hash(tab) + the 20-minute slot), and which battle
-// What the member's agent really did lately (pixel-chronicle's deeds), all optional:
-//   wounds: commands / edits that failed in the last 5 minutes (the monster goes for it: no block, no dodge)
-//   streak: failures in a row (3+: the monsters rage from the first wave);  hit: { what, detail } the latest failure
-//   tests: { ok, passed?, failed? } a test run in the last 10 minutes (opens the fight: ALL CLEAR / WOUNDED)
-//   asks, q: its last turn ended with a question q (no battle: mode "question", a "?" over its head)
-//   lootName, lootCount: files it made in the last 30 minutes (what the victory chest holds)
-// -> { mode, activity, monster, foe, L, items: [{ key, family, x, y, w, frames, ms, text?, color?, size? }],
-//      log: [newest[], before[]], title?: [per step], cast }   (text items: plain characters in a ui font, color, size)
-export function plan(members, sceneId, night, W = STAGE.stripWidth, pick = 0) {
+export function plan(members, sceneId, night, W = STAGE.stripWidth, pick = 0, lang = "en") {
   const st = members.map((m) => m.st);
   const mode = st.includes("working") ? "battle" : members.some((m) => m.asks) ? "question" : st.includes("done") ? "victory" : "camp";
-  if (mode !== "battle") return still(members, sceneId, W, night, mode, pick);
+  if (mode !== "battle") return still(members, sceneId, W, night, mode, pick, lang);
   const seed = hash(`${sceneId}|${pick}|${members.map((m) => `${m.ch.id}:${(m.kinds ?? [m.anim]).join("+")}:${m.st}`).join(",")}`);
-  return battle(members, sceneId, W, seed);
+  return battle(members, sceneId, W, seed, lang);
 }
