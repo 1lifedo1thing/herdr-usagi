@@ -319,6 +319,8 @@ export default class UsagiSpaces extends View {
       const connected = !m || machine?.state === "connected";
       const folded = this.folded.has(m);
       const machineLabel = m ?? (zh ? "本机" : "This computer");
+      // An omitted machine follows focus; an empty string explicitly means this computer.
+      const newSpaceHere = () => run("space.new", { machine: m ?? "" });
       const rawState = machine?.state ? machine.state.replace(/_/g, " ") : "asleep";
       const STATE_ZH = { asleep: "休眠中", disconnected: "已断开", connecting: "连接中", offline: "离线", unreachable: "不可达" };
       const offlineState = zh ? (STATE_ZH[rawState.toLowerCase()] ?? rawState) : rawState;
@@ -333,12 +335,12 @@ export default class UsagiSpaces extends View {
         .when(!collapsed, el => el.child(div().flex_1().min_w(0).truncate().child(machineLabel))
           .when(!connected, el => el.child(div().flex_none().child(offlineState)))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).hover(s => s.bg(t.hover).text_color(t.accent))
-            .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", m ? { machine: m } : {}); }).child("+")))
+            .on_click((_e, cx) => { cx.stop_propagation(); newSpaceHere(); }).child("+")))
           .child(div().size(6).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(ICON(`chevron-${folded ? "right" : "down"}`)).size(10).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).w_full().min_w(0).h(28).flex_none().px(8).gap(7).items_center().overflow_hidden()
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.accent))
-        .on_click(() => run("space.new", m ? { machine: m } : {}))
+        .on_click(newSpaceHere)
         .child(svg(ICON("plus")).size(12).flex_none()).when(!collapsed, el => el.child(div().flex_1().min_w(0).truncate().child(zh ? "在此新建空间" : "New space here")));
       return [fixed(head, 26), ...(folded ? [] : mine.length ? mine.map(draw) : [fixed(loading(m) ? loadingRow(m) : empty, 28)])];
     });
