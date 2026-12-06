@@ -49,6 +49,8 @@ const platform = () => {
   return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
 };
 const PY = () => (platform() === "windows" ? "python" : "python3");
+// Use the bundled color layers where Herdr draws COLRv0 as a silhouette.
+const usesSpriteLayers = () => ["macos", "linux"].includes(platform());
 const NORMAL_FONT = () => {
   if (_normFont) return _normFont;
   const p = platform();
@@ -93,7 +95,7 @@ const parse = (text) => { try { return JSON.parse(text); } catch { return null; 
 const LAYERS = new Map();
 const STACKS = new Map();
 async function loadLayers(families) {
-  if (platform() !== "macos") return false;
+  if (!usesSpriteLayers()) return false;
   let added = false;
   for (const family of families) {
     if (LAYERS.has(family)) continue;
@@ -172,8 +174,7 @@ function drawStaticGlyph(el, family, glyph, isText, color, size, nf = undefined)
   if (isText) {
     return el.font_family(uiFont(family || "Galmuri9", glyph, nf)).text_size(size * Z).text_color(color ?? "#ffd35a").font_semibold().child(glyph);
   }
-  const isMacDot = platform() === "macos" && family?.startsWith("UsagiDot");
-  if (!isMacDot) {
+  if (!usesSpriteLayers() || !family?.startsWith("UsagiDot")) {
     return el.font_family(family).text_size(GLYPH_H).child(glyph);
   }
   const stack = stackOf(family, [glyph], 0);
@@ -740,7 +741,7 @@ export default class UsagiPane extends View {
   }
 
   ensureStageLayers(sparse, cx) {
-    if (platform() !== "macos" || !sparse?.byStep?.length) return;
+    if (!usesSpriteLayers() || !sparse?.byStep?.length) return;
     const needed = new Set();
     for (const stepList of sparse.byStep) {
       for (const e of stepList) {
