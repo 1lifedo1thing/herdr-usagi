@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { tailLines, formatHelpLog, readPrompt, sameAsk, initialChoiceKeys, shouldWizardSubmit, resolveStillBlocked, nextChoiceFallback } from "./prompt.js";
+import { tailLines, formatHelpLog, readPrompt, sameAsk, initialChoiceKeys, shouldWizardSubmit, resolveStillBlocked, nextChoiceFallback, reconcileHelpDialogTarget } from "./prompt.js";
 
 let ok = 0;
 function test(name, fn) {
@@ -206,6 +206,91 @@ test("sameAsk stays stable across scrollback width changes & live spinner lines,
     "● 2. Second bullet",
   ].join("\n");
   assert.equal(readPrompt(proseDots), null, "prose bullets where multiple lines start with ● must be rejected");
+});
+
+test("reconcileHelpDialogTarget keeps blocked target until confirmed, closes or switches in 0ms on confirmation, and protects typing & empty board", () => {
+  assert.deepEqual(
+    reconcileHelpDialogTarget({
+      current: "t2",
+      pinned: "t2",
+      pinnedBlocked: true,
+      queue: ["t2"],
+      userTyping: false,
+      stillBlocked: true,
+    }),
+    { action: "keep", nextTarget: "t2", nextPinned: "t2" },
+  );
+
+  assert.deepEqual(
+    reconcileHelpDialogTarget({
+      current: "t2",
+      pinned: "t2",
+      pinnedBlocked: true,
+      queue: [],
+      userTyping: false,
+      stillBlocked: false,
+    }),
+    { action: "dismiss", nextTarget: null, nextPinned: null },
+  );
+
+  assert.deepEqual(
+    reconcileHelpDialogTarget({
+      current: "t2",
+      pinned: "t2",
+      pinnedBlocked: true,
+      queue: ["t3"],
+      userTyping: false,
+      stillBlocked: false,
+    }),
+    { action: "switch", nextTarget: "t3", nextPinned: null },
+  );
+
+  assert.deepEqual(
+    reconcileHelpDialogTarget({
+      current: "t2",
+      pinned: "t2",
+      pinnedBlocked: true,
+      queue: [],
+      userTyping: true,
+      stillBlocked: false,
+    }),
+    { action: "keep", nextTarget: "t2", nextPinned: "t2" },
+  );
+
+  assert.deepEqual(
+    reconcileHelpDialogTarget({
+      current: null,
+      pinned: null,
+      pinnedBlocked: false,
+      queue: [],
+      userTyping: false,
+      stillBlocked: false,
+    }),
+    { action: "keep", nextTarget: null, nextPinned: null },
+  );
+  assert.deepEqual(
+    reconcileHelpDialogTarget({
+      current: null,
+      pinned: null,
+      pinnedBlocked: false,
+      queue: ["t5"],
+      userTyping: false,
+      stillBlocked: false,
+    }),
+    { action: "switch", nextTarget: "t5", nextPinned: null },
+  );
+
+  assert.deepEqual(
+    reconcileHelpDialogTarget({
+      current: "t9",
+      pinned: "t9",
+      pinnedBlocked: false,
+      queue: [],
+      userTyping: false,
+      stillBlocked: false,
+    }),
+    { action: "keep", nextTarget: "t9", nextPinned: "t9" },
+  );
 });
 
 console.log(`all passed (${ok})`);

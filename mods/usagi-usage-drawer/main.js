@@ -36,10 +36,26 @@ const mix = (a, b, k) => {
 };
 const P = (v) => `${Math.round(v * 100) / 100}%`;
 const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 const PACKED_CACHE = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions/usagi-usage-packed-v1.json`
   : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions/usagi-usage-packed-v1.json`
     : `${home()}/.local/share/herdr-sessions/usagi-usage-packed-v1.json`;

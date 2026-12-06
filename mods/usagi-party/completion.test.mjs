@@ -5,6 +5,9 @@ import {
   markDoneViewed,
   applyExternalDoneDismissals,
   mergeCarriedActivity,
+  reconcileSeenQuestions,
+  markQuestionSeen,
+  isQuestionUnseen,
   flowingBorderGeometry,
   completionSparkleGlyph,
   completionHopOffset,
@@ -99,44 +102,74 @@ test("records unseenDone on working->done and working->idle, and persists across
   assert.deepEqual(afterClick, {});
 });
 
-test("focused agent finishing keeps badge until clicked or new work starts, and dead terminals prune cleanly", () => {
+test("open focused agent in active window does not hang unseenDone on finish, while background/collapsed windows alert and clear on view", () => {
+  // t1 is open & focused in an active Herdr window; t2 is unfocused; t3 is collapsed
   let state = reconcileUnseenDone({
-    prevStatusByAddr: { t1: "working", t2: "working" },
+    prevStatusByAddr: { t1: "working", t2: "working", t3: "working" },
     prevUnseen: {},
+    prevDismissed: {},
     prevFocusedAddr: "t1",
+    prevWindowActive: true,
+    windowActive: true,
     agentsList: [
-      { address: "t1", status: "done", focused: true },
-      { address: "t2", status: "done", focused: false },
+      { address: "t1", status: "done", focused: true, collapsed: false },
+      { address: "t2", status: "done", focused: false, collapsed: false },
+      { address: "t3", status: "done", focused: true, collapsed: true },
     ],
     now: 5000,
   });
-  // t1 was ALREADY focused when it finished: must still show badge until clicked or new work starts
-  assert.ok(state.unseen.t1);
+  // Open focused t1 in an active window is already being viewed -> must NOT create unseenDone, and marks dismissed while "done"
+  assert.equal(state.unseen.t1, undefined);
+  assert.equal(state.dismissed.t1, true);
+  // Unfocused t2 and collapsed t3 DO alert
   assert.ok(state.unseen.t2);
+  assert.ok(state.unseen.t3);
 
-  // Subsequent render ticks while still focused on t1 do NOT auto-clear t1
+  // Subsequent render ticks while t1 is still reporting "done" or settles "idle" must NOT resurrect unseenDone on t1
   state = reconcileUnseenDone({
     prevStatusByAddr: state.statusByAddr,
     prevUnseen: state.unseen,
+    prevDismissed: state.dismissed,
     prevFocusedAddr: state.focusedAddr,
+    prevWindowActive: true,
+    windowActive: true,
     agentsList: [
-      { address: "t1", status: "idle", focused: true },
-      { address: "t2", status: "idle", focused: false },
+      { address: "t1", status: "done", focused: true, collapsed: false },
+      { address: "t2", status: "idle", focused: false, collapsed: false },
     ],
-    now: 15000,
+    now: 6000,
   });
-  assert.ok(state.unseen.t1);
+  assert.equal(state.unseen.t1, undefined);
   assert.ok(state.unseen.t2);
+  // Closing t3 prunes t3 cleanly
+  assert.equal(state.unseen.t3, undefined);
 
-  // Starting new work on t1 clears t1; closing t2 prunes t2
-  state = reconcileUnseenDone({
-    prevStatusByAddr: state.statusByAddr,
-    prevUnseen: state.unseen,
-    prevFocusedAddr: state.focusedAddr,
-    agentsList: [{ address: "t1", status: "working", focused: true }],
-    now: 16000,
+  // When Herdr window is INACTIVE (user in another app), focused t1 finishing DOES record unseenDone,
+  // and reactivating Herdr onto open focused t1 clears it immediately!
+  let bgState = reconcileUnseenDone({
+    prevStatusByAddr: { t1: "working" },
+    prevUnseen: {},
+    prevDismissed: {},
+    prevFocusedAddr: "t1",
+    prevWindowActive: false,
+    windowActive: false,
+    agentsList: [{ address: "t1", status: "done", focused: true, collapsed: false }],
+    now: 7000,
   });
-  assert.deepEqual(state.unseen, {});
+  assert.ok(bgState.unseen.t1, "finishing while Herdr window is inactive must alert");
+
+  bgState = reconcileUnseenDone({
+    prevStatusByAddr: bgState.statusByAddr,
+    prevUnseen: bgState.unseen,
+    prevDismissed: bgState.dismissed,
+    prevFocusedAddr: bgState.focusedAddr,
+    prevWindowActive: false,
+    windowActive: true,
+    agentsList: [{ address: "t1", status: "done", focused: true, collapsed: false }],
+    now: 8000,
+  });
+  assert.deepEqual(bgState.unseen, {}, "reactivating Herdr onto open focused t1 clears unseenDone immediately");
+  assert.equal(bgState.dismissed.t1, true);
 });
 
 test("flowingBorderGeometry covers all 4 perimeter edges and sparkle cycles smoothly", () => {
@@ -226,11 +259,13 @@ test("hot-reload does not re-trigger alert for an already-dismissed agent still 
 });
 
 test("hot-reload and cold-start preserve unseenDone on focused terminal, and mergeCarriedActivity prevents blur/read-failure false positives", () => {
-  // Focused t1 finishes -> settles to idle -> mod hot-reloads (prevStatusByAddr: {}, prevFocusedAddr: null)
+  // Focused t1 finishes while Herdr window is inactive -> settles to idle -> mod hot-reloads (prevStatusByAddr: {}, prevFocusedAddr: null)
   const s1 = reconcileUnseenDone({
     prevStatusByAddr: { t1: "working" },
     prevUnseen: {},
     prevFocusedAddr: "t1",
+    prevWindowActive: false,
+    windowActive: false,
     agentsList: [{ address: "t1", status: "done", focused: true }],
     now: 1000,
   });
@@ -240,6 +275,8 @@ test("hot-reload and cold-start preserve unseenDone on focused terminal, and mer
     prevUnseen: s1.unseen,
     prevDismissed: s1.dismissed,
     prevFocusedAddr: s1.focusedAddr,
+    prevWindowActive: false,
+    windowActive: false,
     agentsList: [{ address: "t1", status: "idle", focused: true }],
     now: 2000,
   });
@@ -335,6 +372,82 @@ test("applyExternalDoneDismissals prevents multi-pane expand from resurrecting b
     now: 2600,
   });
   assert.deepEqual(Object.keys(rec.unseen), ["t3"]);
+});
+
+test("reconcileSeenQuestions suppresses active-focused questions, alerts unfocused/inactive ones, clears on view, and re-alerts on newer questions", () => {
+  const deeds1 = {
+    t1: { question: { text: "Looks good?", at: 2000 } },
+    t2: { question: { text: "Should I push?", at: 2000 } },
+    t3: { question: { text: "Expand me?", at: 2000 } },
+  };
+  // t1 is open & focused in an active window; t2 is unfocused; t3 is collapsed
+  let qState = reconcileSeenQuestions({
+    prevSeen: {},
+    prevFocusedAddr: "t1",
+    prevWindowActive: true,
+    windowActive: true,
+    initialized: true,
+    agentsList: [
+      { address: "t1", status: "idle", focused: true, collapsed: false },
+      { address: "t2", status: "idle", focused: false, collapsed: false },
+      { address: "t3", status: "idle", focused: true, collapsed: true },
+    ],
+    deedsMap: deeds1,
+  });
+  assert.equal(isQuestionUnseen("t1", deeds1.t1, qState.seen), false, "open focused t1 in active window auto-marks question seen");
+  assert.equal(isQuestionUnseen("t2", deeds1.t2, qState.seen), true, "unfocused t2 keeps question alert");
+  assert.equal(isQuestionUnseen("t3", deeds1.t3, qState.seen), true, "collapsed t3 keeps question alert");
+
+  // User switches focus to t2 -> clears t2's question immediately
+  qState = reconcileSeenQuestions({
+    prevSeen: qState.seen,
+    prevFocusedAddr: qState.focusedAddr,
+    prevWindowActive: true,
+    windowActive: true,
+    initialized: true,
+    agentsList: [
+      { address: "t1", status: "idle", focused: false, collapsed: false },
+      { address: "t2", status: "idle", focused: true, collapsed: false },
+      { address: "t3", status: "idle", focused: false, collapsed: true },
+    ],
+    deedsMap: deeds1,
+  });
+  assert.equal(isQuestionUnseen("t2", deeds1.t2, qState.seen), false);
+
+  // Explicit click/expand on t3 marks t3 seen immediately
+  const clickedSeen = markQuestionSeen(qState.seen, "t3", deeds1.t3);
+  assert.equal(isQuestionUnseen("t3", deeds1.t3, clickedSeen), false);
+
+  // Later t2 (now unfocused) finishes a new turn with a newer question timestamp -> alerts again!
+  const deeds2 = {
+    t1: { question: null },
+    t2: { question: { text: "Should I push?", at: 5000 } },
+  };
+  qState = reconcileSeenQuestions({
+    prevSeen: clickedSeen,
+    prevFocusedAddr: "t1",
+    prevWindowActive: true,
+    windowActive: true,
+    initialized: true,
+    agentsList: [
+      { address: "t1", status: "idle", focused: true, collapsed: false },
+      { address: "t2", status: "done", focused: false, collapsed: false },
+    ],
+    deedsMap: deeds2,
+  });
+  assert.equal(qState.seen.t1, undefined, "cleared question prunes seen entry");
+  assert.equal(qState.seen.t3, undefined, "closed terminal prunes seen entry");
+  assert.equal(isQuestionUnseen("t2", deeds2.t2, qState.seen), true, "newer question timestamp re-alerts");
+
+  // Null deedsMap (before chronicle loads) preserves persisted seen entries for live terminals
+  const preLoad = reconcileSeenQuestions({
+    prevSeen: { t2: "5000" },
+    prevFocusedAddr: null,
+    initialized: false,
+    agentsList: [{ address: "t2", status: "idle", focused: false }],
+    deedsMap: null,
+  });
+  assert.equal(preLoad.seen.t2, "5000");
 });
 
 console.log(`all passed (${ok})`);

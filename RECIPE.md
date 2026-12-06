@@ -1,6 +1,6 @@
 # Herdr Usagi
 
-A macOS and Windows 16-bit pixel-art layout for people who use Herdr together with Claude Code, Codex, Antigravity, and other CLI agents — featuring live **English / 简体中文** UI switching, a floating **USAGE CHRONICLE** multi-agent local analytics drawer, stacked multi-provider **Quota** cards, unsent-draft tracking, interactive `HELP!` replies with auto-clear on focus, in-place pane collapse, and 21 crisp pixel agent & shell icons (19 CLI vendor logos + 2 fallbacks). Dressed as an 18-member *Chiikawa* & Usagi Tōbatsu squad across 13 hourly rotating scenes with 0%–100% live background blur.
+A macOS and Windows 16-bit pixel-art layout for people who use Herdr together with Claude Code, Codex, Antigravity, and other CLI agents — featuring live **English / 简体中文** UI switching, a floating **USAGE CHRONICLE** multi-agent local analytics drawer, stacked multi-provider **Quota** cards, unsent-draft tracking, interactive `HELP!` replies with confirmation-driven 0ms clearance, in-place pane collapse, and 21 crisp pixel agent & shell icons (19 CLI vendor logos + 2 fallbacks). Dressed as an 18-member *Chiikawa* & Usagi Tōbatsu squad across 13 hourly rotating scenes with 0%–100% live background blur.
 
 ![Herdr Usagi](preview.png)
 
@@ -14,12 +14,12 @@ Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`, Apache
 - **14 Usagi core mods** (independent `usagi-*` namespace — never conflicts with `pixel-*` / `frieren-pixel`):
   - `mods/usagi-chrome` (brand header, day counter, 13-scene hourly rotator + on-demand 0%–100% background blur engine `blur.py`, Galmuri fonts, pixel UI icons, 21 pixel agent logos including official `pi` & `opencode` pixel marks)
   - `mods/usagi-spaces` (compact `SPACES` panel with pixel-house header, landmark tiles, git status, and dynamic 1-space compact height)
-  - `mods/usagi-party` (18 native-HD `UsagiDot4` canonical Chiikawa character fonts + `.layers.json`, portraits, 13 stage strips, 26 card backdrops, HP/MP/MEM bars, `INN`, outcome chips, unsent-draft tracking & rotating highlight, completed-task flowing glow, `HELP!` clear-on-focus state machine, screen activity watcher)
+  - `mods/usagi-party` (18 native-HD `UsagiDot4` canonical Chiikawa character fonts + `.layers.json`, portraits, 13 stage strips, 26 card backdrops, HP/MP/MEM bars, `INN`, outcome chips, unsent-draft tracking & rotating highlight, unviewed completed/question alerts with instant clear-on-view, confirmation-accurate 0ms `HELP!` status, screen activity watcher)
   - `mods/usagi-tabs` (clean full-width inventory slot tabs with portraits, project color bar, `+N` overflow picker, unnamed tab derivation, floating Zoom % HUD, and top-right Usage Chronicle drawer trigger)
   - `mods/usagi-pane` (76px live 3-wave battle stage + 18 specials + 8 pastimes + 4 victories + 28px pane header with 21 pixel agent & shell icons + in-place pane collapse via vertical sibling resize or transparent in-column spacer)
   - `mods/usagi-new-menu` (`+` agent menu ordered by `★` roomiest usage)
   - `mods/usagi-chronicle` (incremental transcript watcher for MEM, hits, tests, questions, loot, away report, `Ctrl+Shift+J` Usagi Log)
-  - `mods/usagi-help` (`Ctrl+Shift+H` interactive Tōbatsu Quest Board: cleaned Markdown + raw view, multi-line reply, clipboard/file image attach via `hc put`, interactive prompt wizards, Copy Session ID/Log/JSON, auto-clear & auto-close when entering the real terminal)
+  - `mods/usagi-help` (`Ctrl+Shift+H` interactive Tōbatsu Quest Board: cleaned Markdown + raw view, multi-line reply, clipboard/file image attach via `hc put`, interactive prompt wizards, Copy Session ID/Log/JSON, 0ms auto-close/advance upon confirmation)
   - `mods/usagi-session-tabs` (`[Quota] [History ▾] [Hooks]` header with responsive compaction, nested `[Herdr] [Claude] [Codex] [Antigravity] [Pi] [OpenCode] [Gemini] [Kimi] [Copilot]` history sub-bar, and fold toggle)
   - `mods/usagi-quota` (default-ON stacked multi-provider quota cards with Remaining/Used toggle, percentage bars & live reset countdowns for quota-reporting providers, and local 5h/7d activity fallback cards via official CLIs & local read-only caches)
   - `mods/usagi-agent-sessions` (local Antigravity, Pi, OpenCode, Gemini CLI, Kimi CLI & Copilot CLI session lists with date groups and 1-click resume)

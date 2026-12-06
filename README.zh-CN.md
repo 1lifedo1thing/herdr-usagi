@@ -6,7 +6,7 @@
 
 一套专为 [Herdr](https://herdr.dev) 桌面端打造的 **16-bit 吉伊卡哇 & 乌萨奇像素风主题布局**（同时原生支持 **macOS 与 Windows**），适合同时多开 **Claude Code**、**Codex**、**Antigravity** 等主流 AI 编程 CLI Agent——把每个终端化身 18 人讨伐小队成员，并内置 **English / 简体中文** 实时界面切换。
 
-> 基于 [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren)（Apache-2.0）与 [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1)（`@HSUNEH` 的 macOS/POSIX 适配）扩展重构为独立吉伊卡哇像素宇宙：**18 位原生高清角色**、**18 种专属必杀技**、**13 套每小时轮换场景 + 0%–100% 实时背景模糊**、**9 种原著怪物**、**8 种营地休闲**、**4 种胜利彩蛋**、**21 款像素 Agent 与终端图标（19 款 CLI 厂商图标 + 2 款通用兜底图标）**、**多 Agent 用量分析抽屉（USAGE CHRONICLE）**、**多厂商额度堆叠面板（Quota）**、**交互式 `HELP!` 回复弹窗（进窗口真身自动清除）**、**未发送草稿检测**、**窗格就地折叠收起**，并完整支持 **macOS + Windows** 与 **中英双语切换**。
+> 基于 [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren)（Apache-2.0）与 [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1)（`@HSUNEH` 的 macOS/POSIX 适配）扩展重构为独立吉伊卡哇像素宇宙：**18 位原生高清角色**、**18 种专属必杀技**、**13 套每小时轮换场景 + 0%–100% 实时背景模糊**、**9 种原著怪物**、**8 种营地休闲**、**4 种胜利彩蛋**、**21 款像素 Agent 与终端图标（19 款 CLI 厂商图标 + 2 款通用兜底图标）**、**多 Agent 用量分析抽屉（USAGE CHRONICLE）**、**多厂商额度堆叠面板（Quota）**、**交互式 `HELP!` 回复弹窗（确认驱动 0ms 即时同步）**、**未发送草稿检测**、**窗格就地折叠收起**，并完整支持 **macOS + Windows** 与 **中英双语切换**。
 
 ![Herdr 中的 Usagi Pixel 布局主图](docs/usagi-pixel.png)
 
@@ -18,8 +18,8 @@
   - 紧凑版 `SPACES`：像素小房子图标标题栏、8 款吉伊卡哇原著地标缩略图、Git 未提交变更数与 `(detached)` 提示、单空间自动收紧高度。
   - 自适应 `SQUAD` 小队列表：工作/求助/Hook 触发/提问中的伙伴展开为原生高清动画卡片，空闲休息中的伙伴自动收拢为清爽单行。
   - **未发送草稿识别与多窗格旋转高亮（`×N` 乌萨奇徽章 & 行内 `Draft` 标签）**：自动检测 Antigravity、Claude Code、Codex、OpenCode、Pi、Gemini、Kimi、Copilot 输入框中已打字但未发送的内容；点击顶栏 `×N` 徽章或对应行直接跳转并给全部未发送窗格闪动旋转高亮边框。
-  - **任务完成流光提醒（`★ Done`）**：后台刚完成的 Agent 在未查看前以精致单行展示流光翡翠边框、跳动小头像与 `★ Done` 徽章（小队标题栏同步显示 `★ N done` 快捷跳转），查看后自动消除。
-  - **进入窗口真身自动清除 `HELP!`**：只要切进/点进处于 `HELP!` 状态的终端真身窗口（切空间、切标签、点窗格标题栏、点 SQUAD 卡片、展开折叠窗格或点弹窗里的 `[Go to terminal]`），全部 9 个联动 Usagi mod 立即同步清除 `HELP!` 并自动关闭或切换 `usagi-help` 弹窗；后续该终端再发生新的求助事件时会正常重新提醒。
+  - **后台完成与提问提醒（`★ Done` / `? 向你提问`）**：未激活、折叠或窗口后台期间完成的 Agent 以流光翡翠边框 + 跳动小头像展示 `★ Done`（或展开 `? 向你提问` 卡片，小队标题栏同步显示 `★ N done` 快捷跳转），切入查看后立即消除，且当前正盯看的激活窗格绝不残留多余提醒。
+  - **精准 0 延迟确认驱动 `HELP!`**：处于权限授权或选项确认中的终端在切过去查看但尚未选择确认前始终保留 `HELP!` 提醒；一旦在终端完成确认或在 `usagi-help` 弹窗发送回复，0ms 同步清除 `HELP!` 并自动关闭/切换到下一个求助窗口。
 - **交互式 `HELP!` 讨伐任务板（`usagi-help`, `Ctrl+Shift+H`）**：无需离开当前终端即可跨空间查看并直接回复等待中的 Agent——支持清洗后的 Markdown 对话视图与 Raw 原始屏幕切换、多行回复（`Enter` 换行、`Cmd/Ctrl+Enter` 发送）、剪贴板粘贴图片（`Cmd/Ctrl+V`）与选图上传（`hc put`）、交互式单选/多选向导、一键 **`Copy Session ID`**、`Copy Log`、`Copy JSON` 与 `[Go to terminal]`。
 - **左下角统一标签栈（`[Quota %] [History ▾] [Hooks]` + 折叠收起按钮）**：
   - **多厂商额度堆叠面板（`usagi-quota`，默认开启）**：按厂商堆叠展示官方 CLI/本地只读缓存的真实配额卡片（支持 Antigravity、Claude、Codex、OpenCode、Pi、Gemini、Kimi、Copilot 自由勾选），支持 **剩余（Left）/ 已用（Used）** 显示模式切换；Antigravity / Claude / Codex / OpenCode Go 展示 5 小时与周百分比进度条及精确重置倒计时，本地型 CLI 自动回退为 5h/7d 本地活跃卡片（`Local` 标签）。
@@ -58,7 +58,7 @@
 | 怪物 / 休闲 / 胜利彩蛋 | 8 / 7 / 3 | **9**（含 Boss **那孩子 Anoko**）/ **8**（含 **郎拉面大餐**）/ **4**（含 **巨大焦糖布丁**） |
 | 用量分析与额度面板 | 顶栏 Claude/Codex 额度条 | **USAGE CHRONICLE** 悬浮分析抽屉 + 侧栏默认开启的多厂商堆叠 **Quota** 卡片 |
 | 历史会话与 Hook 监控 | Herdr / Claude / Codex | **9 大历史会话源**（新增 Antigravity、Pi、OpenCode、Gemini、Kimi、Copilot）+ **RPG Hook 监控** |
-| 交互式 `HELP!` 与草稿 | 仅单选提示弹窗 | **完整对话回复 + 贴图/选图 + 复制 Session ID + 进真身自动清除** + **未发送草稿追踪** |
+| 交互式 `HELP!` 与草稿 | 仅单选提示弹窗 | **完整对话回复 + 贴图/选图 + 复制 Session ID + 确认后 0ms 同步清除** + **未发送草稿追踪** |
 | 窗格管理与 HUD | 标准分屏 | **窗格就地折叠**（垂直兄弟缩放或透明同列占位）、**已完成流光提醒**、**悬浮 16-bit 缩放 HUD** |
 | 像素 Agent 与终端图标 | — | **21** 款 16×16 像素图标（19 款 CLI 厂商图标 + 2 款通用兜底图标，覆盖 SQUAD、窗格标题栏、会话与分析抽屉） |
 
@@ -275,7 +275,7 @@ herdr-app do layout.switch --name usagi-pixel
 | 点击顶栏右上角 **柱状图图标** | 打开 **USAGE CHRONICLE** 悬浮多 Agent 用量分析抽屉（KPI、趋势图、53 周热力图、请求/厂商/模型明细） |
 | 点击 `SQUAD` 的 **`×N`** 徽章或 **`Draft`** 行 | 跳转到有未发送草稿的终端，并对该标签下全部未发送窗格闪动旋转高亮边框 |
 | 点击 **`★ N done`** 徽章或流光完成行 | 跳转到刚完成的 Agent 并清除完成流光提醒 |
-| `Ctrl+Shift+H` 或红色 `HELP!` 标签 | 打开交互式 **讨伐任务板**（对话视图、多行回复、贴图/选图、复制 Session ID）；进入终端真身窗口自动清除 `HELP!` |
+| `Ctrl+Shift+H` 或红色 `HELP!` 标签 | 打开交互式 **讨伐任务板**（对话视图、多行回复、贴图/选图、复制 Session ID）；切窗未确认时保留 `HELP!`，确认后 0ms 自动清除并关闭 |
 | 点击窗格标题栏 **收起按钮** | 将窗格就地折叠为 28px 实时状态条（同列垂直缩放或使用透明占位面板），点击或跳转时自动展开 |
 | 将标签页重命名为 `乌萨奇` / `吉伊` / `小八` / `栗子馒头` … | 将该标签页固定为对应小队角色 |
 | `Ctrl+Shift+J` 或 `SQUAD` 羽毛笔图标 | 打开 **乌萨奇冒险日志**（任务、受击、测试、提问、战利品） |

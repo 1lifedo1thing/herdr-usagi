@@ -86,12 +86,4 @@ test("lib.js is byte-identical across all four party mods", () => {
   }
 });
 
-test("help-dismiss.js is byte-identical across all nine synced mods", () => {
-  const canonical = readFileSync(join(ROOT, "mods", "usagi-party", "help-dismiss.js"), "utf8");
-  for (const mod of ["usagi-help", "usagi-pane", "usagi-tabs", "usagi-spaces", "usagi-chronicle", "usagi-hooks", "usagi-agent-sessions", "usagi-session-tabs"]) {
-    const copy = readFileSync(join(ROOT, "mods", mod, "help-dismiss.js"), "utf8");
-    assert.equal(copy, canonical, `${mod}/help-dismiss.js drifted from usagi-party/help-dismiss.js`);
-  }
-});
-
 console.log(`all passed (${ok})`);

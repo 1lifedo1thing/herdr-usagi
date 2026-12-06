@@ -1,17 +1,43 @@
 // Usagi Agent Sessions: pixel-art session history list for mainstream AI CLIs inside the collapsible History sub-bar.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, terminals, agents, run, theme, appHome, home, shared, setShared, props, checking, window } from "herdr";
-import { FILTERS, formatShortAge, folderName, resumeArgv, filterAndGroup } from "./logic.js";
-import { DISMISSED_HELP_KEY, effectiveHelpStatus, markHelpDismissed } from "./help-dismiss.js";
+import { exec, terminals, agents, layout, run, theme, appHome, home, shared, setShared, props, checking, window } from "herdr";
+import { FILTERS, formatShortAge, folderName, resumeArgv, filterAndGroup, shouldAutoRefreshOnRender, resolveSessionsAfterAttempt } from "./logic.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const AGENT_ICON = (n) => `mods/usagi-chrome/icons/agents/${n}.svg`;
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
+
+function findBlock(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findBlock(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+const AGENT_ORDER = ["antigravity", "pi", "opencode", "gemini", "kimi", "copilot"];
 
 const META = {
   antigravity: { title: "Antigravity sessions", titleZh: "Antigravity 会话", logo: AGENT_ICON("antigravity"), emptyEn: "No Antigravity conversations found via `agy conversations list`.", emptyZh: "未通过 `agy conversations list` 发现会话。" },
@@ -53,13 +79,19 @@ export default class UsagiAgentSessions extends View {
     const rawAgent = props()?.agent ?? _props?.agent;
     this.agent = rawAgent in META ? rawAgent : "pi";
     this.sessions = null;
+    this.initialTried = false;
     this.loading = false;
     this.nodeBin = null;
     this.filter = savedFilter(this.agent);
     this.alive = true;
     if (checking()) return;
-    this.refresh(cx);
-    cx.timer.every(60000, (cx) => { if (this.alive) this.refresh(cx); });
+    const idx = Math.max(0, AGENT_ORDER.indexOf(this.agent));
+    cx.timer.after(300 + idx * 350, (cx) => {
+      if (this.alive && this.shouldPollInBackground()) this.refresh(cx);
+    });
+    cx.timer.every(60000 + idx * 450, (cx) => {
+      if (this.alive && this.shouldPollInBackground()) this.refresh(cx);
+    });
   }
 
   close() {
@@ -71,21 +103,37 @@ export default class UsagiAgentSessions extends View {
     return raw in META ? raw : (this.agent || "pi");
   }
 
-  refresh(cx) {
+  shouldPollInBackground() {
+    if (window()?.visible === false) return false;
+    const prefs = shared("usagi.prefs");
+    if (prefs?.historyMenu !== true) return false;
+    const key = `${this.agentKey()}Tab`;
+    if (prefs?.[key] === false) return false;
+    // Once initial badge counts are loaded, only re-poll every 60s when the History stack is actually active.
+    if (this.sessions !== null && findBlock(layout(), "sessions")?.active !== "sessions-history") return false;
+    return true;
+  }
+
+  refresh(cx, fromRender = false) {
     if (this.loading) return;
+    this.initialTried = true;
     this.loading = true;
-    cx.notify();
+    if (!fromRender) cx.notify();
     const agent = this.agentKey();
     cx.spawn(async (cx) => {
+      let loaded = null;
       try {
         this.nodeBin ??= await findNode();
         const script = `${appHome()}/mods/usagi-agent-sessions/list.mjs`;
         const r = await exec(this.nodeBin, ["--no-warnings", script, "--agent", agent], { timeout: 15000 });
         if (this.alive && r.code === 0 && r.stdout.trim()) {
           const parsed = JSON.parse(r.stdout);
-          if (Array.isArray(parsed.sessions)) this.sessions = parsed.sessions;
+          if (Array.isArray(parsed.sessions)) loaded = parsed.sessions;
         }
       } catch {}
+      if (this.alive) {
+        this.sessions = resolveSessionsAfterAttempt(this.sessions, loaded);
+      }
       this.loading = false;
       if (this.alive) cx.notify();
     });
@@ -100,14 +148,6 @@ export default class UsagiAgentSessions extends View {
   openSession(s, allTerms) {
     const existing = this.liveTerminalFor(s, allTerms);
     if (existing) {
-      if (!checking()) {
-        const ag = agents().find((a) => a.address === existing.address) ?? null;
-        const actSt = shared("usagi.activity")?.[existing.address]?.status ?? null;
-        if (ag?.status === "blocked" || existing.status === "blocked" || actSt === "blocked") {
-          const res = markHelpDismissed(shared(DISMISSED_HELP_KEY), existing.address, { agentEntry: ag, termEntry: existing });
-          if (res.changed) setShared(DISMISSED_HELP_KEY, res.dismissed);
-        }
-      }
       const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((e) => e?.terminal === existing.address);
       const inlineMap = shared("usagi.collapsedInline");
       const inlined = inlineMap && typeof inlineMap === "object" && Object.values(inlineMap).some((e) => e?.terminal === existing.address);
@@ -131,11 +171,22 @@ export default class UsagiAgentSessions extends View {
     const t = theme();
     const agent = this.agentKey();
     const meta = META[agent] ?? META.pi;
-    const zh = shared("usagi.prefs")?.lang === "zh-CN";
+    const prefs = shared("usagi.prefs");
+    const zh = prefs?.lang === "zh-CN";
+    const nf = Boolean(prefs?.normalFont);
+    if (shouldAutoRefreshOnRender({
+      checkingMode: checking(),
+      initialTried: this.initialTried,
+      loading: this.loading,
+      prefs,
+      agent,
+      sessionsActiveId: findBlock(layout(), "sessions")?.active ?? null,
+    })) {
+      this.refresh(cx, true);
+    }
     const now = Date.now();
     const allTerms = terminals();
     const liveAgents = new Map(agents().map((a) => [a.address, a]));
-    const disHelp = shared(DISMISSED_HELP_KEY) ?? {};
 
     const list = this.sessions ?? [];
     const openTerms = [];
@@ -154,7 +205,7 @@ export default class UsagiAgentSessions extends View {
     const head = h_flex().flex_none().w_full().h(24).px(7).gap(6).items_center()
       .border_b(1).border_color(alpha(t.border, "48"))
       .child(image(meta.logo).size(13).flex_none())
-      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", headTitle)).text_size(11).line_height(1.2).text_color(t.foreground).child(headTitle))
+      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", headTitle, nf)).text_size(11).line_height(1.2).text_color(t.foreground).child(headTitle))
       .child(div().id(`uas-ref-${agent}`).size(18).flex_none().flex().items_center().justify_center()
         .text_color(this.loading ? t.accent : t.dim).cursor_pointer()
         .hover((s) => s.text_color(t.accent).bg(t.hover))
@@ -170,7 +221,7 @@ export default class UsagiAgentSessions extends View {
         return h_flex().id(`uas-f-${agent}-${f.id}`).h(16).px(5).gap(3).items_center().cursor_pointer()
           .border(1).border_color(on ? t.accent : alpha(t.border, "00"))
           .bg(on ? alpha(t.accent, "20") : alpha(t.background, "00"))
-          .font_family(uiFont("Galmuri9", fLabel)).text_size(9.5).line_height(1.2).text_color(on ? t.foreground : t.dim)
+          .font_family(uiFont("Galmuri9", fLabel, nf)).text_size(9.5).line_height(1.2).text_color(on ? t.foreground : t.dim)
           .hover((s) => s.text_color(t.foreground).bg(t.hover))
           .on_click((_e, cx) => {
             this.filter = f.id;
@@ -184,19 +235,18 @@ export default class UsagiAgentSessions extends View {
     const inner = v_flex().w_full().px(5).py(4).gap(2);
     if (this.sessions === null) {
       const msg = zh ? "正在读取会话…" : "Loading sessions…";
-      inner.child(div().p(8).font_family(uiFont("Galmuri9", msg)).text_size(10).line_height(1.2).text_color(t.dim).child(msg));
+      inner.child(div().p(8).font_family(uiFont("Galmuri9", msg, nf)).text_size(10).line_height(1.2).text_color(t.dim).child(msg));
     } else if (!groups.length) {
       const msg = zh ? meta.emptyZh : meta.emptyEn;
-      inner.child(div().p(8).font_family(uiFont("Galmuri9", msg)).text_size(10).line_height(1.25).text_color(t.dim).child(msg));
+      inner.child(div().p(8).font_family(uiFont("Galmuri9", msg, nf)).text_size(10).line_height(1.25).text_color(t.dim).child(msg));
     } else {
       for (const [grpName, items] of groups) {
         const grpLabel = zh ? (GROUP_ZH[grpName] ?? grpName) : grpName;
-        inner.child(div().px(4).pt(4).pb(2).font_family(uiFont("Galmuri9", grpLabel)).text_size(9.5).line_height(1.2).text_color(t.dim).child(grpLabel));
+        inner.child(div().px(4).pt(4).pb(2).font_family(uiFont("Galmuri9", grpLabel, nf)).text_size(9.5).line_height(1.2).text_color(t.dim).child(grpLabel));
         for (const s of items) {
           const term = this.liveTerminalFor(s, allTerms);
           const ag = term ? liveAgents.get(term.address) : null;
-          const rawSt = ag?.status ?? (term ? "idle" : null);
-          const st = term ? effectiveHelpStatus(rawSt, term.address, disHelp, ag, term) : rawSt;
+          const st = ag?.status ?? (term ? "idle" : null);
           const tip = [
             s.title,
             s.cwd ? `${zh ? "目录" : "Folder"}: ${s.cwd}` : null,
@@ -214,9 +264,9 @@ export default class UsagiAgentSessions extends View {
             .when(Boolean(st), (el) => el.child(
               div().size(6).flex_none().bg(st === "working" ? t.working : st === "blocked" ? t.blocked : st === "done" ? t.done : t.accent),
             ))
-            .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", s.title)).text_size(11.5).line_height(1.2).text_color(term ? t.foreground : t.muted).child(s.title))
-            .child(div().flex_none().font_family(uiFont("Galmuri9", dirLabel)).text_size(9).line_height(1.2).text_color(t.dim).child(dirLabel))
-            .child(div().w(24).flex_none().text_right().font_family(uiFont("Galmuri9", ageLabel)).text_size(9).line_height(1.2).text_color(t.dim).child(ageLabel)));
+            .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", s.title, nf)).text_size(11.5).line_height(1.2).text_color(term ? t.foreground : t.muted).child(s.title))
+            .child(div().flex_none().font_family(uiFont("Galmuri9", dirLabel, nf)).text_size(9).line_height(1.2).text_color(t.dim).child(dirLabel))
+            .child(div().w(24).flex_none().text_right().font_family(uiFont("Galmuri9", ageLabel, nf)).text_size(9).line_height(1.2).text_color(t.dim).child(ageLabel)));
         }
       }
     }

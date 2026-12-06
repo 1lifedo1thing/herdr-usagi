@@ -5,9 +5,16 @@ import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, spaces, terminals, appHome, home, exec, readTextFile, run, theme, settings, shared, setShared, props, openOverlay, closeOverlay, checking, window } from "herdr";
 import { ROSTER, character, charName, protagonistOf, facePath, agentKey, isAgentPane, alpha } from "./lib.js";
-import { DISMISSED_HELP_KEY, isHelpDismissed, markHelpDismissed } from "./help-dismiss.js";
 
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
 const PY = () => (platform() === "windows" ? "python" : "python3");
 const STORE = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
   : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
@@ -15,9 +22,17 @@ const STORE = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-se
 const SCRIPT = () => `${appHome()}/mods/usagi-chronicle/chronicle.py`;
 const JOURNAL = () => `${STORE()}/journal.jsonl`;
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 const EVERY = 6000;
 const IDLE_CHECK_MS = 30000;
 const SHOWN = 400;
@@ -163,9 +178,15 @@ export default class UsagiChronicle extends View {
 
   tick(cx) {
     if (this.running) return;
-    const terms = this.termsNow();
     const now = Date.now();
-    // Skip spawning python3 + ioreg every 4s when zero Claude/Codex agents exist (run at most every 30s for away-report).
+    if (window()?.visible === false) {
+      if (this.lastHiddenAt && now - this.lastHiddenAt < IDLE_CHECK_MS) return;
+      this.lastHiddenAt = now;
+    } else {
+      this.lastHiddenAt = 0;
+    }
+    const terms = this.termsNow();
+    // Skip spawning python3 + ioreg every 6s when zero Claude/Codex agents exist (run at most every 30s for away-report).
     if (!Object.keys(terms).length) {
       if (this.lastEmptyAt && now - this.lastEmptyAt < IDLE_CHECK_MS) return;
       this.lastEmptyAt = now;
@@ -216,15 +237,6 @@ export default class UsagiChronicle extends View {
   go(e) {
     if (e.kind === "loot" && e.path) return openFile(e.path);
     if (!e.t) return;
-    if (!checking()) {
-      const ag = agents().find((a) => a.address === e.t) ?? null;
-      const tm = terminals().find((x) => x?.address === e.t && x.state !== "exited") ?? null;
-      const actSt = shared("usagi.activity")?.[e.t]?.status ?? null;
-      if (ag?.status === "blocked" || tm?.status === "blocked" || actSt === "blocked") {
-        const res = markHelpDismissed(shared(DISMISSED_HELP_KEY), e.t, { agentEntry: ag, termEntry: tm });
-        if (res.changed) setShared(DISMISSED_HELP_KEY, res.dismissed);
-      }
-    }
     const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((x) => x?.terminal === e.t);
     const inlineMap = shared("usagi.collapsedInline");
     const isInline = Boolean(inlineMap && typeof inlineMap === "object" && Object.values(inlineMap).some((x) => x?.terminal === e.t));
@@ -325,16 +337,14 @@ export default class UsagiChronicle extends View {
     const count = (f) => ev.filter(f).length;
     const quests = count((e) => e.kind === "done");
     const asks = count((e) => e.kind === "question");
-    const disHelp = shared(DISMISSED_HELP_KEY) ?? {};
     const liveTerms = new Map(terminals().filter((x) => x?.address && x.state !== "exited").map((x) => [x.address, x]));
     const allAgents = agents();
     const dockedBlocked = (Array.isArray(shared("usagi.collapsedDocked")) ? shared("usagi.collapsedDocked") : [])
       .filter((dk) => dk?.terminal
         && liveTerms.get(dk.terminal)?.status === "blocked"
-        && !allAgents.some((a) => a.address === dk.terminal)
-        && !isHelpDismissed(dk.terminal, disHelp, null, liveTerms.get(dk.terminal) ?? null));
+        && !allAgents.some((a) => a.address === dk.terminal));
     const helpNow = [
-      ...allAgents.filter((a) => a.status === "blocked" && !isHelpDismissed(a.address, disHelp, a, liveTerms.get(a.address) ?? null)),
+      ...allAgents.filter((a) => a.status === "blocked"),
       ...dockedBlocked,
     ];
     const trouble = count((e) => e.kind === "rage" || e.kind === "fail" || (e.kind === "tests" && !e.ok));

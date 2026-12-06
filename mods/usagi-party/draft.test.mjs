@@ -14,6 +14,8 @@ import {
   nextFocusedProbeDelayMs,
   shouldAcceptDraftProbe,
   mergeDraftResultsWithSeq,
+  idleAgentScanSig,
+  shouldScanIdleAgent,
 } from "./draft.js";
 
 let ok = 0;
@@ -226,6 +228,68 @@ test("adaptive focused probe backoff and monotonic sequence guard prevent stale 
   assert.equal(res.appliedSeqByAddr.t1, 6);
   assert.equal(res.appliedSeqByAddr.t2, 5);
   assert.equal(res.appliedSeqByAddr.tDead, undefined, "dead terminals pruned from sequence map");
+});
+
+test("summarizeDrafts strips volatile draft text so typing keystrokes never trigger setShared broadcast storms", () => {
+  const s1 = summarizeDrafts({
+    t1: { text: "f", preview: "f", space: "spA", spaceName: "App", tab: "tb1", tabName: "Claude", at: 100 },
+  });
+  const s2 = summarizeDrafts({
+    t1: { text: "fix claude cli lag", preview: "fix claude cli lag", space: "spA", spaceName: "App", tab: "tb1", tabName: "Claude", at: 450 },
+  });
+  assert.equal(JSON.stringify(s1), JSON.stringify(s2), "typing additional characters must keep shared summary JSON identical");
+  assert.equal(s1.byTerminal.t1?.text, undefined);
+  assert.equal(s1.byTerminal.t1?.preview, undefined);
+  assert.equal(s1.byTerminal.t1?.hasDraft, true);
+
+  // Normalized summary entries must still carry forward cleanly across mergeDraftResultsWithSeq, mergeCarriedDrafts, and applySingleDraftUpdate!
+  const carried = mergeCarriedDrafts(s1.byTerminal, new Set(), {}, new Set(["t1"]));
+  assert.equal(summarizeDrafts(carried).total, 1);
+
+  const seqMerged = mergeDraftResultsWithSeq({
+    prevByTerminal: s1.byTerminal,
+    scannedAddrs: new Set(),
+    scannedDrafts: {},
+    liveAddrs: new Set(["t1"]),
+    probeSeq: 10,
+    appliedSeqByAddr: {},
+  });
+  assert.equal(summarizeDrafts(seqMerged.merged).total, 1);
+
+  const cleared = applySingleDraftUpdate(s1.byTerminal, "t1", null);
+  assert.equal(summarizeDrafts(cleared).total, 0);
+});
+
+test("focused probe cadence avoids sub-second fork storms and shouldScanIdleAgent skips unchanged idle terminals", () => {
+  assert.ok(FAST_PROBE_ACTIVE_MS >= 2000, "focused probe must not fork multiple times per second while typing");
+  assert.ok(FAST_PROBE_IDLE_MS >= 5000, "idle focused probe must relax to >=5s");
+  assert.equal(typeof shouldScanIdleAgent, "function");
+
+  const sigs = {};
+  const idleAgent = { address: "t1", status: "idle", seq: 4, space: "spA", space_name: "App", tab: "tb1", tab_name: "Claude" };
+  assert.equal(shouldScanIdleAgent(idleAgent, sigs), true, "first scan required");
+  sigs.t1 = idleAgentScanSig(idleAgent);
+  assert.equal(shouldScanIdleAgent(idleAgent, sigs), false, "unchanged idle:seq:location skipped");
+  assert.equal(shouldScanIdleAgent({ ...idleAgent, seq: 5 }, sigs), true, "seq bump triggers scan");
+  assert.equal(shouldScanIdleAgent({ ...idleAgent, status: "done" }, sigs), true, "status flip triggers scan");
+  assert.equal(shouldScanIdleAgent({ ...idleAgent, space: "spB", space_name: "Docs" }, sigs), true, "moving tab to another space triggers scan");
+  assert.equal(shouldScanIdleAgent({ ...idleAgent, tab: "tb2", tab_name: "Renamed" }, sigs), true, "moving/renaming tab triggers scan");
+
+  // Even when unfocused/unscanned, carried-forward draft entries refresh live space/tab metadata when liveMetaByAddr is passed.
+  const movedMerge = mergeDraftResultsWithSeq({
+    prevByTerminal: { t1: { hasDraft: true, space: "spA", spaceName: "App", tab: "tb1", tabName: "Claude" } },
+    scannedAddrs: new Set(),
+    scannedDrafts: {},
+    liveAddrs: new Set(["t1"]),
+    probeSeq: 12,
+    appliedSeqByAddr: {},
+    liveMetaByAddr: new Map([["t1", { space: "spB", space_name: "Docs", tab: "tb2", tab_name: "Renamed" }]]),
+  });
+  const movedSummary = summarizeDrafts(movedMerge.merged);
+  assert.deepEqual(movedSummary.bySpace, { spB: ["t1"] });
+  assert.deepEqual(movedSummary.byTab, { tb2: ["t1"] });
+  assert.equal(movedSummary.byTerminal.t1.spaceName, "Docs");
+  assert.equal(movedSummary.byTerminal.t1.tabName, "Renamed");
 });
 
 console.log(`all passed (${ok})`);

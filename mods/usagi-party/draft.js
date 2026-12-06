@@ -135,6 +135,8 @@ export function detectUnsentDraft(screenText, status = null) {
   return null;
 }
 
+const hasDraftContent = (info) => Boolean(info && (info.hasDraft === true || (typeof info.text === "string" && info.text.length > 0)));
+
 /**
  * Carry forward previously detected drafts for still-live terminals that were intentionally skipped
  * on this tick (e.g. when the Herdr window is unfocused so idle polling pauses), while replacing
@@ -145,22 +147,32 @@ export function mergeCarriedDrafts(prevByTerminal, scannedAddrs, scannedDrafts, 
   const scanned = scannedAddrs instanceof Set ? scannedAddrs : new Set(scannedAddrs ?? []);
   const live = liveAddrs instanceof Set ? liveAddrs : new Set(liveAddrs ?? []);
   for (const [addr, info] of Object.entries(prevByTerminal ?? {})) {
-    if (!info || !info.text) continue;
+    if (!hasDraftContent(info)) continue;
     if (!live.has(addr)) continue;
     if (!scanned.has(addr)) merged[addr] = info;
   }
   return merged;
 }
 
-/** Aggregate per-terminal drafts into lookup maps by terminal, tab, and space. */
+/**
+ * Aggregate per-terminal drafts into lookup maps by terminal, tab, and space.
+ * Strips volatile per-keystroke text/preview/timestamps so typing additional characters in an
+ * already-flagged terminal keeps `JSON.stringify(summary)` invariant and avoids 20-mod `setShared` storms.
+ */
 export function summarizeDrafts(byTerminal) {
   const clean = {};
   const byTab = {};
   const bySpace = {};
   let total = 0;
   for (const [addr, info] of Object.entries(byTerminal ?? {})) {
-    if (!info || !info.text) continue;
-    clean[addr] = info;
+    if (!hasDraftContent(info)) continue;
+    clean[addr] = {
+      hasDraft: true,
+      space: info.space ?? null,
+      spaceName: info.spaceName ?? null,
+      tab: info.tab ?? null,
+      tabName: info.tabName ?? null,
+    };
     total++;
     if (info.tab) {
       byTab[info.tab] ??= [];
@@ -230,7 +242,7 @@ export function shouldExpandSquadCard(status, { hasHook = false, hasQuestion = f
 /** Update or remove a single terminal's draft entry without disturbing other live terminals. */
 export function applySingleDraftUpdate(prevByTerminal, addr, nextEntry) {
   const merged = { ...(prevByTerminal ?? {}) };
-  if (nextEntry && nextEntry.text) merged[addr] = nextEntry;
+  if (hasDraftContent(nextEntry)) merged[addr] = nextEntry;
   else delete merged[addr];
   return merged;
 }
@@ -244,19 +256,28 @@ export function pruneFlashTargets(flash, byTerminal) {
   return { ...flash, terminals: kept };
 }
 
-export const FAST_PROBE_ACTIVE_MS = 300;
-export const FAST_PROBE_IDLE_MS = 800;
-export const FAST_PROBE_BACKOFF_STREAK = 15;
+export const FAST_PROBE_ACTIVE_MS = 2500;
+export const FAST_PROBE_IDLE_MS = 6000;
+export const FAST_PROBE_BACKOFF_STREAK = 2;
 
 /**
- * Adaptive polling interval for the focused agent terminal:
- * stays snappy (300ms) while the user is actively typing/switching, and relaxes to 800ms
- * after ~4.5s of unchanged screen output to keep idle CPU negligible.
+ * Gentle background polling interval for the focused agent terminal:
+ * reactive 0ms/120ms triggers handle focus switches and send/status flips immediately, while
+ * settle polling runs at 2.5s (relaxing to 6s after 2 unchanged checks) so typing never hits fork() lock storms.
  */
 export function nextFocusedProbeDelayMs(unchangedStreak = 0) {
   return Number(unchangedStreak) >= FAST_PROBE_BACKOFF_STREAK
     ? FAST_PROBE_IDLE_MS
     : FAST_PROBE_ACTIVE_MS;
+}
+
+export const idleAgentScanSig = (agent) =>
+  `${agent?.status ?? ""}:${agent?.seq ?? 0}:${agent?.space ?? ""}:${agent?.space_name ?? ""}:${agent?.tab ?? ""}:${agent?.tab_name ?? ""}`;
+
+/** Skip re-spawning `hc read` for unfocused idle/done agents whose status, sequence, and location have not changed. */
+export function shouldScanIdleAgent(agent, scannedSigByAddr) {
+  if (!agent?.address) return false;
+  return scannedSigByAddr?.[agent.address] !== idleAgentScanSig(agent);
 }
 
 /** Monotonic probe sequence check so a slower full watch() never clobbers a newer fast probe. */
@@ -267,7 +288,7 @@ export function shouldAcceptDraftProbe(probeSeq, lastAppliedSeq = 0) {
 /**
  * Merge scanned drafts with monotonic per-terminal sequence protection:
  * - Preserves newer fast-probe results when a slower full watch() finishes later.
- * - Carries forward live unscanned terminals (e.g. unfocused window skip).
+ * - Carries forward live unscanned terminals (refreshing live space/tab metadata when `liveMetaByAddr` is supplied).
  * - Prunes closed terminals from both drafts and appliedSeqByAddr.
  */
 export function mergeDraftResultsWithSeq({
@@ -277,11 +298,13 @@ export function mergeDraftResultsWithSeq({
   liveAddrs,
   probeSeq,
   appliedSeqByAddr,
+  liveMetaByAddr = null,
 }) {
   const prev = prevByTerminal ?? {};
   const scanned = scannedAddrs instanceof Set ? scannedAddrs : new Set(scannedAddrs ?? []);
   const live = liveAddrs instanceof Set ? liveAddrs : new Set(liveAddrs ?? []);
   const seqMap = appliedSeqByAddr && typeof appliedSeqByAddr === "object" ? { ...appliedSeqByAddr } : {};
+  const getMeta = (addr) => (liveMetaByAddr instanceof Map ? liveMetaByAddr.get(addr) : liveMetaByAddr?.[addr]) ?? null;
   const merged = {};
 
   for (const addr of Object.keys(seqMap)) {
@@ -292,9 +315,18 @@ export function mergeDraftResultsWithSeq({
     if (scanned.has(addr) && shouldAcceptDraftProbe(probeSeq, seqMap[addr])) {
       seqMap[addr] = probeSeq;
       const hit = scannedDrafts?.[addr];
-      if (hit && hit.text) merged[addr] = hit;
-    } else if (prev[addr] && prev[addr].text) {
-      merged[addr] = prev[addr];
+      if (hasDraftContent(hit)) merged[addr] = hit;
+    } else if (hasDraftContent(prev[addr])) {
+      const meta = getMeta(addr);
+      merged[addr] = meta
+        ? {
+          ...prev[addr],
+          space: meta.space ?? prev[addr].space ?? null,
+          spaceName: meta.space_name ?? meta.spaceName ?? prev[addr].spaceName ?? null,
+          tab: meta.tab ?? prev[addr].tab ?? null,
+          tabName: meta.tab_name ?? meta.tabName ?? prev[addr].tabName ?? null,
+        }
+        : prev[addr];
     }
   }
   return { merged, appliedSeqByAddr: seqMap };

@@ -7,16 +7,31 @@
 import * as fs from "fs/promises";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, terminals, spaces, layout, theme, run, shared, props, home, knownAgents, checking, window } from "herdr";
-import { DISMISSED_HELP_KEY, effectiveHelpStatus } from "./help-dismiss.js";
+import { agents, spaces, layout, theme, run, shared, props, home, knownAgents, checking, window } from "herdr";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const AGENT_ICON = (n) => `mods/usagi-chrome/icons/agents/${n}.svg`;
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 
 const TOP_PANELS = {
   "sessions-quota": { kind: "quota", prefKey: "quotaPanel", labelEn: "Quota", labelZh: "额度", aboutEn: "Official plan usage limits", aboutZh: "官方/合法渠道额度监控", svg: ICON("quota") },
@@ -60,35 +75,23 @@ function findNode(node, test) {
   return null;
 }
 
-const narrow = () => (findNode(layout(), (n) => n.id === "sidebar")?.size?.px ?? Infinity) < 160;
-
-function mainStack() {
+function mainStack(root = layout()) {
   const named = props()?.stack;
-  return findNode(layout(), (n) => n.type === "stack" && (typeof named === "string" ? n.id === named : n.id === "sessions"));
+  return findNode(root, (n) => n.type === "stack" && (typeof named === "string" ? n.id === named : n.id === "sessions"));
 }
 
-function historyStack() {
-  return findNode(layout(), (n) => n.type === "stack" && n.id === "sessions-history");
+function historyStack(root = layout()) {
+  return findNode(root, (n) => n.type === "stack" && n.id === "sessions-history");
 }
 
 function effectiveLiveAgents() {
-  const list = agents();
-  const disHelp = shared(DISMISSED_HELP_KEY);
-  const hasDis = Boolean(disHelp && typeof disHelp === "object" && Object.keys(disHelp).length > 0);
-  const termByAddr = hasDis && list.some((a) => a.status === "blocked")
-    ? new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]))
-    : null;
-  return new Map(list.map((a) => {
-    if (!hasDis || a.status !== "blocked") return [a.address, a];
-    const eff = effectiveHelpStatus(a.status, a.address, disHelp, a, termByAddr?.get(a.address) ?? null);
-    return [a.address, eff === a.status ? a : { ...a, status: eff }];
-  }));
+  return new Map(agents().map((a) => [a.address, a]));
 }
 
-function countsForKind(kind, live) {
+function countsForKind(kind, live, prefs = null) {
   if (kind === "quota") {
     const q = shared("usagi.quota.summary");
-    const prefMode = shared("usagi.prefs")?.quotaDisplayMode === "used" ? "used" : "remaining";
+    const prefMode = (prefs ?? shared("usagi.prefs"))?.quotaDisplayMode === "used" ? "used" : "remaining";
     const mode = q?.mode ?? prefMode;
     const displayPct = q?.displayPct != null
       ? q.displayPct
@@ -209,16 +212,17 @@ export default class UsagiSessionTabs extends View {
     const live = effectiveLiveAgents();
     const here = spaces().find((s) => s.active)?.id;
     const zh = prefs.lang === "zh-CN";
+    const nf = Boolean(prefs.normalFont);
     const names = (list) => list.slice(0, 3).map((a) => `${a.tab_name || a.address}${a.space && a.space !== here ? ` (${a.space_name})` : ""}`).join(", ") + (list.length > 3 ? ` +${list.length - 3}` : "");
     const iconOf = (tab, size) => (tab.svg ? svg(tab.svg).size(size).flex_none().text_color(t.accent) : image(tab.image).w(size).h(size).flex_none());
-    const items = tabs.map((tab) => ({ tab, c: countsForKind(tab.kind, live), on: tab.child === active }));
+    const items = tabs.map((tab) => ({ tab, c: countsForKind(tab.kind, live, prefs), on: tab.child === active }));
 
     const badges = (c) => [
       c.blocked.length ? div().flex_none().h(13).min_w(13).px(2).flex().items_center().justify_center().bg(t.blocked)
-        .text_color(t.accent_foreground).font_family(uiFont("Galmuri9", "1")).text_size(9).line_height(1.15).child(String(c.blocked.length)) : null,
-      c.working.length ? h_flex().flex_none().gap(1).items_center().text_color(t.working).font_family(uiFont("Galmuri9", "1")).text_size(9).line_height(1.15)
-        .child(div().frames(["◐", "◓", "◑", "◒"], 500)).child(String(c.working.length)) : null,
-      c.done.length ? h_flex().flex_none().gap(1).items_center().text_color(t.done).font_family(uiFont("Galmuri9", "1")).text_size(9).line_height(1.15)
+        .text_color(t.accent_foreground).font_family(uiFont("Galmuri9", "1", nf)).text_size(9).line_height(1.15).child(String(c.blocked.length)) : null,
+      c.working.length ? h_flex().flex_none().gap(1).items_center().text_color(t.working).font_family(uiFont("Galmuri9", "1", nf)).text_size(9).line_height(1.15)
+        .child(div().frames(["◐", "◓", "◑", "◒"], 800)).child(String(c.working.length)) : null,
+      c.done.length ? h_flex().flex_none().gap(1).items_center().text_color(t.done).font_family(uiFont("Galmuri9", "1", nf)).text_size(9).line_height(1.15)
         .child("★").child(String(c.done.length)) : null,
     ].filter(Boolean);
 
@@ -253,7 +257,7 @@ export default class UsagiSessionTabs extends View {
           .tooltip(tip)
           .on_click(() => { if (tab.child !== active) run("layout.select", { stack: stack.id, child: tab.child }); })
           .child(iconOf(tab, 12))
-          .when(labelled(x), (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", tab.label)).text_size(10).line_height(1.15).child(tab.label)))
+          .when(labelled(x), (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", tab.label, nf)).text_size(10).line_height(1.15).child(tab.label)))
           .when(labelled(x), (el) => el.children(badges(c)))
           .when(!labelled(x) && Boolean(pip), (el) => el.child(div().absolute().top(1).right(1).size(4).bg(pip)));
       }));
@@ -264,9 +268,11 @@ export default class UsagiSessionTabs extends View {
     const prefs = shared("usagi.prefs") ?? {};
     if (props()?.sub) return this.renderSub(t, prefs);
 
-    const stack = mainStack();
+    const root = layout();
+    const stack = mainStack(root);
     if (!stack) return div().size_full();
     const zh = prefs.lang === "zh-CN";
+    const nf = Boolean(prefs.normalFont);
     const showFold = prefs.historyFoldButton !== false;
     const isEnabled = (meta) => {
       if (meta.prefKey === "historyMenu") return prefs.historyMenu === true;
@@ -288,10 +294,11 @@ export default class UsagiSessionTabs extends View {
     if (active && stack.active !== active && !tabs.some((x) => x.child === stack.active) && !hasActiveSessionRequest()) {
       run("layout.select", { stack: stack.id, child: active });
     }
-    this.forward(stack, historyStack(), cx);
+    this.forward(stack, historyStack(root), cx);
 
     const live = effectiveLiveAgents();
-    const rail = narrow();
+    const sideW = findNode(root, (n) => n.id === "sidebar")?.size?.px;
+    const rail = (sideW ?? Infinity) < 160;
     const folded = typeof stack.size?.px === "number" && stack.size.px <= 44;
     const restoreWeight = () => {
       try {
@@ -315,7 +322,7 @@ export default class UsagiSessionTabs extends View {
     };
 
     const iconOf = (tab, size) => svg(tab.svg).size(size).flex_none().text_color(tab.kind === "hooks" ? "#ffd35a" : t.accent);
-    const items = tabs.map((tab) => ({ tab, c: countsForKind(tab.kind, live), on: tab.child === active }));
+    const items = tabs.map((tab) => ({ tab, c: countsForKind(tab.kind, live, prefs), on: tab.child === active }));
 
     if (rail) {
       return h_flex().id("st-root").size_full().px(1).gap(1).items_center()
@@ -339,14 +346,14 @@ export default class UsagiSessionTabs extends View {
           ? (c.maxPct <= 10 ? t.blocked : c.maxPct <= 30 ? t.working : t.done)
           : (c.maxPct >= 90 ? t.blocked : c.maxPct >= 70 ? t.working : t.muted);
         const pctStr = `${Math.round(c.maxPct)}%`;
-        return [div().flex_none().font_family(uiFont("Galmuri9", pctStr)).text_size(9).line_height(1.15).text_color(color).child(pctStr)];
+        return [div().flex_none().font_family(uiFont("Galmuri9", pctStr, nf)).text_size(9).line_height(1.15).text_color(color).child(pctStr)];
       }
       return [
         c.blocked.length ? div().flex_none().h(14).min_w(14).px(3).flex().items_center().justify_center().bg(t.blocked)
-          .text_color(t.accent_foreground).font_family(uiFont("Galmuri9", "1")).text_size(10).line_height(1.15).child(String(c.blocked.length)) : null,
-        c.working.length ? h_flex().flex_none().gap(1).items_center().text_color(t.working).font_family(uiFont("Galmuri9", "1")).text_size(10).line_height(1.15)
-          .child(div().frames(["◐", "◓", "◑", "◒"], 500)).child(String(c.working.length)) : null,
-        c.done.length ? h_flex().flex_none().gap(1).items_center().text_color(t.done).font_family(uiFont("Galmuri9", "1")).text_size(10).line_height(1.15)
+          .text_color(t.accent_foreground).font_family(uiFont("Galmuri9", "1", nf)).text_size(10).line_height(1.15).child(String(c.blocked.length)) : null,
+        c.working.length ? h_flex().flex_none().gap(1).items_center().text_color(t.working).font_family(uiFont("Galmuri9", "1", nf)).text_size(10).line_height(1.15)
+          .child(div().frames(["◐", "◓", "◑", "◒"], 800)).child(String(c.working.length)) : null,
+        c.done.length ? h_flex().flex_none().gap(1).items_center().text_color(t.done).font_family(uiFont("Galmuri9", "1", nf)).text_size(10).line_height(1.15)
           .child("★").child(String(c.done.length)) : null,
       ].filter(Boolean);
     };
@@ -370,7 +377,7 @@ export default class UsagiSessionTabs extends View {
         + (c.working.length ? 16 + digits(c.working.length) : 0)
         + (c.done.length ? 16 + digits(c.done.length) : 0);
     };
-    const panelW = this.width ?? ((findNode(layout(), (n) => n.id === "sidebar")?.size?.px ?? 292) - 4);
+    const panelW = this.width ?? ((sideW ?? 292) - 4);
     const room = panelW - 12 - (showFold ? 26 : 0) - 4 * Math.max(0, items.length - 1);
     const calcW = (labelFn, showCursor, padX) => items.reduce((sum, x) => {
       const hasL = labelFn(x);
@@ -411,12 +418,12 @@ export default class UsagiSessionTabs extends View {
           .on_click(() => select(tab))
           .when(showCursor && on && !folded, (el) => el.child(svg(ICON("cursor")).size(8).flex_none().text_color(t.accent)))
           .child(iconOf(tab, 11))
-          .when(showL, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri11", tab.label)).text_size(11).line_height(1.15).child(tab.label)))
+          .when(showL, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri11", tab.label, nf)).text_size(11).line_height(1.15).child(tab.label)))
           .when(showL && isHistory, (el) => el.child(svg(ICON(on && !folded ? "chevron-down" : "chevron-right")).size(8).flex_none().text_color(on ? t.accent : t.dim)))
           .when(showL, (el) => el.children(badges(tab, c)))
           .when(!showL && Boolean(pip), (el) => el.child(div().absolute().top(1).right(1).size(4).bg(pip)));
       }))
-      .when(items.length === 0, (el) => el.child(div().id("st-empty").font_family(uiFont("Galmuri9", emptyLabel)).text_size(10).line_height(1.2).text_color(t.dim).child(emptyLabel)))
+      .when(items.length === 0, (el) => el.child(div().id("st-empty").font_family(uiFont("Galmuri9", emptyLabel, nf)).text_size(10).line_height(1.2).text_color(t.dim).child(emptyLabel)))
       .child(div().flex_1().min_w(0))
       .when(showFold, (el) => el.child(
         div().id("st-fold").size(22).flex_none().flex().items_center().justify_center()

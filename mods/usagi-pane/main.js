@@ -8,8 +8,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { panes, agents, props, run, theme, home, appHome, terminals, shared, setShared, settings, hc, exec, checking, focused, spaces, layout, openOverlay, readTextFile, nextCommand, window } from "herdr";
-import { animFor, battleLine, partyFor, isAgentPane, launched, modelName, ART, alpha, mix, actingLabel, LEGACY_SCENES, character, charName, protagonistOf, facePath, agentKey, layerFile, layered } from "./lib.js";
-import { DISMISSED_HELP_KEY, effectiveHelpStatus, markHelpDismissed, reconcileDismissedHelp } from "./help-dismiss.js";
+import { battleLine, partyFor, isAgentPane, launched, modelName, ART, alpha, mix, actingLabel, LEGACY_SCENES, character, charName, protagonistOf, facePath, agentKey, layerFile, layered } from "./lib.js";
 import { STAGE } from "./stage.js";
 import { plan, glyphs, isNight, hash, MAX_PARTY, SLOT_MS } from "./plan.js";
 import { agentIconFor } from "./agent-icons.js";
@@ -40,21 +39,42 @@ import {
 } from "./collapse.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
 const PY = () => (platform() === "windows" ? "python" : "python3");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 const Z = ART.scale;
 const STAGE_H = STAGE.height * Z;
 const GLYPH_H = STAGE.glyphHeight * Z;
 const LOG_W = 300;
 const KIND_MS = 5 * 60 * 1000;
 const REPLAN_MS = 60 * 1000;
-const STAGE_BATTLE_MS = 260;
+const STAGE_BATTLE_MS = 400;
 const STAGE_CAMP_MS = 800;
-const ORBIT_ACTIVE_MS = 320;
-const ORBIT_IDLE_MS = 640;
+const ORBIT_ACTIVE_MS = 400;
+const ORBIT_IDLE_MS = 800;
+const nextQuantumDelay = (q = STAGE_BATTLE_MS) => {
+  const rem = Date.now() % q;
+  const d = q - rem;
+  return d < 25 ? d + q : d;
+};
 
 function folder(cwd) {
   if (!cwd) return "";
@@ -148,9 +168,9 @@ function buildSparsePlan(sc) {
   };
 }
 
-function drawStaticGlyph(el, family, glyph, isText, color, size) {
+function drawStaticGlyph(el, family, glyph, isText, color, size, nf = undefined) {
   if (isText) {
-    return el.font_family(uiFont(family || "Galmuri9", glyph)).text_size(size * Z).text_color(color ?? "#ffd35a").font_semibold().child(glyph);
+    return el.font_family(uiFont(family || "Galmuri9", glyph, nf)).text_size(size * Z).text_color(color ?? "#ffd35a").font_semibold().child(glyph);
   }
   const isMacDot = platform() === "macos" && family?.startsWith("UsagiDot");
   if (!isMacDot) {
@@ -163,7 +183,7 @@ function drawStaticGlyph(el, family, glyph, isText, color, size) {
   );
 }
 
-function renderCutin(c, W, t) {
+function renderCutin(c, W, t, nf = undefined) {
   if (!c) return null;
   return h_flex().id("stage-hook-cutin").absolute().left(10).top(14).max_w(Math.max(220, W * Z - 20)).h(44).px(8).gap(8).items_center()
     .bg(c.bg).border(2).border_color(c.color).cursor_pointer().hover((s) => s.bg(alpha(c.color, "28")))
@@ -175,10 +195,10 @@ function renderCutin(c, W, t) {
       .child(image(c.face).size(26)))
     .child(v_flex().flex_1().min_w(0).gap(1).overflow_hidden()
       .child(h_flex().w_full().min_w(0).gap(5).items_center()
-        .child(div().flex_none().px(4).h(13).flex().items_center().bg(c.color).text_color("#141020").font_family(uiFont("Galmuri9", c.badge)).text_size(9).line_height(1.15).child(c.badge))
-        .child(div().flex_none().font_family(uiFont("Galmuri9", c.chName)).text_size(10).line_height(1.15).text_color(c.chColor).child(c.chName))
-        .when(Boolean(c.where), (el) => el.child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", c.where)).text_size(9).line_height(1.15).text_color(t.muted).child(`(${c.where})`))))
-      .child(div().w_full().min_w(0).truncate().font_family(uiFont("Galmuri9", c.text)).text_size(10).line_height(1.15).text_color(c.color).child(c.text)));
+        .child(div().flex_none().px(4).h(13).flex().items_center().bg(c.color).text_color("#141020").font_family(uiFont("Galmuri9", c.badge, nf)).text_size(9).line_height(1.15).child(c.badge))
+        .child(div().flex_none().font_family(uiFont("Galmuri9", c.chName, nf)).text_size(10).line_height(1.15).text_color(c.chColor).child(c.chName))
+        .when(Boolean(c.where), (el) => el.child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", c.where, nf)).text_size(9).line_height(1.15).text_color(t.muted).child(`(${c.where})`))))
+      .child(div().w_full().min_w(0).truncate().font_family(uiFont("Galmuri9", c.text, nf)).text_size(10).line_height(1.15).text_color(c.color).child(c.text)));
 }
 
 class StageCanvas extends View {
@@ -187,39 +207,51 @@ class StageCanvas extends View {
     this.step = 0;
     this.lastRev = -1;
     this.alive = true;
+    this.tickGen = 0;
     this.lastTickMs = Date.now();
     if (checking()) return;
-    // Single synchronized clock: 260ms during active battle, 800ms in camp/idle, auto-pauses when Herdr window is inactive!
-    cx.timer.every(STAGE_BATTLE_MS, (cx) => {
-      if (!this.alive) return;
-      const st = STAGE_STATE.get(this.sid);
-      if (!st) return;
-      if (st.rev !== this.lastRev) {
-        this.lastRev = st.rev;
-        this.lastTickMs = Date.now();
-        cx.notify();
-        return;
-      }
-      if (st.sparse.len <= 1) return;
-      const win = window();
-      if (win?.visible === false || win?.active === false) return;
-      const now = Date.now();
-      const cadence = st.sparse.mode === "battle" ? STAGE_BATTLE_MS : STAGE_CAMP_MS;
-      if (now - this.lastTickMs < cadence - 10) return;
-      this.lastTickMs = now;
-      this.step = (this.step + 1) % st.sparse.len;
-      cx.notify();
+    // Phase-aligned 400ms battle / 800ms camp clock synchronized to Date.now() % 400 so StageCanvas and UsagiParty coalesce into 1 GPUI frame!
+    this.scheduleTick(cx);
+  }
+  scheduleTick(cx) {
+    if (checking() || !this.alive) return;
+    const gen = ++this.tickGen;
+    cx.timer.after(nextQuantumDelay(STAGE_BATTLE_MS), (cx2) => {
+      if (!this.alive || gen !== this.tickGen) return;
+      this.onTick(cx2);
+      this.scheduleTick(cx2);
     });
   }
+  onTick(cx) {
+    const st = STAGE_STATE.get(this.sid);
+    if (!st) return;
+    const revChanged = st.rev !== this.lastRev;
+    if (!revChanged && st.sparse.len <= 1) return;
+    const now = Date.now();
+    const cadence = st.sparse.mode === "battle" ? STAGE_BATTLE_MS : STAGE_CAMP_MS;
+    if (!revChanged && now - this.lastTickMs < cadence - 25) return;
+    const win = window();
+    if (win?.visible === false) return;
+    if (revChanged) {
+      this.lastRev = st.rev;
+      this.lastTickMs = now;
+      cx.notify();
+      return;
+    }
+    if (win?.active === false) return;
+    this.lastTickMs = now;
+    this.step = (this.step + 1) % st.sparse.len;
+    cx.notify();
+  }
   update(p) { this.sid = p?.sid ?? 0; }
-  close() { this.alive = false; }
+  close() { this.alive = false; this.tickGen++; }
 
   render() {
     const st = STAGE_STATE.get(this.sid);
     if (!st) return div().size_full();
     this.lastRev = st.rev;
     const t = theme();
-    const { W, off, sceneId, rim, cutinData, sparse, ringX, titleFallback, emptyLogFallback, titleColor, subMeta, news, doing, tip } = st;
+    const { W, off, sceneId, rim, cutinData, sparse, ringX, titleFallback, emptyLogFallback, titleColor, subMeta, news, doing, tip, nf } = st;
     const len = Math.max(1, sparse.len);
     const step = this.step % len;
     const activeEntries = sparse.byStep[step] ?? [];
@@ -229,7 +261,7 @@ class StageCanvas extends View {
       const x = meta.isRing && ringX != null ? ringX : meta.x;
       const box = div().id(`sp-${i}-${meta.key}`).absolute().left(x * Z).top(meta.y * Z).w(meta.w * Z).h(GLYPH_H)
         .overflow_hidden().line_height(1).whitespace_nowrap();
-      const drawn = drawStaticGlyph(box, meta.family, glyph, meta.text, meta.color ?? t.foreground, meta.size ?? 8);
+      const drawn = drawStaticGlyph(box, meta.family, glyph, meta.text, meta.color ?? t.foreground, meta.size ?? 8, nf);
       if (drawn) spriteEls.push(drawn);
     }
 
@@ -238,7 +270,7 @@ class StageCanvas extends View {
     const nowStr = pickStr(sparse.logNow, emptyLogFallback);
     const beforeStr = pickStr(sparse.logBefore, "");
     const bottomStr = news ? news[0] : doing;
-    const cutin = renderCutin(cutinData, W, t);
+    const cutin = renderCutin(cutinData, W, t, nf);
 
     const strip = div().id("stage-strip").relative().flex_none().w(W * Z).h(STAGE_H).overflow_hidden().border_r(2).border_color(rim)
       .child(image(`mods/usagi-party/scenes/${sceneId}.png`).absolute().left(-off * Z).top(0).w(STAGE.stripWidth * Z).h(STAGE_H))
@@ -249,11 +281,11 @@ class StageCanvas extends View {
       .child(strip)
       .child(v_flex().id("stage-log").flex_1().min_w(0).h(STAGE_H).px(10).py(2).gap(1).tooltip(tip)
         .child(h_flex().flex_none().w_full().min_w(0).h(17).gap(8).items_center()
-          .child(div().flex_none().font_family(uiFont("Galmuri11", titleStr)).text_size(12).line_height(1.15).text_color(titleColor).child(titleStr))
-          .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", subMeta)).text_size(10).line_height(1.15).text_color(t.dim).child(subMeta)))
-        .child(div().flex_none().w_full().h(17).truncate().font_family(uiFont("Galmuri11", nowStr)).text_size(12).line_height(1.15).text_color(t.foreground).child(nowStr))
-        .child(div().flex_none().w_full().h(15).truncate().font_family(uiFont("Galmuri9", beforeStr)).text_size(10).line_height(1.15).text_color(t.muted).child(beforeStr))
-        .child(div().flex_none().w_full().h(15).truncate().font_family(uiFont("Galmuri9", bottomStr)).text_size(10).line_height(1.15).text_color(news ? news[1] : t.dim).child(bottomStr)));
+          .child(div().flex_none().font_family(uiFont("Galmuri11", titleStr, nf)).text_size(12).line_height(1.15).text_color(titleColor).child(titleStr))
+          .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", subMeta, nf)).text_size(10).line_height(1.15).text_color(t.dim).child(subMeta)))
+        .child(div().flex_none().w_full().h(17).truncate().font_family(uiFont("Galmuri11", nowStr, nf)).text_size(12).line_height(1.15).text_color(t.foreground).child(nowStr))
+        .child(div().flex_none().w_full().h(15).truncate().font_family(uiFont("Galmuri9", beforeStr, nf)).text_size(10).line_height(1.15).text_color(t.muted).child(beforeStr))
+        .child(div().flex_none().w_full().h(15).truncate().font_family(uiFont("Galmuri9", bottomStr, nf)).text_size(10).line_height(1.15).text_color(news ? news[1] : t.dim).child(bottomStr)));
   }
 }
 
@@ -324,7 +356,18 @@ const dockedCollapsedList = () => {
   const v = shared(COLLAPSED_DOCKED_KEY);
   return Array.isArray(v) ? v : [];
 };
-const unseenDoneOf = (terminal) => Boolean(terminal && shared("usagi.unseenDone")?.[terminal]);
+const unseenDoneOf = (terminal, unseenMap = undefined) => Boolean(
+  terminal && (unseenMap !== undefined ? unseenMap?.[terminal] : shared("usagi.unseenDone")?.[terminal]),
+);
+const questionUnseenOf = (terminal, d, seenMap = undefined) => {
+  const q = d?.question;
+  if (!q) return false;
+  const stamp = q.at != null && q.at !== "" ? String(q.at) : String(q.text ?? "").trim();
+  if (!stamp) return false;
+  const map = seenMap !== undefined ? seenMap : shared("usagi.seenQuestions");
+  if (!terminal || !map) return true;
+  return map[terminal] !== stamp;
+};
 const currentZoom = () => {
   const z = Number(settings()?.zoom);
   return Number.isFinite(z) && z > 0 ? z : 1;
@@ -394,11 +437,14 @@ async function readPaneRowsMap(paneObjs) {
   }
   return out;
 }
-const deedsOf = (terminal) => shared("usagi.deeds")?.terminals?.[terminal] ?? null;
-const draftOf = (terminal) => (terminal ? (shared("usagi.drafts")?.byTerminal?.[terminal] ?? null) : null);
-function isDraftFlashing(terminal, now = Date.now()) {
+const deedsOf = (terminal, deedsMap = undefined) => (deedsMap !== undefined ? (deedsMap?.[terminal] ?? null) : (shared("usagi.deeds")?.terminals?.[terminal] ?? null));
+const draftOf = (terminal, draftsByTerm = undefined) => {
+  if (!terminal) return null;
+  return draftsByTerm !== undefined ? (draftsByTerm?.[terminal] ?? null) : (shared("usagi.drafts")?.byTerminal?.[terminal] ?? null);
+};
+function isDraftFlashing(terminal, now = Date.now(), flOpt = undefined) {
   if (!terminal) return false;
-  const fl = shared("usagi.draftFlash");
+  const fl = flOpt !== undefined ? flOpt : shared("usagi.draftFlash");
   return Boolean(fl && Number(fl.until) > now && Array.isArray(fl.terminals) && fl.terminals.includes(terminal));
 }
 function renderOrbitEls(W, phase, kind, idPrefix, height = PANE_HEADER_H) {
@@ -411,14 +457,14 @@ function renderOrbitEls(W, phase, kind, idPrefix, height = PANE_HEADER_H) {
     return el;
   });
 }
-function hookOf(terminal, now) {
-  const prefs = shared("usagi.prefs");
+function hookOf(terminal, now, prefsOpt = undefined) {
+  const prefs = prefsOpt !== undefined ? prefsOpt : shared("usagi.prefs");
   if (!terminal || prefs?.hookEffects === false || prefs?.hookPaneFlash === false) return null;
   const h = shared("usagi.hooks")?.active?.[terminal];
   return h && Number(h.until) > now ? h : null;
 }
-function latestActiveHook(now) {
-  const prefs = shared("usagi.prefs");
+function latestActiveHook(now, prefsOpt = undefined) {
+  const prefs = prefsOpt !== undefined ? prefsOpt : shared("usagi.prefs");
   if (prefs?.hookEffects === false || prefs?.hookStageCutin === false) return null;
   let best = null;
   for (const h of Object.values(shared("usagi.hooks")?.active ?? {})) {
@@ -432,9 +478,9 @@ function hookDetailDisp(detail, zh) {
   if (detail === "Running hook…") return "Hook 执行中…";
   return detail;
 }
-function hookFlash(name, h) {
+function hookFlash(name, h, zhOpt = undefined) {
   if (!h) return null;
-  const zh = shared("usagi.prefs")?.lang === "zh-CN";
+  const zh = zhOpt !== undefined ? zhOpt : (shared("usagi.prefs")?.lang === "zh-CN");
   const det = hookDetailDisp(h.detail, zh);
   if (h.status === "blocked" || h.status === "error") {
     return zh
@@ -487,32 +533,21 @@ const sceneNow = () => {
   const s = LEGACY_SCENES[raw] ?? raw;
   return STAGE.scenes[s] ? s : "starry-meadow";
 };
-const tabParty = (tab, ownPane, includeDocked = false) => {
-  const tabPanes = panes().filter((q) => q.tab === tab && !isSpacerPane(q));
-  const allAgents = agents();
-  const picks = shared("usagi.party") ?? {};
-  const acts = shared("usagi.activity") ?? {};
-  const disHelp = shared(DISMISSED_HELP_KEY) ?? {};
-  const hasDismissed = Object.keys(disHelp).length > 0;
-  const liveTerms = (includeDocked || hasDismissed)
-    ? new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]))
-    : null;
-  const applyDismissed = (members, agentsPool) => {
-    if (!hasDismissed) return members;
-    const agByAddr = new Map(agentsPool.map((a) => [a.address, a]));
-    return members.map((m) => {
-      if (m.st !== "blocked") return m;
-      const eff = effectiveHelpStatus(m.st, m.terminal, disHelp, agByAddr.get(m.terminal) ?? null, liveTerms?.get(m.terminal) ?? null);
-      return eff === m.st ? m : { ...m, st: eff, helpDismissed: true, anim: animFor(eff, m.act) };
-    });
-  };
+const tabParty = (tab, ownPane, includeDocked = false, snap = null) => {
+  const allPanes = snap?.allPanes ?? panes();
+  const tabPanes = allPanes.filter((q) => q.tab === tab && !isSpacerPane(q));
+  const allAgents = snap?.allAgents ?? agents();
+  const prefs = snap?.prefs !== undefined ? snap.prefs : shared("usagi.prefs");
+  const picks = snap?.picks ?? shared("usagi.party") ?? {};
+  const acts = snap?.acts ?? shared("usagi.activity") ?? {};
   if (!includeDocked) {
-    return applyDismissed(partyFor(tabPanes, allAgents, picks, acts, ownPane, MAX_PARTY, shared("usagi.prefs")?.protagonist), allAgents);
+    return partyFor(tabPanes, allAgents, picks, acts, ownPane, MAX_PARTY, prefs?.protagonist);
   }
-  const rawDocked = dockedCollapsedList();
+  const rawDocked = snap?.rawDocked ?? dockedCollapsedList();
   if (!rawDocked.length) {
-    return applyDismissed(partyFor(tabPanes, allAgents, picks, acts, ownPane, MAX_PARTY, shared("usagi.prefs")?.protagonist), allAgents);
+    return partyFor(tabPanes, allAgents, picks, acts, ownPane, MAX_PARTY, prefs?.protagonist);
   }
+  const liveTerms = new Map((snap?.liveTerms ?? terminals()).filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
   const termSet = new Set(tabPanes.map((q) => q.terminal).filter(Boolean));
   const extraPanes = [];
   const extraAgents = [];
@@ -535,7 +570,7 @@ const tabParty = (tab, ownPane, includeDocked = false) => {
     }
   }
   const mergedAgents = [...allAgents, ...extraAgents];
-  return applyDismissed(partyFor([...tabPanes, ...extraPanes], mergedAgents, picks, acts, ownPane, MAX_PARTY, shared("usagi.prefs")?.protagonist), mergedAgents);
+  return partyFor([...tabPanes, ...extraPanes], mergedAgents, picks, acts, ownPane, MAX_PARTY, prefs?.protagonist);
 };
 
 export default class UsagiPane extends View {
@@ -557,26 +592,15 @@ export default class UsagiPane extends View {
     this.lastDockPx = 0;
     this.lastExpandNonce = shared(EXPAND_REQUEST_KEY)?.nonce ?? 0;
     this.prevFocusedPane = focused()?.pane ?? null;
-    this.prevHelpFocusedAddr = null;
-    this.prevHelpWindowActive = window()?.active !== false;
-    this.helpReconcileReady = false;
+    this.alive = true;
+    this.orbitGen = 0;
+    this.lastStageSig = null;
     if (checking()) return;
     if (props()?.spacer) return;
     if (props()?.collapsedDock) {
-      // Zero-idle-CPU coalesced orbit clock for docked bars: pure-JS early return when no docked pane is animating;
-      // pauses completely when window is hidden/minimized; runs on shared 320ms phase (640ms unfocused) to avoid scroll jank.
-      cx.timer.every(ORBIT_ACTIVE_MS, (cx) => {
-        const mode = this.dockAnimMode;
-        if (!mode) return;
-        const win = window();
-        if (win?.visible === false) return;
-        const now = Date.now();
-        const cadence = win?.active === false ? ORBIT_IDLE_MS : ORBIT_ACTIVE_MS;
-        if (now - this.lastOrbitTick < cadence - 15) return;
-        this.lastOrbitTick = now;
-        this.orbitPhase = Math.floor(now / ORBIT_ACTIVE_MS) % ORBIT_STEPS;
-        cx.notify();
-      });
+      // Zero-idle-CPU coalesced orbit clock for docked bars aligned to Date.now() % 400:
+      // pure-JS early return when no docked pane is animating; pauses completely when window is hidden/minimized.
+      this.scheduleDockOrbit(cx);
       return;
     }
     if (props()?.stage) {
@@ -651,33 +675,66 @@ export default class UsagiPane extends View {
       });
       return;
     }
-    cx.spawn(async (cx) => this.check(cx));
+    cx.timer.after(2500, (cx) => {
+      if (this.alive && window()?.visible !== false) this.check(cx);
+    });
     cx.timer.every(15000, (cx) => {
+      if (window()?.visible === false) return;
       if (this.newsShown) cx.notify();
       this.check(cx);
     });
-    // Zero-idle-CPU coalesced orbit clock for draftFlash + collapsed working/done highlights:
-    // pure-JS early return when idle (ZERO host FFI calls per tick!), pauses when window hidden,
-    // and runs on shared 320ms phase (640ms unfocused) so terminal scrolling stays butter-smooth.
-    cx.timer.every(ORBIT_ACTIVE_MS, (cx) => {
+    // Zero-idle-CPU coalesced orbit clock for draftFlash + collapsed working/done highlights aligned to Date.now() % 400:
+    // pure-JS early return when idle (ZERO host FFI calls per tick!), pauses when window hidden.
+    this.scheduleHeaderOrbit(cx);
+  }
+
+  scheduleDockOrbit(cx) {
+    if (checking() || !this.alive) return;
+    const gen = ++this.orbitGen;
+    cx.timer.after(nextQuantumDelay(ORBIT_ACTIVE_MS), (cx2) => {
+      if (!this.alive || gen !== this.orbitGen) return;
+      if (this.dockAnimMode) {
+        const now = Date.now();
+        const win = window();
+        if (win?.visible !== false) {
+          const cadence = win?.active === false ? ORBIT_IDLE_MS : ORBIT_ACTIVE_MS;
+          if (now - this.lastOrbitTick >= cadence - 25) {
+            this.lastOrbitTick = now;
+            this.orbitPhase = Math.floor(now / ORBIT_ACTIVE_MS) % ORBIT_STEPS;
+            cx2.notify();
+          }
+        }
+      }
+      this.scheduleDockOrbit(cx2);
+    });
+  }
+
+  scheduleHeaderOrbit(cx) {
+    if (checking() || !this.alive) return;
+    const gen = ++this.orbitGen;
+    cx.timer.after(nextQuantumDelay(ORBIT_ACTIVE_MS), (cx2) => {
+      if (!this.alive || gen !== this.orbitGen) return;
       const now = Date.now();
       const liveFlash = this.flashUntil > now;
       const mode = liveFlash ? "draft" : this.headerAnimMode;
       if (!mode) {
         if (this.orbitActive) {
           this.orbitActive = false;
-          cx.notify();
+          cx2.notify();
         }
-        return;
+      } else {
+        const win = window();
+        if (win?.visible !== false) {
+          const cadence = win?.active === false ? ORBIT_IDLE_MS : ORBIT_ACTIVE_MS;
+          if (now - this.lastOrbitTick >= cadence - 25) {
+            this.lastOrbitTick = now;
+            this.orbitActive = true;
+            this.orbitPhase = Math.floor(now / ORBIT_ACTIVE_MS) % ORBIT_STEPS;
+            cx2.notify();
+          }
+        }
       }
-      const win = window();
-      if (win?.visible === false) return;
-      const cadence = win?.active === false ? ORBIT_IDLE_MS : ORBIT_ACTIVE_MS;
-      if (now - this.lastOrbitTick < cadence - 15) return;
-      this.lastOrbitTick = now;
-      this.orbitActive = true;
-      this.orbitPhase = Math.floor(now / ORBIT_ACTIVE_MS) % ORBIT_STEPS;
-      cx.notify();
+      this.scheduleHeaderOrbit(cx2);
     });
   }
 
@@ -704,6 +761,8 @@ export default class UsagiPane extends View {
   }
 
   close() {
+    this.alive = false;
+    this.orbitGen++;
     if (this.canvas) {
       try { this.canvas.release(); } catch {}
       this.canvas = null;
@@ -722,6 +781,11 @@ export default class UsagiPane extends View {
       return;
     }
     const key = `${p.terminal}|${p.app ?? p.program?.key}`;
+    const sharedFound = shared("usagi.who")?.[key];
+    const partyActive = Boolean(find(layout(), "agents")) && find(layout(), "sidebar")?.hidden !== true;
+    if (sharedFound && (partyActive || Date.now() - (sharedFound.at ?? 0) < 135000)) {
+      if (!sharedFound.error || !this.found?.account) return;
+    }
     const fresh = this.found && this.found.key === key && Date.now() - this.found.at < 120000;
     if (fresh || this.asking) return;
     this.asking = true;
@@ -780,16 +844,15 @@ export default class UsagiPane extends View {
       nextExt[terminal] = now;
       setShared("usagi.doneDismissedAt", nextExt);
     }
-  }
-
-  clearHelpBadge(terminal) {
-    if (!terminal || checking()) return;
-    const ag = agents().find((a) => a.address === terminal) ?? null;
-    const tm = terminals().find((k) => k?.address === terminal && k.state !== "exited") ?? null;
-    const actSt = shared("usagi.activity")?.[terminal]?.status ?? null;
-    if (ag?.status !== "blocked" && tm?.status !== "blocked" && actSt !== "blocked") return;
-    const res = markHelpDismissed(shared(DISMISSED_HELP_KEY), terminal, { agentEntry: ag, termEntry: tm });
-    if (res.changed) setShared(DISMISSED_HELP_KEY, res.dismissed);
+    const d = deedsOf(terminal);
+    const q = d?.question;
+    const stamp = q ? (q.at != null && q.at !== "" ? String(q.at) : String(q.text ?? "").trim()) : "";
+    if (stamp) {
+      const curSeen = shared("usagi.seenQuestions");
+      if (!curSeen || curSeen[terminal] !== stamp) {
+        setShared("usagi.seenQuestions", { ...(curSeen && typeof curSeen === "object" ? curSeen : {}), [terminal]: stamp });
+      }
+    }
   }
 
   clearInlineCollapsed(paneId) {
@@ -808,7 +871,6 @@ export default class UsagiPane extends View {
     // Guard against double-invocation (e.g. mouse_down focus auto-expand + click release) so we NEVER resize twice!
     if (!info) return;
     this.clearDoneBadge(p.terminal);
-    this.clearHelpBadge(p.terminal);
     const restoreDir = info.restoreDir || "down";
     const fallbackDir = info.collapseDir || (restoreDir === "down" ? "up" : "down");
     const restorePx = info.restorePx || 340;
@@ -952,7 +1014,6 @@ export default class UsagiPane extends View {
     if (step.action === "expand-then-split-right") {
       this.clearInlineCollapsed(p.pane);
       this.clearDoneBadge(p.terminal);
-      this.clearHelpBadge(p.terminal);
       if (step.spacerPane && panes().some((q) => q.pane === step.spacerPane)) {
         run("pane.close", { pane: step.spacerPane });
       } else {
@@ -1007,7 +1068,6 @@ export default class UsagiPane extends View {
     }
     // Restore the pane's split height BEFORE zooming so unzooming never traps it as a 1-row zombie bar!
     this.clearDoneBadge(p.terminal);
-    this.clearHelpBadge(p.terminal);
     if (info.spacerPane && panes().some((q) => q.pane === info.spacerPane)) {
       run("pane.close", { pane: info.spacerPane });
     } else {
@@ -1026,7 +1086,6 @@ export default class UsagiPane extends View {
     if (!term && !paneId) return;
     if (term) {
       this.clearDoneBadge(term);
-      this.clearHelpBadge(term);
     }
     const docked = dockedCollapsedList().find((e) => (term && e?.terminal === term) || (paneId && e?.pane === paneId));
     if (docked) {
@@ -1247,7 +1306,6 @@ export default class UsagiPane extends View {
     if (!entry?.terminal || EXPANDING_TERMS.has(entry.terminal)) return;
     EXPANDING_TERMS.add(entry.terminal);
     this.clearDoneBadge(entry.terminal);
-    this.clearHelpBadge(entry.terminal);
     const next = dockedCollapsedList().filter((e) => e?.terminal !== entry.terminal);
     if (!checking()) setShared(COLLAPSED_DOCKED_KEY, next);
     const termAddr = entry.terminal;
@@ -1308,52 +1366,17 @@ export default class UsagiPane extends View {
   closeDockedEntry(entry) {
     if (!entry?.terminal) return;
     this.clearDoneBadge(entry.terminal);
-    this.clearHelpBadge(entry.terminal);
     const next = dockedCollapsedList().filter((e) => e?.terminal !== entry.terminal);
     if (!checking()) setShared(COLLAPSED_DOCKED_KEY, next);
     run("terminal.kill", { terminal: entry.terminal });
   }
 
-  syncCollapsedDock(cx) {
+  syncCollapsedDock(cx, snap = null) {
     if (checking()) return;
-    const f = focused();
+    const f = snap?.f ?? focused();
     const curFocusedPane = f?.pane ?? null;
-    const livePanesQuick = panes();
-
-    // Always-mounted HELP! focus-entry reconciler (runs even when sidebar is hidden via Cmd+B):
-    // skips `terminals()` walk completely when zero blocked/dismissed entries exist.
-    const curFocusedTerm = f?.terminal ?? (curFocusedPane ? livePanesQuick.find((q) => q.pane === curFocusedPane)?.terminal : null) ?? null;
-    const curWinActive = window()?.active !== false;
-    const curDisHelp = shared(DISMISSED_HELP_KEY);
-    const hasDisHelp = Boolean(curDisHelp && typeof curDisHelp === "object" && Object.keys(curDisHelp).length > 0);
-    const curAgents = agents();
-    const actsMap = shared("usagi.activity") ?? {};
-    const hasBlockedAny = curAgents.some((a) => a.status === "blocked")
-      || Object.values(actsMap).some((v) => v?.status === "blocked")
-      || dockedCollapsedList().length > 0;
-    if (hasDisHelp || hasBlockedAny) {
-      const helpRec = reconcileDismissedHelp({
-        prevDismissed: curDisHelp,
-        prevFocusedAddr: this.prevHelpFocusedAddr,
-        prevWindowActive: this.prevHelpWindowActive,
-        initialized: this.helpReconcileReady,
-        windowActive: curWinActive,
-        focusedAddr: curFocusedTerm,
-        agentsList: curAgents,
-        terminalsList: terminals(),
-        activityMap: actsMap,
-      });
-      this.helpReconcileReady = true;
-      this.prevHelpFocusedAddr = helpRec.focusedAddr;
-      this.prevHelpWindowActive = helpRec.windowActive;
-      if (helpRec.changed && JSON.stringify(shared(DISMISSED_HELP_KEY) ?? {}) !== JSON.stringify(helpRec.dismissed)) {
-        setShared(DISMISSED_HELP_KEY, helpRec.dismissed);
-      }
-    } else {
-      this.helpReconcileReady = true;
-      this.prevHelpFocusedAddr = curFocusedTerm;
-      this.prevHelpWindowActive = curWinActive;
-    }
+    const livePanesQuick = snap?.allPanes ?? panes();
+    const dockedBefore = snap?.rawDocked ?? dockedCollapsedList();
 
     // Handle cross-mod expand requests (SQUAD / HELP! / Hooks / Chronicle / Stage cut-in).
     const req = shared(EXPAND_REQUEST_KEY);
@@ -1364,7 +1387,6 @@ export default class UsagiPane extends View {
     }
 
     const inlineBeforeFocus = inlineCollapsedMap();
-    const dockedBefore = dockedCollapsedList();
     const hasSpacers = livePanesQuick.some(isSpacerPane);
     // Ultra-fast idle short-circuit: when no panes are collapsed anywhere and no spacers exist, skip terminals/layout walks.
     if (!hasNewReq && Object.keys(inlineBeforeFocus).length === 0 && dockedBefore.length === 0 && !hasSpacers) {
@@ -1442,28 +1464,33 @@ export default class UsagiPane extends View {
     }
   }
 
-  chip(t, id, text, color, tip) {
+  chip(t, id, text, color, tip, nf = undefined) {
     return div().id(id).flex_none().px(5).h(16).flex().items_center().border(1).border_color(color)
-      .font_family(uiFont("Galmuri9", text)).text_size(10).line_height(1.15).text_color(color).when(Boolean(tip), (el) => el.tooltip(tip)).child(text);
+      .font_family(uiFont("Galmuri9", text, nf)).text_size(10).line_height(1.15).text_color(color).when(Boolean(tip), (el) => el.tooltip(tip)).child(text);
   }
 
-  account(t, p, zh = false) {
+  account(t, p, zh = false, deed = undefined, nf = undefined, liveTermsOpt = null) {
     if (!isAgentPane(p)) return null;
     const key = `${p.terminal}|${p.app ?? p.program?.key}`;
-    const found = this.found?.key === key ? this.found : null;
-    const start = launched(terminals().find((k) => k.address === p.terminal)?.argv) ?? (found?.account ? { account: found.account, model: found.model } : null);
+    const sharedFound = shared("usagi.who")?.[key] ?? null;
+    const localFound = this.found?.key === key ? this.found : null;
+    const found = localFound?.account ? localFound
+      : sharedFound?.account ? sharedFound
+        : ((localFound?.at ?? 0) >= (sharedFound?.at ?? 0) ? (localFound ?? sharedFound) : sharedFound);
+    const termsPool = liveTermsOpt ?? terminals();
+    const start = launched(termsPool.find((k) => k.address === p.terminal)?.argv) ?? (found?.account ? { account: found.account, model: found.model } : null);
     if (!start) {
       const why = found?.error
         ? (zh ? `由终端手动启动，无法读取所属账号。\n(${found.error})` : `Started by hand in a shell, so its account couldn't be read.\n(${found.error})`)
         : (zh ? "正在检查账号…" : "Checking account…");
-      return this.chip(t, `pa-${p.pane}`, zh ? "未知账号" : "account ?", t.dim, why);
+      return this.chip(t, `pa-${p.pane}`, zh ? "未知账号" : "account ?", t.dim, why, nf);
     }
     const info = (shared(start.account.startsWith("codex") ? "sessions.codex" : "sessions.claude")?.accounts ?? []).find((a) => a.name === start.account);
     const usage = shared("usage.accounts")?.[start.account];
     const model = start.model ?? (start.account.startsWith("claude") ? info?.model : null);
     const used = usage?.used;
     const level = used == null ? t.dim : used >= 90 ? t.blocked : used >= 70 ? t.working : t.muted;
-    const c = deedsOf(p.terminal)?.context;
+    const c = (deed !== undefined ? deed : deedsOf(p.terminal))?.context;
     const memLeft = c ? Math.max(0, 100 - c.pct) : null;
     const rawWin = usage?.window ?? "weekly";
     const winLabel = (() => {
@@ -1493,24 +1520,28 @@ export default class UsagiPane extends View {
       c ? (zh ? `MEM (上下文)：已用 ${Math.round(c.used / 1000)}k / ${Math.round(c.full / 1000)}k · 剩余 ${memLeft}%` : `MEM (context): ${Math.round(c.used / 1000)}k of ${Math.round(c.full / 1000)}k used · ${memLeft}% left`) : null,
       warnText ? `⚠ ${warnText}` : null,
     ].filter(Boolean).join("\n");
-    return this.chip(t, `pa-${p.pane}`, parts.join(" · "), usage?.warning ? t.working : memLeft != null && memLeft <= 15 ? t.blocked : level, tip);
+    return this.chip(t, `pa-${p.pane}`, parts.join(" · "), usage?.warning ? t.working : memLeft != null && memLeft <= 15 ? t.blocked : level, tip, nf);
   }
 
-  header(t, p) {
+  header(t, p, allPanesOpt = null) {
     if (isSpacerPane(p)) return div().id(`pane-head-sp-${p.pane}`).size_full();
-    const party = tabParty(p.tab, p.pane);
+    const allPanes = allPanesOpt ?? panes();
+    const prefs = shared("usagi.prefs");
+    const zh = prefs?.lang === "zh-CN";
+    const nf = Boolean(prefs?.normalFont);
+    const liveTerms = isAgentPane(p) ? terminals() : null;
+    const party = tabParty(p.tab, p.pane, false, { allPanes, prefs, liveTerms });
     const mine = party.find((m) => m.own) ?? party[0];
     const pane = p.pane;
     if (!mine) return div().id(`pane-head-${pane}`).size_full().bg(alpha(t.chrome, "f0"));
     const { ch, st, act } = mine;
-    const zh = shared("usagi.prefs")?.lang === "zh-CN";
     const lang = zh ? "zh-CN" : "en";
     const cName = charName(ch, lang);
     const d = deedsOf(p.terminal);
     const now = Date.now();
-    const hk = hookOf(p.terminal, now);
-    const hfl = hookFlash(cName, hk);
-    const asks = Boolean(d?.question) && (st === "done" || st === "idle") && !mine.helpDismissed;
+    const hk = hookOf(p.terminal, now, prefs);
+    const hfl = hookFlash(cName, hk, zh);
+    const asks = (st === "done" || st === "idle") && questionUnseenOf(p.terminal, d);
     const news = hfl ? [hfl[0], hfl[1]] : flash(cName, d, t, now, zh);
     this.newsShown = Boolean(news);
     const base = battleLine(ch, st, act, lang);
@@ -1518,10 +1549,11 @@ export default class UsagiPane extends View {
     const name = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || (zh ? "终端" : "shell");
     const agentIcon = agentIconFor(p);
     const focusedHere = p.focused;
-    const chip = this.account(t, p, zh);
-    const draft = draftOf(p.terminal);
-    const fl = draft ? shared("usagi.draftFlash") : null;
-    const flashing = Boolean(draft && fl && Number(fl.until) > now && Array.isArray(fl.terminals) && fl.terminals.includes(p.terminal));
+    const chip = this.account(t, p, zh, d, nf, liveTerms);
+    const draftsByTerm = shared("usagi.drafts")?.byTerminal ?? null;
+    const draft = draftOf(p.terminal, draftsByTerm);
+    const fl = draft ? (shared("usagi.draftFlash") ?? null) : null;
+    const flashing = Boolean(draft) && isDraftFlashing(p.terminal, now, fl);
     this.flashUntil = flashing ? Number(fl.until) : 0;
     const draftLabel = zh ? "未发送" : "DRAFT";
     const draftInline = zh ? "✎ 有未发送消息" : "✎ Unsent draft";
@@ -1532,7 +1564,7 @@ export default class UsagiPane extends View {
     const shownLine = draft ? draftInline : (line.detail ? `${line.text}  ${line.detail}` : line.text);
     const inlineMap = inlineCollapsedMap();
     const isCollapsed = Boolean(inlineMap[pane]);
-    const tabPanes = panes().filter((q) => q.tab === p.tab);
+    const tabPanes = allPanes.filter((q) => q.tab === p.tab);
     const canCollapse = canCollapsePane(p, tabPanes, inlineMap);
     const doneAlert = isCollapsed && unseenDoneOf(p.terminal);
     const workFx = isCollapsed && st === "working";
@@ -1541,6 +1573,7 @@ export default class UsagiPane extends View {
     const collapsedLabel = zh ? "已收起" : "Collapsed";
     const workLabel = actingLabel(act?.kind, lang) || (zh ? "行动中" : "Working");
     const doneLabel = zh ? "已完成" : "Done";
+    const cwdStr = folder(p.cwd);
     const bgColor = flashing
       ? "#3a240cf5"
       : hfl
@@ -1582,7 +1615,7 @@ export default class UsagiPane extends View {
         .border(1).border_color(workFx ? WORK_COLOR : DONE_COLOR).bg(alpha(t.background, "cc")).overflow_hidden()
         .child(div().id(`ph-hop-${pane}`).absolute().left(1).top(workingHopOffset(this.orbitPhase)).size(16)
           .child(image(facePath(ch)).size(16)))
-        .when(doneAlert, (el) => el.child(div().absolute().right(-1).top(-2).font_family(uiFont("Galmuri9", "★")).text_size(8).line_height(1).text_color("#ffe066").child(doneSparkGlyph(this.orbitPhase))))
+        .when(doneAlert, (el) => el.child(div().absolute().right(-1).top(-2).font_family(uiFont("Galmuri9", "★", nf)).text_size(8).line_height(1).text_color("#ffe066").child(doneSparkGlyph(this.orbitPhase))))
       : div().flex_none().size(8).bg(ch.color).border(1).border_color(alpha(t.background, ""));
     const fullBorder = Boolean(orbitKind) || (isCollapsed && (st === "blocked" || Boolean(hfl) || Boolean(draft) || asks));
     const row = h_flex().id(`pane-head-${pane}`).relative().size_full().pl(6).pr(4).gap(6).items_center().overflow_hidden()
@@ -1603,29 +1636,29 @@ export default class UsagiPane extends View {
       .on_click((_e, cx) => {
         if (isCollapsed) this.expandInlinePane(p, cx);
         else {
-          this.clearHelpBadge(p.terminal);
+          this.clearDoneBadge(p.terminal);
           run("pane.focus", { pane });
         }
       })
       .when(focusedHere && !isCollapsed, (el) => el.child(svg(ICON("cursor")).size(10).flex_none().text_color(t.accent)))
       .child(badgeVisual)
-      .child(div().flex_none().font_family(uiFont("Galmuri11", cName)).line_height(1.15).text_color(ch.color).child(cName))
+      .child(div().flex_none().font_family(uiFont("Galmuri11", cName, nf)).line_height(1.15).text_color(ch.color).child(cName))
       .when(Boolean(agentIcon), (el) => el.child(agentIcon.tint ? svg(agentIcon.path).size(14).flex_none().text_color(t.muted) : image(agentIcon.path).size(16).flex_none()))
-      .child(div().flex_none().truncate().max_w(200).font_family(uiFont("Galmuri11", name)).line_height(1.15).text_color(t.foreground).child(name))
-      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", shownLine)).text_size(10).line_height(1.15).text_color(lineColor)
+      .child(div().flex_none().truncate().max_w(200).font_family(uiFont("Galmuri11", name, nf)).line_height(1.15).text_color(t.foreground).child(name))
+      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", shownLine, nf)).text_size(10).line_height(1.15).text_color(lineColor)
         .tooltip(isCollapsed ? (zh ? "点击展开窗格" : "Click to expand pane") : (draft ? draftTip : (line.detail ? `${line.text}\n${line.detail}` : line.text)))
         .child(shownLine))
-      .child(div().flex_none().max_w(220).truncate().font_family(uiFont("Galmuri9", folder(p.cwd))).text_size(10).line_height(1.15).text_color(t.dim).child(folder(p.cwd)))
+      .child(div().flex_none().max_w(220).truncate().font_family(uiFont("Galmuri9", cwdStr, nf)).text_size(10).line_height(1.15).text_color(t.dim).child(cwdStr))
       .when(Boolean(draft), (el) => el.child(
         h_flex().id(`dr-pane-${pane}`).flex_none().h(18).px(4).gap(3).items_center()
           .border(1).border_color(flashing ? "#ffe066" : DRAFT_COLOR).bg("#2b1908ee")
           .tooltip(draftTip)
           .child(image(ICON("draft-usagi")).size(13).flex_none())
-          .child(div().flex_none().font_family(uiFont("Galmuri9", draftLabel)).text_size(9.5).line_height(1.1).font_semibold().text_color("#ffe066").child(draftLabel)),
+          .child(div().flex_none().font_family(uiFont("Galmuri9", draftLabel, nf)).text_size(9.5).line_height(1.1).font_semibold().text_color("#ffe066").child(draftLabel)),
       ))
-      .when(Boolean(hfl), (el) => el.child(this.chip(t, `hk-${pane}`, hfl[2], hfl[1], `${hk.hook} (${hk.event})${hk.detail ? `\n${hookDetailDisp(hk.detail, zh)}` : ""}`)))
+      .when(Boolean(hfl), (el) => el.child(this.chip(t, `hk-${pane}`, hfl[2], hfl[1], `${hk.hook} (${hk.event})${hk.detail ? `\n${hookDetailDisp(hk.detail, zh)}` : ""}`, nf)))
       .when(Boolean(chip), (el) => el.child(chip))
-      .when(st === "blocked", (el) => el.child(this.chip(t, `need-${pane}`, zh ? "需要你" : "Needs you", t.blocked, zh ? "在此快捷回复 (求助!, Ctrl+Shift+H)" : "Answer it here (HELP!, Ctrl+Shift+H)")
+      .when(st === "blocked", (el) => el.child(this.chip(t, `need-${pane}`, zh ? "需要你" : "Needs you", t.blocked, zh ? "在此快捷回复 (求助!, Ctrl+Shift+H)" : "Answer it here (HELP!, Ctrl+Shift+H)", nf)
         .cursor_pointer().hover((s) => s.bg(alpha(t.blocked, "30")))
         .on_click((_e, cx) => {
           cx.stop_propagation();
@@ -1642,19 +1675,19 @@ export default class UsagiPane extends View {
         h_flex().id(`wk-pane-${pane}`).flex_none().h(17).px(5).gap(3).items_center()
           .border(1).border_color(WORK_COLOR).bg("#102948ee")
           .tooltip(zh ? `${cName} 正在后台工作 · 点击展开窗格` : `${cName} is working · click to expand`)
-          .child(div().flex_none().font_family(uiFont("Galmuri9", "⚔")).text_size(9.5).line_height(1.05).text_color("#ffe066").child(workingSparkGlyph(this.orbitPhase)))
-          .child(div().flex_none().font_family(uiFont("Galmuri9", workLabel)).text_size(9.5).line_height(1.1).font_semibold().text_color("#c8ebff").child(workLabel)),
+          .child(div().flex_none().font_family(uiFont("Galmuri9", "⚔", nf)).text_size(9.5).line_height(1.05).text_color("#ffe066").child(workingSparkGlyph(this.orbitPhase)))
+          .child(div().flex_none().font_family(uiFont("Galmuri9", workLabel, nf)).text_size(9.5).line_height(1.1).font_semibold().text_color("#c8ebff").child(workLabel)),
       ))
-      .when(asks, (el) => el.child(this.chip(t, `ask-${pane}`, zh ? "向你提问" : "Asks you", ASK, d.question.text)))
+      .when(asks, (el) => el.child(this.chip(t, `ask-${pane}`, zh ? "向你提问" : "Asks you", ASK, d.question.text, nf)))
       .when(doneAlert && !asks, (el) => el.child(
         h_flex().id(`dn-pane-${pane}`).flex_none().h(17).px(5).gap(3).items_center()
           .border(1).border_color(DONE_COLOR).bg("#0c2a21ee")
           .tooltip(zh ? "★ 任务已完成 · 点击展开并查看" : "★ Task completed · click to expand")
-          .child(div().flex_none().font_family(uiFont("Galmuri9", "★")).text_size(9).line_height(1.05).text_color("#ffe066").child(doneSparkGlyph(this.orbitPhase)))
-          .child(div().flex_none().font_family(uiFont("Galmuri9", doneLabel)).text_size(9.5).line_height(1.1).font_semibold().text_color("#b9fce1").child(doneLabel)),
+          .child(div().flex_none().font_family(uiFont("Galmuri9", "★", nf)).text_size(9).line_height(1.05).text_color("#ffe066").child(doneSparkGlyph(this.orbitPhase)))
+          .child(div().flex_none().font_family(uiFont("Galmuri9", doneLabel, nf)).text_size(9.5).line_height(1.1).font_semibold().text_color("#b9fce1").child(doneLabel)),
       ))
-      .when(!doneAlert && st === "done" && !asks, (el) => el.child(this.chip(t, `done-${pane}`, doneLabel, t.done)))
-      .when(isCollapsed && !workFx && !doneAlert && st !== "blocked", (el) => el.child(this.chip(t, `col-${pane}`, collapsedLabel, t.accent, zh ? "点击展开窗格" : "Click to expand pane")))
+      .when(!doneAlert && st === "done" && !asks, (el) => el.child(this.chip(t, `done-${pane}`, doneLabel, t.done, null, nf)))
+      .when(isCollapsed && !workFx && !doneAlert && st !== "blocked", (el) => el.child(this.chip(t, `col-${pane}`, collapsedLabel, t.accent, zh ? "点击展开窗格" : "Click to expand pane", nf)))
       .when(this.hovered, (el) => el
         .child(this.actionButton(t, `ph-r-${pane}`, "split-right", (_e, cx) => this.splitFromPane(p, "right", cx), zh ? "向右分屏" : "Split right"))
         .child(this.actionButton(t, `ph-d-${pane}`, "split-down", (_e, cx) => this.splitFromPane(p, "down", cx), zh ? "向下分屏" : "Split down"))
@@ -1688,12 +1721,18 @@ export default class UsagiPane extends View {
       this.dockAnimMode = null;
       return div().id("usagi-collapsed-dock-empty").size_full();
     }
-    const zh = shared("usagi.prefs")?.lang === "zh-CN";
+    const prefs = shared("usagi.prefs");
+    const zh = prefs?.lang === "zh-CN";
+    const nf = Boolean(prefs?.normalFont);
     const lang = zh ? "zh-CN" : "en";
     const picks = shared("usagi.party") ?? {};
-    const disHelp = shared(DISMISSED_HELP_KEY) ?? {};
-    const agByAddr = new Map(agents().map((a) => [a.address, a]));
-    const lead = protagonistOf(shared("usagi.prefs")?.protagonist);
+    const acts = shared("usagi.activity") ?? null;
+    const deedsMap = shared("usagi.deeds")?.terminals ?? null;
+    const draftsByTerm = shared("usagi.drafts")?.byTerminal ?? null;
+    const flOpt = shared("usagi.draftFlash") ?? null;
+    const unseenMap = shared("usagi.unseenDone") ?? null;
+    const seenQuestions = shared("usagi.seenQuestions") ?? null;
+    const lead = protagonistOf(prefs?.protagonist);
     const now = Date.now();
     const collapsedLabel = zh ? "已收起" : "Collapsed";
     const draftLabel = zh ? "未发送" : "DRAFT";
@@ -1703,24 +1742,22 @@ export default class UsagiPane extends View {
 
     const dockRow = (entry) => {
       const term = termByAddr.get(entry.terminal) ?? null;
-      const rawSt = term?.status && term.status !== "unknown" ? term.status : (shared("usagi.activity")?.[entry.terminal]?.status ?? "idle");
-      const st = effectiveHelpStatus(rawSt, entry.terminal, disHelp, agByAddr.get(entry.terminal) ?? null, term);
-      const helpDismissed = rawSt === "blocked" && st !== "blocked";
+      const act = acts?.[entry.terminal] ?? null;
+      const st = term?.status && term.status !== "unknown" ? term.status : (act?.status ?? "idle");
       const ch = character(entry.charId ?? picks[`agent:${entry.terminal}`] ?? picks[`tab:${entry.tab}`]) ?? lead;
       const cName = charName(ch, lang);
       const prog = term?.program ?? entry.program ?? null;
       const info = { ...entry, program: prog, app: entry.app ?? term?.report?.app ?? null, title: term?.title || entry.title };
       const agentIcon = agentIconFor(info);
       const name = entry.name || ((prog?.agent || prog?.shell) && prog.name) || term?.title || entry.title || prog?.name || (zh ? "终端" : "shell");
-      const act = shared("usagi.activity")?.[entry.terminal] ?? null;
-      const hk = hookOf(entry.terminal, now);
-      const hfl = hookFlash(cName, hk);
-      const d = deedsOf(entry.terminal);
-      const asks = Boolean(d?.question) && (st === "done" || st === "idle") && !helpDismissed;
+      const hk = hookOf(entry.terminal, now, prefs);
+      const hfl = hookFlash(cName, hk, zh);
+      const d = deedsOf(entry.terminal, deedsMap);
+      const asks = (st === "done" || st === "idle") && questionUnseenOf(entry.terminal, d, seenQuestions);
       const news = hfl ? [hfl[0], hfl[1]] : flash(cName, d, t, now, zh);
-      const draft = draftOf(entry.terminal);
-      const flashing = Boolean(draft) && isDraftFlashing(entry.terminal, now);
-      const doneAlert = unseenDoneOf(entry.terminal);
+      const draft = draftOf(entry.terminal, draftsByTerm);
+      const flashing = Boolean(draft) && isDraftFlashing(entry.terminal, now, flOpt);
+      const doneAlert = unseenDoneOf(entry.terminal, unseenMap);
       const workFx = st === "working";
       const orbitKind = flashing ? "draft" : workFx ? "working" : doneAlert ? "done" : null;
       if (orbitKind === "draft") nextAnimMode = "draft";
@@ -1731,6 +1768,7 @@ export default class UsagiPane extends View {
       const shownLine = draft ? draftInline : rawLine;
       const lineColor = hfl ? hfl[1] : draft ? "#ffd99a" : asks ? ASK : news ? news[1] : st === "blocked" ? t.blocked : doneAlert || st === "done" ? t.done : workFx ? mix(t.working, "#ffffff", 0.45) : t.muted;
       const cwd = term?.cwd ?? entry.cwd ?? "";
+      const cwdStr = folder(cwd);
       const workLabel = actingLabel(act?.kind, lang) || (zh ? "行动中" : "Working");
       const draftTip = zh ? "✎ 当前窗口有未发送的消息" : "✎ Unsent draft in prompt";
       const bgColor = flashing
@@ -1766,7 +1804,7 @@ export default class UsagiPane extends View {
           .border(1).border_color(workFx ? WORK_COLOR : DONE_COLOR).bg(alpha(t.background, "cc")).overflow_hidden()
           .child(div().id(`dk-hop-${entry.terminal}`).absolute().left(1).top(workingHopOffset(this.orbitPhase)).size(16)
             .child(image(facePath(ch)).size(16)))
-          .when(doneAlert, (el) => el.child(div().absolute().right(-1).top(-2).font_family(uiFont("Galmuri9", "★")).text_size(8).line_height(1).text_color("#ffe066").child(doneSparkGlyph(this.orbitPhase))))
+          .when(doneAlert, (el) => el.child(div().absolute().right(-1).top(-2).font_family(uiFont("Galmuri9", "★", nf)).text_size(8).line_height(1).text_color("#ffe066").child(doneSparkGlyph(this.orbitPhase))))
         : div().flex_none().size(8).bg(ch.color).border(1).border_color(alpha(t.background, ""));
 
       const inner = h_flex().id(`dock-pane-${entry.terminal}`).relative().w_full().h(DOCK_ROW_H).flex_none().pl(6).pr(4).gap(6).items_center().overflow_hidden()
@@ -1776,20 +1814,20 @@ export default class UsagiPane extends View {
         .tooltip(zh ? `点击展开 ${name}` : `Click to expand ${name}`)
         .on_click((_e, cx) => this.expandDockedEntry(entry, cx))
         .child(badgeVisual)
-        .child(div().flex_none().font_family(uiFont("Galmuri11", cName)).text_size(12).line_height(1.15).text_color(ch.color).child(cName))
+        .child(div().flex_none().font_family(uiFont("Galmuri11", cName, nf)).text_size(12).line_height(1.15).text_color(ch.color).child(cName))
         .when(Boolean(agentIcon), (el) => el.child(agentIcon.tint ? svg(agentIcon.path).size(14).flex_none().text_color(t.muted) : image(agentIcon.path).size(16).flex_none()))
-        .child(div().flex_none().truncate().max_w(200).font_family(uiFont("Galmuri11", name)).text_size(12).line_height(1.15).text_color(t.foreground).child(name))
-        .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", shownLine)).text_size(10).line_height(1.15).text_color(lineColor).child(shownLine))
-        .child(div().flex_none().max_w(200).truncate().font_family(uiFont("Galmuri9", folder(cwd))).text_size(10).line_height(1.15).text_color(t.dim).child(folder(cwd)))
+        .child(div().flex_none().truncate().max_w(200).font_family(uiFont("Galmuri11", name, nf)).text_size(12).line_height(1.15).text_color(t.foreground).child(name))
+        .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", shownLine, nf)).text_size(10).line_height(1.15).text_color(lineColor).child(shownLine))
+        .child(div().flex_none().max_w(200).truncate().font_family(uiFont("Galmuri9", cwdStr, nf)).text_size(10).line_height(1.15).text_color(t.dim).child(cwdStr))
         .when(Boolean(draft), (el) => el.child(
           h_flex().id(`ddr-${entry.terminal}`).flex_none().h(18).px(4).gap(3).items_center()
             .border(1).border_color(flashing ? "#ffe066" : DRAFT_COLOR).bg("#2b1908ee")
             .tooltip(draftTip)
             .child(image(ICON("draft-usagi")).size(13).flex_none())
-            .child(div().flex_none().font_family(uiFont("Galmuri9", draftLabel)).text_size(9.5).line_height(1.1).font_semibold().text_color("#ffe066").child(draftLabel)),
+            .child(div().flex_none().font_family(uiFont("Galmuri9", draftLabel, nf)).text_size(9.5).line_height(1.1).font_semibold().text_color("#ffe066").child(draftLabel)),
         ))
-        .when(Boolean(hfl), (el) => el.child(this.chip(t, `dhk-${entry.terminal}`, hfl[2], hfl[1], `${hk.hook} (${hk.event})${hk.detail ? `\n${hookDetailDisp(hk.detail, zh)}` : ""}`)))
-        .when(st === "blocked", (el) => el.child(this.chip(t, `dneed-${entry.terminal}`, zh ? "需要你" : "Needs you", t.blocked, zh ? "在此快捷回复 (求助!, Ctrl+Shift+H)" : "Answer it here (HELP!, Ctrl+Shift+H)")
+        .when(Boolean(hfl), (el) => el.child(this.chip(t, `dhk-${entry.terminal}`, hfl[2], hfl[1], `${hk.hook} (${hk.event})${hk.detail ? `\n${hookDetailDisp(hk.detail, zh)}` : ""}`, nf)))
+        .when(st === "blocked", (el) => el.child(this.chip(t, `dneed-${entry.terminal}`, zh ? "需要你" : "Needs you", t.blocked, zh ? "在此快捷回复 (求助!, Ctrl+Shift+H)" : "Answer it here (HELP!, Ctrl+Shift+H)", nf)
           .cursor_pointer().hover((s) => s.bg(alpha(t.blocked, "30")))
           .on_click((_e, cx) => {
             cx.stop_propagation();
@@ -1806,19 +1844,19 @@ export default class UsagiPane extends View {
           h_flex().id(`dwk-${entry.terminal}`).flex_none().h(17).px(5).gap(3).items_center()
             .border(1).border_color(WORK_COLOR).bg("#102948ee")
             .tooltip(zh ? `${cName} 正在后台工作 · 点击展开窗格` : `${cName} is working · click to expand`)
-            .child(div().flex_none().font_family(uiFont("Galmuri9", "⚔")).text_size(9.5).line_height(1.05).text_color("#ffe066").child(workingSparkGlyph(this.orbitPhase)))
-            .child(div().flex_none().font_family(uiFont("Galmuri9", workLabel)).text_size(9.5).line_height(1.1).font_semibold().text_color("#c8ebff").child(workLabel)),
+            .child(div().flex_none().font_family(uiFont("Galmuri9", "⚔", nf)).text_size(9.5).line_height(1.05).text_color("#ffe066").child(workingSparkGlyph(this.orbitPhase)))
+            .child(div().flex_none().font_family(uiFont("Galmuri9", workLabel, nf)).text_size(9.5).line_height(1.1).font_semibold().text_color("#c8ebff").child(workLabel)),
         ))
-        .when(asks, (el) => el.child(this.chip(t, `dask-${entry.terminal}`, zh ? "向你提问" : "Asks you", ASK, d.question.text)))
+        .when(asks, (el) => el.child(this.chip(t, `dask-${entry.terminal}`, zh ? "向你提问" : "Asks you", ASK, d.question.text, nf)))
         .when(doneAlert && !asks, (el) => el.child(
           h_flex().id(`ddn-${entry.terminal}`).flex_none().h(17).px(5).gap(3).items_center()
             .border(1).border_color(DONE_COLOR).bg("#0c2a21ee")
             .tooltip(zh ? "★ 任务已完成 · 点击展开并查看" : "★ Task completed · click to expand")
-            .child(div().flex_none().font_family(uiFont("Galmuri9", "★")).text_size(9).line_height(1.05).text_color("#ffe066").child(doneSparkGlyph(this.orbitPhase)))
-            .child(div().flex_none().font_family(uiFont("Galmuri9", doneLabel)).text_size(9.5).line_height(1.1).font_semibold().text_color("#b9fce1").child(doneLabel)),
+            .child(div().flex_none().font_family(uiFont("Galmuri9", "★", nf)).text_size(9).line_height(1.05).text_color("#ffe066").child(doneSparkGlyph(this.orbitPhase)))
+            .child(div().flex_none().font_family(uiFont("Galmuri9", doneLabel, nf)).text_size(9.5).line_height(1.1).font_semibold().text_color("#b9fce1").child(doneLabel)),
         ))
-        .when(!doneAlert && st === "done" && !asks, (el) => el.child(this.chip(t, `ddone-${entry.terminal}`, doneLabel, t.done)))
-        .when(!workFx && !doneAlert && st !== "blocked", (el) => el.child(this.chip(t, `dcol-${entry.terminal}`, collapsedLabel, t.accent, zh ? "点击展开窗格" : "Click to expand pane")))
+        .when(!doneAlert && st === "done" && !asks, (el) => el.child(this.chip(t, `ddone-${entry.terminal}`, doneLabel, t.done, null, nf)))
+        .when(!workFx && !doneAlert && st !== "blocked", (el) => el.child(this.chip(t, `dcol-${entry.terminal}`, collapsedLabel, t.accent, zh ? "点击展开窗格" : "Click to expand pane", nf)))
         .child(this.actionButton(t, `dock-exp-${entry.terminal}`, "pane-expand", (_e, cx) => this.expandDockedEntry(entry, cx), zh ? "展开窗格" : "Expand pane", true))
         .child(this.actionButton(t, `dock-cls-${entry.terminal}`, "close", () => this.closeDockedEntry(entry), zh ? "关闭" : "Close"));
 
@@ -1840,11 +1878,22 @@ export default class UsagiPane extends View {
   }
 
   stage(t, cx) {
-    this.syncCollapsedDock(cx);
     const f = focused();
+    const allPanes = panes();
+    const allAgents = agents();
+    const allSpaces = spaces();
+    const prefs = shared("usagi.prefs");
+    const zh = prefs?.lang === "zh-CN";
+    const nf = Boolean(prefs?.normalFont);
+    const picks = shared("usagi.party") ?? {};
+    const acts = shared("usagi.activity") ?? {};
+    const rawDocked = dockedCollapsedList();
+    const deedsMap = shared("usagi.deeds")?.terminals ?? null;
+    const seenQuestions = shared("usagi.seenQuestions") ?? null;
+    this.syncCollapsedDock(cx, { f, allPanes, rawDocked });
     const tabId = f?.tab ?? null;
-    const tab = spaces().flatMap((s) => s.tabs ?? []).find((x) => x.id === tabId) ?? null;
-    const party = tabId ? tabParty(tabId, f?.pane ?? null, true) : [];
+    const tab = allSpaces.flatMap((s) => s.tabs ?? []).find((x) => x.id === tabId) ?? null;
+    const party = tabId ? tabParty(tabId, f?.pane ?? null, true, { allPanes, allAgents, prefs, picks, acts, rawDocked }) : [];
     const sceneId = sceneNow();
     const night = isNight();
     const W = this.stageWidth();
@@ -1871,17 +1920,16 @@ export default class UsagiPane extends View {
       return (real.length ? real : ks).slice(-4);
     };
     const members = party.map((m) => {
-      const d = deedsOf(m.terminal);
+      const d = deedsOf(m.terminal, deedsMap);
       const tests = d?.tests && ms - d.tests.at < 10 * 60000 ? d.tests : null;
       const loot = (d?.loot ?? []).filter((x) => ms - x.at < 30 * 60000);
       return { ...m, kinds: kindsOf(m), wounds: d?.wounds ?? 0, streak: d?.streak ?? 0, hit: d?.hit ?? null, tests,
-        asks: Boolean(d?.question) && (m.st === "done" || m.st === "idle") && !m.helpDismissed, q: d?.question?.text ?? null,
+        asks: (m.st === "done" || m.st === "idle") && questionUnseenOf(m.terminal, d, seenQuestions), q: d?.question?.text ?? null,
         lootName: loot[0] ? baseName(loot[0].path) : null, lootCount: loot.length };
     });
     const real = members.map((m) => [m.wounds > 0, m.streak >= 3, m.tests ? (m.tests.ok ? 1 : -1) : 0, m.asks && m.q, m.lootName]);
     const working = party.some((m) => m.st === "working");
     const ownAt = party.findIndex((m) => m.own);
-    const zh = shared("usagi.prefs")?.lang === "zh-CN";
     const lang = zh ? "zh-CN" : "en";
     const base = JSON.stringify([
       party.map((m) => (working ? [m.ch.id, m.st] : [m.ch.id, m.st, m.own])),
@@ -1902,20 +1950,17 @@ export default class UsagiPane extends View {
       : null;
     const off = Math.round((STAGE.stripWidth - W) * (STAGE.anchor[sceneId] ?? 0.5));
     const rim = alpha(t.foreground, "60");
-    const activeHk = latestActiveHook(ms);
+    const activeHk = latestActiveHook(ms, prefs);
     const cutinData = (() => {
       if (!activeHk) return null;
-      const allA = agents();
-      const allP = panes();
-      const ag = allA.find((x) => x.address === activeHk.terminal);
-      const pn = allP.find((x) => x.terminal === activeHk.terminal);
+      const ag = allAgents.find((x) => x.address === activeHk.terminal);
+      const pn = allPanes.find((x) => x.terminal === activeHk.terminal);
       const hkTab = ag?.tab ?? pn?.tab ?? null;
-      const picks = shared("usagi.party") ?? {};
-      const ch = character(ag ? picks[agentKey(ag, allA)] : picks[`agent:${activeHk.terminal}`] ?? (hkTab ? picks[`tab:${hkTab}`] : null)) ?? protagonistOf(shared("usagi.prefs")?.protagonist);
-      const spObj = spaces().find((s) => (s.tabs ?? []).some((tb) => tb.id === hkTab));
+      const ch = character(ag ? picks[agentKey(ag, allAgents)] : picks[`agent:${activeHk.terminal}`] ?? (hkTab ? picks[`tab:${hkTab}`] : null)) ?? protagonistOf(prefs?.protagonist);
+      const spObj = allSpaces.find((s) => (s.tabs ?? []).some((tb) => tb.id === hkTab));
       const where = [ag?.space_name || spObj?.name, ag?.tab_name || spObj?.tabs?.find((x) => x.id === hkTab)?.name].filter(Boolean).join(" · ");
       const cName = charName(ch, lang);
-      const fl = hookFlash(cName, activeHk);
+      const fl = hookFlash(cName, activeHk, zh);
       const color = fl[1];
       const bg = activeHk.status === "blocked" || activeHk.status === "error" ? "#1e0a16ec" : activeHk.status === "running" ? "#1b142aec" : "#0c1f24ec";
       const goHook = (_e, clickCx) => {
@@ -1936,9 +1981,9 @@ export default class UsagiPane extends View {
             ? (zh ? "伙伴向你提问" : "A QUESTION FOR YOU")
             : (zh ? `营地 · ${night ? "夜晚" : "白昼"}` : `CAMP · ${night ? "night" : "day"}`);
     const titleColor = !sc ? t.dim : sc.mode === "battle" ? t.working : sc.mode === "victory" ? t.done : sc.mode === "question" ? ASK : t.muted;
-    const news = members.map((m) => flash(charName(m.ch, lang), deedsOf(m.terminal), t, ms, zh)).find(Boolean) ?? null;
+    const news = members.map((m) => flash(charName(m.ch, lang), deedsOf(m.terminal, deedsMap), t, ms, zh)).find(Boolean) ?? null;
     this.newsShown = Boolean(news);
-    const lead = protagonistOf(shared("usagi.prefs")?.protagonist);
+    const lead = protagonistOf(prefs?.protagonist);
     const emptyLogFallback = zh
       ? `${lead.cry} 打开一个终端即可集结吉伊卡哇小队。`
       : `${lead.cry} Open a terminal to assemble the Chiikawa squad.`;
@@ -1949,9 +1994,18 @@ export default class UsagiPane extends View {
     const tip = party.length ? party.map((m) => `${charName(m.ch, lang)}${m.own ? (zh ? " (当前焦点)" : " (focused pane)") : ""} · ${stText(m.st)}${m.act?.detail ? ` · ${m.act.detail}` : ""}`).join("\n") : "";
 
     if (this.canvas) {
+      const stageSig = JSON.stringify([
+        W, off, sceneId, rim, this.cache?.full ?? null, ringX, titleFallback, emptyLogFallback,
+        titleColor, subMeta, news, doing, tip, nf,
+        activeHk?.id ?? null, activeHk?.status ?? null, activeHk?.detail ?? null, LAYERS.size,
+      ]);
+      if (stageSig !== this.lastStageSig) {
+        this.lastStageSig = stageSig;
+        this.stageRev++;
+      }
       STAGE_STATE.set(this.sid, {
-        rev: ++this.stageRev,
-        W, off, sceneId, rim, cutinData, sparse, ringX, titleFallback, emptyLogFallback, titleColor, subMeta, news, doing, tip,
+        rev: this.stageRev,
+        W, off, sceneId, rim, cutinData, sparse, ringX, titleFallback, emptyLogFallback, titleColor, subMeta, news, doing, tip, nf,
       });
       while (STAGE_STATE.size > 4) STAGE_STATE.delete(STAGE_STATE.keys().next().value);
       return div().id("usagi-stage-host").size_full().child(this.canvas);
@@ -1964,10 +2018,10 @@ export default class UsagiPane extends View {
       const { meta, glyph } = activeEntries[i];
       const box = div().id(`sp-${i}-${meta.key}`).absolute().left(meta.x * Z).top(meta.y * Z).w(meta.w * Z).h(GLYPH_H)
         .overflow_hidden().line_height(1).whitespace_nowrap();
-      const drawn = drawStaticGlyph(box, meta.family, glyph, meta.text, meta.color ?? t.foreground, meta.size ?? 8);
+      const drawn = drawStaticGlyph(box, meta.family, glyph, meta.text, meta.color ?? t.foreground, meta.size ?? 8, nf);
       if (drawn) spriteEls.push(drawn);
     }
-    const cutin = renderCutin(cutinData, W, t);
+    const cutin = renderCutin(cutinData, W, t, nf);
     const strip = div().id("stage-strip").relative().flex_none().w(W * Z).h(STAGE_H).overflow_hidden().border_r(2).border_color(rim)
       .child(image(`mods/usagi-party/scenes/${sceneId}.png`).absolute().left(-off * Z).top(0).w(STAGE.stripWidth * Z).h(STAGE_H))
       .children(spriteEls)
@@ -1980,11 +2034,11 @@ export default class UsagiPane extends View {
       .child(strip)
       .child(v_flex().id("stage-log").flex_1().min_w(0).h(STAGE_H).px(10).py(2).gap(1).tooltip(tip)
         .child(h_flex().flex_none().w_full().min_w(0).h(17).gap(8).items_center()
-          .child(div().flex_none().font_family(uiFont("Galmuri11", titleStr)).text_size(12).line_height(1.15).text_color(titleColor).child(titleStr))
-          .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", subMeta)).text_size(10).line_height(1.15).text_color(t.dim).child(subMeta)))
-        .child(div().flex_none().w_full().h(17).truncate().font_family(uiFont("Galmuri11", nowStr)).text_size(12).line_height(1.15).text_color(t.foreground).child(nowStr))
-        .child(div().flex_none().w_full().h(15).truncate().font_family(uiFont("Galmuri9", beforeStr)).text_size(10).line_height(1.15).text_color(t.muted).child(beforeStr))
-        .child(div().flex_none().w_full().h(15).truncate().font_family(uiFont("Galmuri9", bottomStr)).text_size(10).line_height(1.15).text_color(news ? news[1] : t.dim).child(bottomStr)));
+          .child(div().flex_none().font_family(uiFont("Galmuri11", titleStr, nf)).text_size(12).line_height(1.15).text_color(titleColor).child(titleStr))
+          .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", subMeta, nf)).text_size(10).line_height(1.15).text_color(t.dim).child(subMeta)))
+        .child(div().flex_none().w_full().h(17).truncate().font_family(uiFont("Galmuri11", nowStr, nf)).text_size(12).line_height(1.15).text_color(t.foreground).child(nowStr))
+        .child(div().flex_none().w_full().h(15).truncate().font_family(uiFont("Galmuri9", beforeStr, nf)).text_size(10).line_height(1.15).text_color(t.muted).child(beforeStr))
+        .child(div().flex_none().w_full().h(15).truncate().font_family(uiFont("Galmuri9", bottomStr, nf)).text_size(10).line_height(1.15).text_color(news ? news[1] : t.dim).child(bottomStr)));
   }
 
   spacerView(t, cx) {
@@ -2039,7 +2093,8 @@ export default class UsagiPane extends View {
     if (props()?.spacer) return this.spacerView(t, cx);
     if (props()?.collapsedDock) return this.collapsedDock(t);
     if (props()?.stage) return this.stage(t, cx);
-    const p = this.me();
-    return p ? this.header(t, p) : div();
+    const allPanes = panes();
+    const p = allPanes.find((q) => q.pane === props()?.pane);
+    return p ? this.header(t, p, allPanes) : div();
   }
 }

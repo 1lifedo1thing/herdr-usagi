@@ -19,10 +19,26 @@ import {
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const AGENT_ICON = (n) => `mods/usagi-chrome/icons/agents/${n}.svg`;
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 const mix = (a, b, k) => {
   const ch = (c, i) => parseInt(String(c).slice(1 + i * 2, 3 + i * 2), 16) || 0;
   return `#${[0, 1, 2].map((i) => Math.round(ch(a, i) * (1 - k) + ch(b, i) * k).toString(16).padStart(2, "0")).join("")}`;
@@ -95,7 +111,7 @@ export default class UsagiQuota extends View {
     });
     // Refresh countdown text once per minute cleanly without re-running CLIs.
     cx.timer.every(60000, (cx) => {
-      if (this.alive) cx.notify();
+      if (this.alive && window()?.visible !== false) cx.notify();
     });
   }
 
@@ -144,6 +160,7 @@ export default class UsagiQuota extends View {
   render(cx) {
     const t = theme();
     const prefs = shared("usagi.prefs") ?? {};
+    const nf = Boolean(prefs.normalFont);
     const lang = prefs.lang === "zh-CN" ? "zh-CN" : "en";
     const zh = lang === "zh-CN";
     const mode = prefs.quotaDisplayMode === "used" ? "used" : "remaining";
@@ -152,8 +169,12 @@ export default class UsagiQuota extends View {
     const visibleCards = filterQuotaCards(this.cards, prefs.quotaProviders);
     if (!checking() && this.cards.length) {
       const summary = summarizeQuota(visibleCards, mode);
-      if (JSON.stringify(shared("usagi.quota.summary")) !== JSON.stringify(summary)) {
-        setShared("usagi.quota.summary", summary);
+      const sumJson = JSON.stringify(summary);
+      if (sumJson !== this.lastSummaryJson) {
+        this.lastSummaryJson = sumJson;
+        if (JSON.stringify(shared("usagi.quota.summary")) !== sumJson) {
+          setShared("usagi.quota.summary", summary);
+        }
       }
     }
 
@@ -179,9 +200,9 @@ export default class UsagiQuota extends View {
 
       return v_flex().w_full().gap(3)
         .child(h_flex().w_full().min_w(0).h(15).gap(4).items_center()
-          .child(div().flex_none().font_family(uiFont("Galmuri9", label)).text_size(10).line_height(1.2).text_color(t.foreground).child(label))
-          .child(div().flex_1().min_w(0).truncate().text_right().font_family(uiFont("Galmuri9", resetText)).text_size(9.5).line_height(1.2).text_color(t.dim).child(resetText))
-          .child(div().w(30).flex_none().text_right().font_family(uiFont("Galmuri9", pctText)).text_size(10).line_height(1.2).font_semibold().text_color(warnText ? fill : t.foreground).child(pctText)))
+          .child(div().flex_none().font_family(uiFont("Galmuri9", label, nf)).text_size(10).line_height(1.2).text_color(t.foreground).child(label))
+          .child(div().flex_1().min_w(0).truncate().text_right().font_family(uiFont("Galmuri9", resetText, nf)).text_size(9.5).line_height(1.2).text_color(t.dim).child(resetText))
+          .child(div().w(30).flex_none().text_right().font_family(uiFont("Galmuri9", pctText, nf)).text_size(10).line_height(1.2).font_semibold().text_color(warnText ? fill : t.foreground).child(pctText)))
         .child(div().relative().w_full().h(6).border(1).border_color(alpha(t.border, "55")).bg(alpha(t.background, "c8")).overflow_hidden()
           .when(pctW > 0, (el) => el.child(
             div().relative().h_full().w(`${pctW}%`).bg(fill)
@@ -213,24 +234,24 @@ export default class UsagiQuota extends View {
             .flex().items_center().justify_center()
             .child(image(logoPath).size(15)))
           .child(v_flex().flex_1().min_w(0).gap(1)
-            .child(div().w_full().truncate().font_family(uiFont("Galmuri11", c.title)).text_size(11).line_height(1.15).font_semibold().text_color(t.foreground).child(c.title))
-            .child(div().w_full().truncate().font_family(uiFont("Galmuri9", subText)).text_size(9).line_height(1.15).text_color(t.dim).child(subText)))
+            .child(div().w_full().truncate().font_family(uiFont("Galmuri11", c.title, nf)).text_size(11).line_height(1.15).font_semibold().text_color(t.foreground).child(c.title))
+            .child(div().w_full().truncate().font_family(uiFont("Galmuri9", subText, nf)).text_size(9).line_height(1.15).text_color(t.dim).child(subText)))
           .when(Boolean(c.localOnly), (el) => el.child(
             div().flex_none().px(5).h(15).flex().items_center()
               .border(1).border_color(alpha(t.border, "90")).bg(alpha(t.background, "80"))
-              .font_family(uiFont("Galmuri9", localTag)).text_size(8.5).line_height(1.15).text_color(t.muted)
+              .font_family(uiFont("Galmuri9", localTag, nf)).text_size(8.5).line_height(1.15).text_color(t.muted)
               .child(localTag),
           ))
           .when(Boolean(c.stale), (el) => el.child(
             div().flex_none().px(5).h(15).flex().items_center()
               .border(1).border_color(alpha(t.working, "99")).bg(alpha(t.working, "1e"))
-              .font_family(uiFont("Galmuri9", staleTag)).text_size(8.5).line_height(1.15).text_color(t.working)
+              .font_family(uiFont("Galmuri9", staleTag, nf)).text_size(8.5).line_height(1.15).text_color(t.working)
               .child(staleTag),
           ))
           .when(active, (el) => el.child(
             div().flex_none().px(6).h(16).flex().items_center()
               .border(1).border_color(alpha("#8bb8ff", "b0")).bg(alpha("#8bb8ff", "22"))
-              .font_family(uiFont("Galmuri9", activeTag)).text_size(8.5).line_height(1.15).font_semibold().text_color("#a9ccff")
+              .font_family(uiFont("Galmuri9", activeTag, nf)).text_size(8.5).line_height(1.15).font_semibold().text_color("#a9ccff")
               .child(activeTag),
           )))
         .when(hasSections, (el) => el.child(v_flex().w_full().gap(6).children(
@@ -239,8 +260,8 @@ export default class UsagiQuota extends View {
             return v_flex().id(`uq-sec-${c.id}-${sec.key ?? idx}`).w_full().gap(4)
               .when(idx > 0, (sEl) => sEl.pt(4).border_t(1).border_color(alpha(t.border, "40")))
               .child(h_flex().w_full().h(14).gap(4).items_center()
-                .child(div().flex_none().font_family(uiFont("Galmuri9", "▸")).text_size(9).line_height(1.15).text_color(badgeCol).child("▸"))
-                .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", secTitle)).text_size(9.5).line_height(1.15).font_semibold().text_color(t.muted).child(secTitle)))
+                .child(div().flex_none().font_family(uiFont("Galmuri9", "▸", nf)).text_size(9).line_height(1.15).text_color(badgeCol).child("▸"))
+                .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", secTitle, nf)).text_size(9.5).line_height(1.15).font_semibold().text_color(t.muted).child(secTitle)))
               .children((sec.meters ?? []).map(meterRow));
           }),
         )))
@@ -252,14 +273,14 @@ export default class UsagiQuota extends View {
           const val7d = `${fmtTok(c.stats.tokens7d, zh)} tok${c.stats.cost7d > 0 ? ` · $${c.stats.cost7d.toFixed(2)}` : ""}`;
           return el.child(v_flex().w_full().gap(3)
             .child(h_flex().w_full().h(14).items_center().justify_between().gap(4)
-              .child(div().flex_none().font_family(uiFont("Galmuri9", left5h)).text_size(9.5).line_height(1.2).text_color(t.muted).child(left5h))
-              .child(div().min_w(0).truncate().text_right().font_family(uiFont("Galmuri9", val5h)).text_size(9.5).line_height(1.2).text_color(t.foreground).child(val5h)))
+              .child(div().flex_none().font_family(uiFont("Galmuri9", left5h, nf)).text_size(9.5).line_height(1.2).text_color(t.muted).child(left5h))
+              .child(div().min_w(0).truncate().text_right().font_family(uiFont("Galmuri9", val5h, nf)).text_size(9.5).line_height(1.2).text_color(t.foreground).child(val5h)))
             .child(h_flex().w_full().h(14).items_center().justify_between().gap(4)
-              .child(div().flex_none().font_family(uiFont("Galmuri9", left7d)).text_size(9.5).line_height(1.2).text_color(t.muted).child(left7d))
-              .child(div().min_w(0).truncate().text_right().font_family(uiFont("Galmuri9", val7d)).text_size(9.5).line_height(1.2).text_color(t.accent).child(val7d))));
+              .child(div().flex_none().font_family(uiFont("Galmuri9", left7d, nf)).text_size(9.5).line_height(1.2).text_color(t.muted).child(left7d))
+              .child(div().min_w(0).truncate().text_right().font_family(uiFont("Galmuri9", val7d, nf)).text_size(9.5).line_height(1.2).text_color(t.accent).child(val7d))));
         })
         .when(!hasSections && c.meters.length === 0 && !c.localOnly, (el) => el.child(
-          div().w_full().py(2).font_family(uiFont("Galmuri9", fallbackMsg)).text_size(9.5).line_height(1.25).text_color(t.dim)
+          div().w_full().py(2).font_family(uiFont("Galmuri9", fallbackMsg, nf)).text_size(9.5).line_height(1.25).text_color(t.dim)
             .child(fallbackMsg),
         ));
     };
@@ -274,9 +295,9 @@ export default class UsagiQuota extends View {
     const header = h_flex().flex_none().w_full().h(22).px(7).gap(6).items_center()
       .border_b(1).border_color(alpha(t.border, "48")).bg(alpha(t.background, "42"))
       .child(this.loading
-        ? div().flex_none().font_family(uiFont("Galmuri9", "◐")).text_size(9.5).text_color(t.accent).frames(["◐", "◓", "◑", "◒"], 180)
-        : div().flex_none().font_family(uiFont("Galmuri9", "✦")).text_size(9.5).text_color(t.accent).child("✦"))
-      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", statusLine)).text_size(9.5).line_height(1.2).text_color(t.muted)
+        ? div().flex_none().font_family(uiFont("Galmuri9", "◐", nf)).text_size(9.5).text_color(t.accent).frames(["◐", "◓", "◑", "◒"], 180)
+        : div().flex_none().font_family(uiFont("Galmuri9", "✦", nf)).text_size(9.5).text_color(t.accent).child("✦"))
+      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri9", statusLine, nf)).text_size(9.5).line_height(1.2).text_color(t.muted)
         .child(statusLine))
       .child(div().id("uq-refresh").size(18).flex_none().flex().items_center().justify_center()
         .border(1).border_color(alpha(t.border, "65")).bg(alpha(t.background, "60"))
@@ -296,8 +317,8 @@ export default class UsagiQuota extends View {
           : (zh ? "暂未检测到可用额度账号" : "No quota accounts detected");
       const emptySub = zh ? "可在「乌萨奇设置 → 额度与历史区」自由勾选展示项" : "Pick AI providers in Usagi Settings → Quota & History";
       inner.child(v_flex().w_full().py(18).px(8).gap(6).items_center()
-        .child(div().font_family(uiFont("Galmuri9", emptyTitle)).text_size(10.5).line_height(1.25).text_color(t.muted).child(emptyTitle))
-        .child(div().font_family(uiFont("Galmuri9", emptySub)).text_size(9).line_height(1.25).text_color(t.dim).child(emptySub)));
+        .child(div().font_family(uiFont("Galmuri9", emptyTitle, nf)).text_size(10.5).line_height(1.25).text_color(t.muted).child(emptyTitle))
+        .child(div().font_family(uiFont("Galmuri9", emptySub, nf)).text_size(9).line_height(1.25).text_color(t.dim).child(emptySub)));
     } else {
       inner.children(visibleCards.map(card));
     }

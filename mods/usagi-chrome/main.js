@@ -9,11 +9,27 @@ import { SCENE_RE, normalizeBlur, crispScenePath, scenePath, paintLayout } from 
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
 const PY = () => (platform() === "windows" ? "python" : "python3");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -60,45 +76,52 @@ function toggleSidebar() {
     run(folding ? "layout.hide" : "layout.show", { id });
   }
   const restore = Math.max(168, Math.min(480, Number(shared("usagi.sidebar.width")) || 292));
-  run("layout.resize", { id: "sidebar", px: folding ? (window()?.platform === "macos" ? FOLDED_MAC : FOLDED) : restore });
+  run("layout.resize", { id: "sidebar", px: folding ? (platform() === "macos" ? FOLDED_MAC : FOLDED) : restore });
 }
 
 const SCENE_EVERY = 3600000;
-function readUsagiPref(key) {
+function readUsagiPrefsObj() {
   const prefs = shared("usagi.prefs");
-  if (prefs !== undefined) return prefs?.[key];
+  if (prefs !== undefined) return prefs;
   try {
     const raw = localStorage.getItem("usagi.prefs");
-    if (raw) return JSON.parse(raw)?.[key];
+    if (raw) return JSON.parse(raw);
   } catch {}
-  return undefined;
+  return null;
 }
-function pinnedScene() {
-  const rawScene = readUsagiPref("scene") ?? null;
+function readUsagiPref(key, prefsObj = undefined) {
+  const prefs = prefsObj !== undefined ? prefsObj : readUsagiPrefsObj();
+  return prefs?.[key];
+}
+function pinnedScene(prefsObj = undefined) {
+  const rawScene = readUsagiPref("scene", prefsObj) ?? null;
   return rawScene ? (LEGACY_SCENES[rawScene] ?? rawScene) : null;
 }
 
-function currentProtagonist() {
-  const rawId = readUsagiPref("protagonist") ?? null;
+function currentProtagonist(prefsObj = undefined) {
+  const rawId = readUsagiPref("protagonist", prefsObj) ?? null;
   return protagonistOf(rawId ?? DEFAULT_PROTAGONIST);
 }
 
-function bgBlurMode() {
-  return normalizeBlur(readUsagiPref("bgBlur"));
+function bgBlurMode(prefsObj = undefined) {
+  return normalizeBlur(readUsagiPref("bgBlur", prefsObj));
 }
 
-function normalFontEnabled() {
-  return readUsagiPref("normalFont") === true;
+function normalFontEnabled(prefsObj = undefined) {
+  return readUsagiPref("normalFont", prefsObj) === true;
 }
 
-const sceneIndex = () => {
+const sceneIndex = (prefsObj = undefined) => {
   const offset = Number(shared("usagi.scene.offset")) || 0;
-  const picked = pinnedScene();
+  const picked = pinnedScene(prefsObj);
   const base = picked ? SCENES.findIndex((s) => s.id === picked) : -1;
   const n = (base >= 0 ? base : Math.floor(Date.now() / SCENE_EVERY)) + offset;
   return ((n % SCENES.length) + SCENES.length) % SCENES.length;
 };
-const desiredSceneKey = () => `${SCENES[sceneIndex()]?.id ?? "starry-meadow"}:${bgBlurMode()}:${normalFontEnabled() ? 1 : 0}`;
+const desiredSceneKey = (prefsObj = undefined) => {
+  const p = prefsObj !== undefined ? prefsObj : readUsagiPrefsObj();
+  return `${SCENES[sceneIndex(p)]?.id ?? "starry-meadow"}:${bgBlurMode(p)}:${normalFontEnabled(p) ? 1 : 0}`;
+};
 
 const DAY = 86400000;
 const dayOf = (ms) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
@@ -120,9 +143,10 @@ export default class UsagiChrome extends View {
     this.applied = null;
     this.applying = false;
     cx.spawn(async (cx) => this.applyScene(cx));
-    cx.timer.every(60000, (cx) => cx.spawn(async (cx) => this.applyScene(cx)));
-    cx.timer.every(1000, (cx) => {
-      if (desiredSceneKey() !== this.applied) cx.spawn(async (cx) => this.applyScene(cx));
+    cx.timer.every(60000, (cx) => {
+      if (window()?.visible !== false && !this.applying && desiredSceneKey() !== this.applied) {
+        cx.spawn(async (cx) => this.applyScene(cx));
+      }
     });
     cx.spawn(async (cx) => {
       for (;;) if (String(await nextCommand()).endsWith("next-scene")) this.nextScene(cx);
@@ -192,25 +216,30 @@ export default class UsagiChrome extends View {
 
   render(cx) {
     const t = theme();
-    const collapsed = narrow();
-    const macos = window()?.platform === "macos";
-    if (!checking() && !props()?.footer && !this.applying && desiredSceneKey() !== this.applied) {
+    const root = layout();
+    const sidePx = find(root, "sidebar")?.size?.px;
+    const collapsed = (sidePx ?? Infinity) < 160;
+    const win = window();
+    const macos = platform() === "macos";
+    const prefs = readUsagiPrefsObj();
+    const nf = Boolean(prefs?.normalFont);
+    if (!checking() && !props()?.footer && !this.applying && desiredSceneKey(prefs) !== this.applied) {
       cx.spawn(async (cx) => this.applyScene(cx));
     }
     if (!checking() && !collapsed && wasCollapsedByToggle() && !props()?.footer) {
       setCollapsedState(false);
       for (const id of RAIL_HIDES) {
-        if (!find(layout(), id)) continue;
+        if (!find(root, id)) continue;
         if (id === "sessions" && !showSessionsAllowed()) continue;
         run("layout.show", { id });
       }
     }
-    if (!checking() && collapsed && macos && !props()?.footer && find(layout(), "sidebar")?.size?.px === 92) {
+    if (!checking() && collapsed && macos && !props()?.footer && sidePx === 92) {
       run("layout.resize", { id: "sidebar", px: FOLDED_MAC });
     }
     if (props()?.footer) {
-      const fxOn = shared("usagi.prefs")?.hookEffects !== false;
-      const zh = shared("usagi.prefs")?.lang === "zh-CN";
+      const fxOn = prefs?.hookEffects !== false;
+      const zh = prefs?.lang === "zh-CN";
       const openUsagiSettings = () => {
         const zoom = Number(settings()?.zoom) || 1;
         const vp = globalThis.window?.viewport_size?.();
@@ -238,11 +267,11 @@ export default class UsagiChrome extends View {
     const day = Math.floor((dayOf(Date.now()) - this.start) / DAY) + 1;
     const hour = new Date().getHours();
     const night = hour < 6 || hour >= 18;
-    const sc = SCENES[sceneIndex()];
-    const w = this.width ?? ((find(layout(), "sidebar")?.size?.px ?? 292) - 4);
-    const showLights = macos && !window()?.fullscreen;
+    const sc = SCENES[sceneIndex(prefs)];
+    const w = this.width ?? ((sidePx ?? 292) - 4);
+    const showLights = macos && !win?.fullscreen;
     if (collapsed) {
-      const zhCol = shared("usagi.prefs")?.lang === "zh-CN";
+      const zhCol = prefs?.lang === "zh-CN";
       const macPl = Math.max(4, Math.min(68, Math.floor(w - 34)));
       return h_flex().id("usagi-brand").size_full().items_center().text_size(12).overflow_hidden()
         .on_size_change((size, cx) => { if (Math.abs((this.width ?? -9) - size.width) > 0.5) { this.width = size.width; cx.notify(); } })
@@ -250,15 +279,16 @@ export default class UsagiChrome extends View {
         .when(!showLights, (el) => el.px(4).justify_center())
         .child(this.button("sidebar-toggle", "sidebar", toggleSidebar, zhCol ? "展开侧边栏" : "Unfold sidebar", true));
     }
-    const tlX = layout()?.traffic_lights?.[0] ?? 20;
+    const tlX = root?.traffic_lights?.[0] ?? 20;
     const leftPad = showLights ? Math.max(8, Math.ceil((tlX + 56) / (Number(settings()?.zoom) || 1) - 10)) : 6;
     const avail = w - leftPad - 4;
     const showSearch = avail >= 172;
     const showFace = avail >= 126;
     const showTitle = avail >= 72;
-    const lead = currentProtagonist();
-    const zh = shared("usagi.prefs")?.lang === "zh-CN";
-    const blur = bgBlurMode();
+    const lead = currentProtagonist(prefs);
+    const zh = prefs?.lang === "zh-CN";
+    const blur = bgBlurMode(prefs);
+    const isPinned = Boolean(pinnedScene(prefs));
     const blurTagZh = blur > 0 ? ` · 模糊 ${blur}%` : "";
     const blurTagEn = blur > 0 ? ` · Blur ${blur}%` : "";
     const dayLine = zh ? `${lead.zh || lead.name} · 第 ${day} 天` : `${lead.name} · Day ${day}`;
@@ -267,15 +297,15 @@ export default class UsagiChrome extends View {
       .child(h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
         .when(showFace, (el) => el.child(div().size(36).flex_none().border(2).border_color(t.accent).child(image(`mods/usagi-party/faces/${lead.id}.png`).size(32))))
         .when(showTitle, (el) => el.child(v_flex().flex_1().min_w(0).gap(2).overflow_hidden()
-          .child(div().min_w(0).truncate().font_family(uiFont("Galmuri14", "HERDR")).text_size(15).line_height(1.15).text_color(t.foreground).child("HERDR"))
+          .child(div().min_w(0).truncate().font_family(uiFont("Galmuri14", "HERDR", nf)).text_size(15).line_height(1.15).text_color(t.foreground).child("HERDR"))
           .child(h_flex().id("usagi-days").min_w(0).gap(4).items_center().cursor_pointer().hover((s) => s.opacity(0.8))
             .tooltip(zh
-              ? `${lead.cry} 主角: ${lead.zh} · 旅程始于 ${ymd(this.start)}\n当前场景: ${sc.zh || sc.name} (${pinnedScene() ? "已在乌萨奇设置固定" : "每小时自动轮换"}${blurTagZh})\n点击切换下一套场景`
-              : `${lead.cry} Lead: ${lead.name} · Journey began ${ymd(this.start)}\nScene: ${sc.name} (${pinnedScene() ? "pinned in Usagi Settings" : "changes every hour"}${blurTagEn})\nClick: next scene`)
+              ? `${lead.cry} 主角: ${lead.zh} · 旅程始于 ${ymd(this.start)}\n当前场景: ${sc.zh || sc.name} (${isPinned ? "已在乌萨奇设置固定" : "每小时自动轮换"}${blurTagZh})\n点击切换下一套场景`
+              : `${lead.cry} Lead: ${lead.name} · Journey began ${ymd(this.start)}\nScene: ${sc.name} (${isPinned ? "pinned in Usagi Settings" : "changes every hour"}${blurTagEn})\nClick: next scene`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => this.nextScene(cx))
             .child(svg(ICON(night ? "moon" : "sun")).size(10).flex_none().text_color(night ? "#c8d4ff" : t.accent))
-            .child(div().min_w(0).truncate().font_family(uiFont("Galmuri9", dayLine)).text_size(10).line_height(1.15).text_color(t.accent).child(dayLine))))))
+            .child(div().min_w(0).truncate().font_family(uiFont("Galmuri9", dayLine, nf)).text_size(10).line_height(1.15).text_color(t.accent).child(dayLine))))))
       .when(showSearch, (el) => el.child(this.button("search", "search", () => run("mod.open", { name: "picker" }), zh ? "搜索" : "Search")))
       .child(this.button("sidebar-toggle", "sidebar", toggleSidebar, zh ? "收起侧边栏 (Ctrl+Shift+B 隐藏)" : "Fold sidebar (Ctrl+Shift+B hides it)"));
   }

@@ -12,19 +12,34 @@ import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { agents, panes, spaces, terminals, hc, exec, run, pickFiles, theme, shared, setShared, props, closeOverlay, checking, home, appHome, window } from "herdr";
 import { character, protagonistOf, facePath, isAgentPane, agentKey, alpha, mix } from "./party.js";
-import { readPrompt, sameAsk, askKey, keyFor, initialChoiceKeys, shouldWizardSubmit, resolveStillBlocked, nextChoiceFallback, tailLines, cut, formatHelpLog } from "./prompt.js";
+import { readPrompt, sameAsk, askKey, keyFor, initialChoiceKeys, shouldWizardSubmit, resolveStillBlocked, nextChoiceFallback, reconcileHelpDialogTarget, tailLines, cut, formatHelpLog } from "./prompt.js";
 import { formatConversation, resolveInteractionMode, isHookOnlyHelp, formatSessionCopyText, composeReplyPayload, classifyFreeEntryState, classifyHcSendResult } from "./conversation.js";
-import { DISMISSED_HELP_KEY, isHelpDismissed, markHelpDismissed, reconcileHelpDialogTarget } from "./help-dismiss.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
 const PY = () => (platform() === "windows" ? "python" : "python3");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 const currentLang = () => (shared("usagi.prefs")?.lang === "zh-CN" ? "zh-CN" : "en");
 const READ_MS = 1500;
-const AFTER_MS = [90, 110, 140, 220, 380, 650, 1000];
+const AFTER_MS = [25, 90, 140, 220, 380, 650, 1000];
 const BODY_LINES = 4;
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
 const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
@@ -234,16 +249,6 @@ function hookForTerminal(address) {
       && now - (Number(h.at) || 0) < 5 * 60000,
   );
   return recent ?? null;
-}
-
-function dismissHelpFor(address) {
-  if (!address || checking()) return;
-  const ag = agents().find((a) => a.address === address) ?? null;
-  const tm = terminals().find((t) => t?.address === address && t.state !== "exited") ?? null;
-  const acts = shared("usagi.activity") ?? {};
-  if (ag?.status !== "blocked" && tm?.status !== "blocked" && acts[address]?.status !== "blocked") return;
-  const res = markHelpDismissed(shared(DISMISSED_HELP_KEY), address, { agentEntry: ag, termEntry: tm });
-  if (res.changed) setShared(DISMISSED_HELP_KEY, res.dismissed);
 }
 
 export default class UsagiHelp extends View {
@@ -466,17 +471,14 @@ export default class UsagiHelp extends View {
   }
 
   queue(includePinned = true) {
-    const dis = shared(DISMISSED_HELP_KEY) ?? {};
-    const liveTerms = new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
     const recent = (addr, seq) => {
       const done = this.answered?.get(addr);
       return Boolean(done) && (seq == null ? Date.now() - done.at < 8000 : done.seq === seq);
     };
-    const dismissed = (a) => isHelpDismissed(a.address, dis, a, liveTerms.get(a.address) ?? null);
-    const blocked = agents().filter((a) => a.status === "blocked" && !recent(a.address, a.seq) && !dismissed(a)).sort((a, b) => a.seq - b.seq).map((a) => a.address);
+    const blocked = agents().filter((a) => a.status === "blocked" && !recent(a.address, a.seq)).sort((a, b) => a.seq - b.seq).map((a) => a.address);
     const acts = shared("usagi.activity") ?? {};
-    const quiet = unreported().filter((a) => acts[a.address]?.status === "blocked" && !recent(a.address, null) && !dismissed(a)).map((a) => a.address);
-    const dockedBlocked = dockedList().filter((a) => (a.status === "blocked" || acts[a.address]?.status === "blocked") && !recent(a.address, null) && !dismissed(a)).map((a) => a.address);
+    const quiet = unreported().filter((a) => acts[a.address]?.status === "blocked" && !recent(a.address, null)).map((a) => a.address);
+    const dockedBlocked = dockedList().filter((a) => (a.status === "blocked" || acts[a.address]?.status === "blocked") && !recent(a.address, null)).map((a) => a.address);
     const list = [...new Set([...blocked, ...quiet, ...dockedBlocked])];
     return includePinned && this.pinned ? [this.pinned, ...list.filter((x) => x !== this.pinned)] : list;
   }
@@ -546,7 +548,6 @@ export default class UsagiHelp extends View {
   tick(cx) {
     if (this.busy) return;
     const userTyping = this.replyFocused || this.replyHasRawText || Boolean(this.pendingFreeOption);
-    const dis = shared(DISMISSED_HELP_KEY) ?? {};
     const acts = shared("usagi.activity") ?? {};
     const liveTerms = new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
     const checkAddr = this.pinned ?? this.current;
@@ -557,7 +558,6 @@ export default class UsagiHelp extends View {
       || checkTm?.status === "blocked"
       || acts[checkAddr]?.status === "blocked"
     );
-    const targetDismissed = Boolean(checkAddr) && isHelpDismissed(checkAddr, dis, checkAg, checkTm);
     const plan = reconcileHelpDialogTarget({
       current: this.current,
       pinned: this.pinned,
@@ -565,7 +565,6 @@ export default class UsagiHelp extends View {
       queue: this.queue(false),
       userTyping,
       stillBlocked,
-      dismissed: targetDismissed,
     });
     this.pinned = plan.nextPinned;
     if (plan.action === "dismiss") {
@@ -592,7 +591,6 @@ export default class UsagiHelp extends View {
   }
 
   goTo(address) {
-    dismissHelpFor(address);
     const w = this.who(address);
     const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((e) => e?.terminal === address);
     const inlineMap = shared("usagi.collapsedInline");
@@ -1121,6 +1119,12 @@ export default class UsagiHelp extends View {
         await cx2.sleep(ms);
         elapsedMs += ms;
         if (!this.alive) return;
+        const aFast = partyList().find((x) => x.address === address);
+        if (resolveStillBlocked(aFast, shared("usagi.activity")?.[address]?.status ?? null) === false) {
+          this.busy = null;
+          this.advance(cx2, address);
+          return;
+        }
         const again = await this.screen(address);
         if (again.error) continue;
         const next = again.text != null ? readPrompt(again.text) : null;
@@ -1777,20 +1781,16 @@ export default class UsagiHelp extends View {
     const s = STR[currentLang()];
     const t = theme();
     const q = this.queue();
+    const rawQ = (!this.pinned || this.pinnedBlocked) ? this.queue(false) : q;
     const address = this.current;
     if (!checking() && !this.busy && address && !this.dismissSyncQueued) {
       const userTyping = this.replyFocused || this.replyHasRawText || Boolean(this.pendingFreeOption);
-      if (!userTyping && (!this.pinned || this.pinnedBlocked)) {
-        const dis = shared(DISMISSED_HELP_KEY) ?? {};
-        const ag = agents().find((a) => a.address === address) ?? null;
-        const tm = terminals().find((k) => k?.address === address && k.state !== "exited") ?? null;
-        if (isHelpDismissed(address, dis, ag, tm)) {
-          this.dismissSyncQueued = true;
-          cx.timer.after(0, (cx2) => {
-            this.dismissSyncQueued = false;
-            if (this.alive) this.tick(cx2);
-          });
-        }
+      if (!userTyping && (!this.pinned || this.pinnedBlocked) && !rawQ.includes(address)) {
+        this.dismissSyncQueued = true;
+        cx.timer.after(0, (cx2) => {
+          this.dismissSyncQueued = false;
+          if (this.alive) this.tick(cx2);
+        });
       }
     }
     const w = address ? this.who(address) : null;

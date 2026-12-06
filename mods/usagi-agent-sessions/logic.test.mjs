@@ -9,6 +9,8 @@ import {
   resumeArgv,
   parseAgyConversationsTable,
   filterAndGroup,
+  shouldAutoRefreshOnRender,
+  resolveSessionsAfterAttempt,
 } from "./logic.js";
 
 let ok = 0;
@@ -74,6 +76,57 @@ test("filterAndGroup counts across ranges and keeps newest first", () => {
     ["Today", ["today"]],
     ["Last 7 days", ["week"]],
   ]);
+});
+
+test("shouldAutoRefreshOnRender gates t=0 spawns and resolveSessionsAfterAttempt prevents error retry loops", () => {
+  // Default settings (historyMenu off) or sessions-quota active -> never auto-spawns from render()
+  assert.equal(shouldAutoRefreshOnRender({
+    checkingMode: false,
+    initialTried: false,
+    loading: false,
+    prefs: { historyMenu: false },
+    agent: "pi",
+    sessionsActiveId: "sessions-history",
+  }), false);
+  assert.equal(shouldAutoRefreshOnRender({
+    checkingMode: false,
+    initialTried: false,
+    loading: false,
+    prefs: { historyMenu: true },
+    agent: "pi",
+    sessionsActiveId: "sessions-quota",
+  }), false);
+  assert.equal(shouldAutoRefreshOnRender({
+    checkingMode: false,
+    initialTried: false,
+    loading: false,
+    prefs: { historyMenu: true, piTab: false },
+    agent: "pi",
+    sessionsActiveId: "sessions-history",
+  }), false);
+  // Active History tab, enabled source, never tried yet -> triggers once
+  assert.equal(shouldAutoRefreshOnRender({
+    checkingMode: false,
+    initialTried: false,
+    loading: false,
+    prefs: { historyMenu: true, piTab: true },
+    agent: "pi",
+    sessionsActiveId: "sessions-history",
+  }), true);
+  // Once initialTried is true (even if list.mjs failed!), render() must NEVER loop-spawn
+  assert.equal(shouldAutoRefreshOnRender({
+    checkingMode: false,
+    initialTried: true,
+    loading: false,
+    prefs: { historyMenu: true, piTab: true },
+    agent: "pi",
+    sessionsActiveId: "sessions-history",
+  }), false);
+
+  // Failed initial attempt normalizes null -> [] while failed subsequent attempt preserves loaded sessions
+  assert.deepEqual(resolveSessionsAfterAttempt(null, null), []);
+  assert.deepEqual(resolveSessionsAfterAttempt([{ id: "s1" }], null), [{ id: "s1" }]);
+  assert.deepEqual(resolveSessionsAfterAttempt(null, [{ id: "s2" }]), [{ id: "s2" }]);
 });
 
 console.log(`all passed (${ok})`);

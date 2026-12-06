@@ -306,6 +306,39 @@ export function resolveStillBlocked(agentEntry, activityStatus = null) {
   return st == null ? null : st === "blocked";
 }
 
+/**
+ * Reconcile the open `usagi-help` dialog's target on live status updates or ticks:
+ * - Never interrupts while the user is actively typing (`userTyping`).
+ * - Keeps an intentionally opened empty dialog (`current === null`) open until Esc.
+ * - Keeps a blocked target pinned until the user actually confirms/resolves it (`stillBlocked === false`),
+ *   then immediately switches to the next queued blocked agent or auto-closes the dialog.
+ */
+export function reconcileHelpDialogTarget({
+  current = null,
+  pinned = null,
+  pinnedBlocked = false,
+  queue = [],
+  userTyping = false,
+  stillBlocked = false,
+} = {}) {
+  if (userTyping) {
+    return { action: "keep", nextTarget: current, nextPinned: pinned };
+  }
+  const nextPinned = pinned && pinnedBlocked && !stillBlocked ? null : pinned;
+  const baseQ = Array.isArray(queue) ? queue : [];
+  const effectiveQ = nextPinned ? [nextPinned, ...baseQ.filter((x) => x !== nextPinned)] : baseQ;
+
+  if (current && !effectiveQ.includes(current)) {
+    const next = effectiveQ[0] ?? null;
+    if (!next) return { action: "dismiss", nextTarget: null, nextPinned: null };
+    return { action: "switch", nextTarget: next, nextPinned };
+  }
+  if (!current && effectiveQ.length > 0) {
+    return { action: "switch", nextTarget: effectiveQ[0], nextPinned };
+  }
+  return { action: "keep", nextTarget: current, nextPinned };
+}
+
 // Pure fallback decision for `choose()`'s fast poll loop:
 // Fast polls (< 340ms) only observe dismissal (`!next`); fallback keystrokes wait until
 // `elapsedMs >= minFallbackMs` so slower TUIs (120-300ms) never receive stray extra keys.

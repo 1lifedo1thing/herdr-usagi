@@ -2,14 +2,29 @@
 // shrinks cleanly to one slim 76px row when there is exactly one space (fit.js) and supports the World Map "all" space chip.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, home, readTextFile, props, checking } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, home, readTextFile, props, checking } from "herdr";
 import { fitHeight, plan, H } from "./fit.js";
-import { DISMISSED_HELP_KEY, effectiveSpaceStatus } from "./help-dismiss.js";
 
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 
 const isZh = () => shared("usagi.prefs")?.lang === "zh-CN";
 const PLACES = {
@@ -38,9 +53,9 @@ const placeLabel = (id, zh) => (zh ? (PLACES_ZH[id] ?? PLACES[id] ?? id) : (PLAC
 const PLACE_IDS = ["meadow", "ramen", "pudding", "stage", "forest", "house", "market", "onsen"];
 const PLACES_FILE = `${appHome()}/mods/usagi-spaces/places.json`;
 const allName = () => shared("sessions.spaces")?.all ?? null;
-const placeOf = (name, places) => (name === allName() ? "map"
+const placeOf = (name, places, everyName = allName()) => (name === everyName ? "map"
   : PLACE_IDS.includes(places[name]) ? places[name] : PLACE_IDS[[...name].reduce((n, c) => n + c.codePointAt(0), 0) % PLACE_IDS.length]);
-const placeFor = (name, places) => `mods/usagi-spaces/art/${placeOf(name, places)}.png`;
+const placeFor = (name, places, everyName = allName()) => `mods/usagi-spaces/art/${placeOf(name, places, everyName)}.png`;
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
 
@@ -60,8 +75,6 @@ function findWhere(node, test) {
   }
   return null;
 }
-
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
 function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
@@ -111,22 +124,25 @@ export default class UsagiSpaces extends View {
       cx.notify();
     });
     this.refreshMachines(cx);
-    cx.timer.every(20000, cx => this.refreshMachines(cx));
+    cx.timer.every(20000, cx => { if (window()?.visible !== false) this.refreshMachines(cx); });
     cx.timer.every(1000, (cx) => this.checkNew(cx));
   }
 
   checkNew(cx) {
+    const win = window();
+    if (win?.visible === false) return;
     const sp = spaces();
     const hasNew = sp.some((s) => !this.shown.has(s.id));
-    if (window()?.active === false && !hasNew) return;
+    const winActive = win?.active !== false;
+    if (!winActive && !hasNew) return;
     const now = Date.now();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
-    const due = this.due(now, sp, panes());
+    const due = this.due(now, sp, panes(), winActive);
     if (due.size) this.refreshGit(due, cx);
     if (hasNew) cx.notify();
   }
 
-  due(now, sp, ps) {
+  due(now, sp, ps, winActive = true) {
     const at = {};
     for (const s of sp) at[s.id] = where(s, ps);
     const keys = new Set(Object.values(at).filter((k) => JSON.parse(k)[1]));
@@ -151,7 +167,7 @@ export default class UsagiSpaces extends View {
       if (ready && this.ready[m.name] === false) for (const k of keys) if (JSON.parse(k)[0] === m.name) due.add(k);
       this.ready[m.name] = ready;
     }
-    if (window()?.active) {
+    if (winActive) {
       for (const k of keys) {
         const asks = this.git[k] || this.unsure.has(k);
         if (asks && !this.folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
@@ -167,8 +183,16 @@ export default class UsagiSpaces extends View {
 
   refreshMachines(cx) {
     cx.spawn(async cx => {
-      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
-      cx.notify();
+      try {
+        const r = await hc(["machine", "ls", "--json"]);
+        if (r.code === 0) {
+          const next = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary);
+          if (JSON.stringify(next) !== JSON.stringify(this.machines)) {
+            this.machines = next;
+            cx.notify();
+          }
+        }
+      } catch {}
     });
   }
 
@@ -200,11 +224,21 @@ export default class UsagiSpaces extends View {
         this.git[key] = null;
         return;
       }
-      const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-      const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on });
-      const repo = common.stdout.trim();
+      let topDir = this.git[key]?.top ?? "";
+      let repo = this.git[key]?.repoPath ?? "";
+      if (!topDir || !repo) {
+        const rev = await exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, on });
+        if (rev.code !== 0) {
+          this.unsure.add(key);
+          this.git[key] ??= null;
+          return;
+        }
+        const revLines = rev.stdout.trim().split(/\r?\n/);
+        topDir = (revLines[0] ?? "").trim();
+        repo = (revLines[1] ?? revLines[0] ?? "").trim();
+      }
       const name = repo.endsWith("/.git") ? base(repo.slice(0, -5)) : base(repo).replace(/\.git$/, "");
-      const info = { name, branch: null, ahead: 0, behind: 0, dirty: 0, upstream: false, top: top.stdout.trim(), repo: JSON.stringify([on, repo]), linked: repo !== `${top.stdout.trim()}/.git` };
+      const info = { name, branch: null, ahead: 0, behind: 0, dirty: 0, upstream: false, top: topDir, repoPath: repo, repo: JSON.stringify([on, repo]), linked: repo !== `${topDir}/.git` };
       for (const line of r.stdout.split("\n")) {
         if (line && !line.startsWith("# ")) info.dirty++;
         else if (line.startsWith("# branch.upstream ")) info.upstream = true;
@@ -241,11 +275,11 @@ export default class UsagiSpaces extends View {
     openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
   }
 
-  ordered() {
-    const sp = spaces(), ps = panes();
+  ordered(spOpt = null, everyName = undefined) {
+    const sp = spOpt ?? spaces(), ps = panes();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    const every = allName();
+    const every = everyName !== undefined ? everyName : allName();
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null, sum: this.sum(w, ps) })).filter((r) => this.shown.has(r.w.id) && r.w.name !== every);
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
@@ -262,22 +296,20 @@ export default class UsagiSpaces extends View {
     return out;
   }
 
-  panelWidth() {
-    return this.width ?? ((find(layout(), "sidebar")?.size?.px ?? 292) - 4);
-  }
-
-  grouped(t, collapsed, single, width) {
-    const rows = this.ordered();
-    const draw = (r) => (collapsed ? { el: this.compact(r, t), h: r.tree ? 0 : 36 }
-      : single ? { el: this.slim(r, t, width), h: H.slim } : { el: this.row(r, t, width), h: rowHeight(r) });
+  grouped(t, collapsed, single, width, ctx = null) {
+    const rows = this.ordered(ctx?.sp, ctx?.everyName);
+    const draw = (r) => (collapsed ? { el: this.compact(r, t, ctx), h: r.tree ? 0 : 36 }
+      : single ? { el: this.slim(r, t, width, ctx), h: H.slim } : { el: this.row(r, t, width, ctx), h: rowHeight(r) });
     const fixed = (el, h) => ({ el, h });
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name)])].sort();
+    const spList = ctx?.sp ?? spaces();
     const loading = m => {
       const l = machines().find(k => k.name === m)?.layout;
       return l === "loading" || (!l && this.machines.some(k => k.name === m && k.state === "connected"))
-        || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+        || spList.some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
-    const zh = isZh();
+    const zh = ctx ? ctx.zh : isZh();
+    const nf = ctx ? ctx.nf : undefined;
     const loadingRow = m => div().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(8).text_size(12).text_color(t.dim).child(collapsed ? "…" : (zh ? "加载中…" : "Loading…"));
     if (!remote.length) return loading(null) && !rows.length ? [fixed(loadingRow(null), 28)] : rows.map(draw);
     const machineNames = [null, ...remote];
@@ -290,7 +322,7 @@ export default class UsagiSpaces extends View {
       const rawState = machine?.state ? machine.state.replace(/_/g, " ") : "asleep";
       const STATE_ZH = { asleep: "休眠中", disconnected: "已断开", connecting: "连接中", offline: "离线", unreachable: "不可达" };
       const offlineState = zh ? (STATE_ZH[rawState.toLowerCase()] ?? rawState) : rawState;
-      const head = h_flex().id(`machine-${m ?? "local"}`).w_full().min_w(0).h(26).flex_none().px(collapsed ? 2 : 8).gap(7).items_center().overflow_hidden().font_family(uiFont("Galmuri9", machineLabel)).text_size(10).line_height(1.15).text_color(t.dim)
+      const head = h_flex().id(`machine-${m ?? "local"}`).w_full().min_w(0).h(26).flex_none().px(collapsed ? 2 : 8).gap(7).items_center().overflow_hidden().font_family(uiFont("Galmuri9", machineLabel, nf)).text_size(10).line_height(1.15).text_color(t.dim)
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
           folded ? this.folded.delete(m) : this.folded.add(m);
@@ -323,9 +355,9 @@ export default class UsagiSpaces extends View {
     return { whereStr, ahead: g.ahead ?? 0, behind: g.behind ?? 0 };
   }
 
-  gitTail(parts, compact, t) {
+  gitTail(parts, compact, t, nf = undefined) {
     const showWhere = !compact && Boolean(parts.whereStr);
-    return h_flex().flex_1().min_w(0).gap(4).justify_end().items_center().overflow_hidden().font_family(uiFont("Galmuri9", parts.whereStr || "a")).text_size(10).line_height(1.15).text_color(t.dim)
+    return h_flex().flex_1().min_w(0).gap(4).justify_end().items_center().overflow_hidden().font_family(uiFont("Galmuri9", parts.whereStr || "a", nf)).text_size(10).line_height(1.15).text_color(t.dim)
       .when(showWhere, (el) => el.child(div().min_w(0).truncate().child(parts.whereStr)))
       .when(parts.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`↑${parts.ahead}`)))
       .when(parts.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`↓${parts.behind}`)));
@@ -342,8 +374,8 @@ export default class UsagiSpaces extends View {
     };
   }
 
-  gitLines(sum, t, zh = false) {
-    const line = (color, text) => div().min_w(0).truncate().font_family(uiFont("Galmuri9", text)).text_size(10).line_height(1.15).text_color(color).child(text);
+  gitLines(sum, t, zh = false, nf = undefined) {
+    const line = (color, text) => div().min_w(0).truncate().font_family(uiFont("Galmuri9", text, nf)).text_size(10).line_height(1.15).text_color(color).child(text);
     return [
       sum.dirty > 0 && line(t.ansi3, zh ? `${sum.dirty} 个未提交文件` : `${sum.dirty} uncommitted ${sum.dirty === 1 ? "file" : "files"}`),
       sum.ahead > 0 && line(t.ansi2, zh ? `${sum.ahead} 个未推送提交` : `${sum.ahead} unpushed ${sum.ahead === 1 ? "commit" : "commits"}`),
@@ -351,17 +383,19 @@ export default class UsagiSpaces extends View {
     ].filter(Boolean);
   }
 
-  gitCompact(sum, t, zh = false) {
+  gitCompact(sum, t, zh = false, nf = undefined) {
     if (!sum.dirty && !sum.ahead && !sum.local) return [];
     const noRem = zh ? "无远程" : "no remote";
-    return [h_flex().w_full().min_w(0).gap(5).items_center().overflow_hidden().font_family(uiFont("Galmuri9", noRem)).text_size(10).line_height(1.15)
+    return [h_flex().w_full().min_w(0).gap(5).items_center().overflow_hidden().font_family(uiFont("Galmuri9", noRem, nf)).text_size(10).line_height(1.15)
       .when(sum.dirty > 0, (el) => el.child(div().flex_none().text_color(t.ansi3).child(`±${sum.dirty}`)))
       .when(sum.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`↑${sum.ahead}`)))
       .when(sum.local > 0, (el) => el.child(div().min_w(0).truncate().text_color(t.ansi1).child(noRem)))];
   }
 
-  row({ w, i, g, sum, tree }, t, width) {
-    const zh = isZh();
+  row({ w, i, g, sum, tree }, t, width, ctx = null) {
+    const zh = ctx ? ctx.zh : isZh();
+    const nf = ctx ? ctx.nf : undefined;
+    const everyName = ctx ? ctx.everyName : allName();
     const on = w.active;
     const compact = width < 236;
     const tile = compact ? 32 : width < 276 ? 38 : 42;
@@ -370,7 +404,8 @@ export default class UsagiSpaces extends View {
     const textW = Math.max(60, width - 24 - (padX * 2 + 4) - (tree ? 30 : tile + gapX));
     const tail = this.tailParts(g, tree, w.name, zh);
     const hasTail = Boolean(tail && (compact ? (tail.ahead > 0 || tail.behind > 0) : (tail.whereStr || tail.ahead > 0 || tail.behind > 0)));
-    const pl = placeLabel(placeOf(w.name, this.places), zh);
+    const pId = placeOf(w.name, this.places, everyName);
+    const pl = placeLabel(pId, zh);
     const notes = [
       tail?.whereStr ? `Git: ${tail.whereStr}` : null,
       sum.dirty > 0 ? (zh ? `${sum.dirty} 个未提交文件` : `${sum.dirty} uncommitted ${sum.dirty === 1 ? "file" : "files"}`) : null,
@@ -378,7 +413,7 @@ export default class UsagiSpaces extends View {
       sum.local > 0 ? (zh ? `${sum.local} 个仓库无远程` : `${sum.local} ${sum.local === 1 ? "repo" : "repos"} without a remote`) : null,
     ].filter(Boolean);
     const gitFlags = (sum.dirty > 0 ? 1 : 0) + (sum.ahead > 0 ? 1 : 0) + (sum.local > 0 ? 1 : 0);
-    const gitEls = compact || gitFlags > 1 ? this.gitCompact(sum, t, zh) : this.gitLines(sum, t, zh);
+    const gitEls = compact || gitFlags > 1 ? this.gitCompact(sum, t, zh, nf) : this.gitLines(sum, t, zh, nf);
     return v_flex().relative().id(`space-${w.id}`).w_full().min_w(0).overflow_hidden().px(padX).py(tree ? 2 : 3).min_h(tree ? 24 : compact ? 40 : 48).flex_none().justify_center().border(2)
       .tooltip([`${w.name} · ${pl}`, ...notes].join("\n"))
       .when(on, (el) => el.bg(alpha(t.accent, "14")).border_color(t.accent))
@@ -407,21 +442,23 @@ export default class UsagiSpaces extends View {
         h_flex().w_full().min_w(0).gap(gapX).items_center()
           .when(Boolean(tree), el => el.pl(compact ? 14 : 22).child(svg(ICON("branch")).size(12).flex_none().text_color(t.dim)))
           .when(!tree, el => el.child(div().id(`place-${w.id}`).size(tile).flex_none().border(2).border_color(on ? t.accent : alpha(t.border, "80"))
-            .child(image(placeFor(w.name, this.places)).size(tile - 4))))
+            .child(image(placeFor(w.name, this.places, everyName)).size(tile - 4))))
           .child(v_flex().flex_1().min_w(0).gap(1).overflow_hidden()
             .child(h_flex().w_full().min_w(0).gap(5).items_center().overflow_hidden()
               .when(on, el => el.child(svg(ICON("cursor")).size(10).flex_none().text_color(t.accent)))
               .child(hasTail
-                ? div().flex_shrink(1).min_w(36).max_w(Math.max(64, Math.floor(textW * 0.62))).truncate().font_family(uiFont("Galmuri11", w.name)).text_color(t.foreground).child(w.name)
-                : div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", w.name)).text_color(t.foreground).child(w.name))
-              .when(hasTail, el => el.child(this.gitTail(tail, compact, t))))
-            .when(!tree, el => el.child(div().min_w(0).truncate().font_family(uiFont("Galmuri9", pl)).text_size(9.5).line_height(1.15).text_color(t.accent).child(pl)))
+                ? div().flex_shrink(1).min_w(36).max_w(Math.max(64, Math.floor(textW * 0.62))).truncate().font_family(uiFont("Galmuri11", w.name, nf)).text_color(t.foreground).child(w.name)
+                : div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", w.name, nf)).text_color(t.foreground).child(w.name))
+              .when(hasTail, el => el.child(this.gitTail(tail, compact, t, nf))))
+            .when(!tree, el => el.child(div().min_w(0).truncate().font_family(uiFont("Galmuri9", pl, nf)).text_size(9.5).line_height(1.15).text_color(t.accent).child(pl)))
             .when(!tree, el => el.children(gitEls))),
       );
   }
 
-  slim({ w, g, sum }, t, width) {
-    const zh = isZh();
+  slim({ w, g, sum }, t, width, ctx = null) {
+    const zh = ctx ? ctx.zh : isZh();
+    const nf = ctx ? ctx.nf : undefined;
+    const everyName = ctx ? ctx.everyName : allName();
     const on = w.active;
     const compact = width < 236;
     const tile = compact ? 24 : 28;
@@ -430,7 +467,8 @@ export default class UsagiSpaces extends View {
     const showLocal = sum.local > 0 && !compact;
     const badgeW = (sum.dirty > 0 ? 28 : 0) + (showLocal ? 58 : 0);
     const textW = Math.max(52, width - 20 - (compact ? 12 : 14) - tile - 16 - badgeW);
-    const pl = placeLabel(placeOf(w.name, this.places), zh);
+    const pId = placeOf(w.name, this.places, everyName);
+    const pl = placeLabel(pId, zh);
     const notes = [
       tail?.whereStr ? `Git: ${tail.whereStr}` : null,
       sum.dirty > 0 && (zh ? `${sum.dirty} 个未提交文件` : `${sum.dirty} uncommitted ${sum.dirty === 1 ? "file" : "files"}`),
@@ -438,27 +476,27 @@ export default class UsagiSpaces extends View {
       sum.local > 0 && (zh ? `${sum.local} 个仓库无远程` : `${sum.local} ${sum.local === 1 ? "repo" : "repos"} without a remote`),
     ].filter(Boolean);
     const noRem = zh ? "无远程" : "no remote";
-    const small = (el, txt = "a") => el.flex_none().font_family(uiFont("Galmuri9", txt)).text_size(10).line_height(1.15);
+    const small = (el, txt = "a") => el.flex_none().font_family(uiFont("Galmuri9", txt, nf)).text_size(10).line_height(1.15);
     return h_flex().id(`space-${w.id}`).w_full().min_w(0).h(H.slim).flex_none().px(compact ? 4 : 5).gap(compact ? 5 : 7).items_center().overflow_hidden().border(2)
       .when(on, (el) => el.bg(alpha(t.accent, "14")).border_color(t.accent))
       .when(!on, (el) => el.border_color("#00000000").hover((s) => s.bg(t.hover)))
       .tooltip([`${w.name} · ${pl}`, ...notes].join("\n"))
       .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w))
-      .child(div().size(tile).flex_none().border(1).border_color(on ? t.accent : alpha(t.border, "80")).child(image(placeFor(w.name, this.places)).size(tile - 2)))
+      .child(div().size(tile).flex_none().border(1).border_color(on ? t.accent : alpha(t.border, "80")).child(image(placeFor(w.name, this.places, everyName)).size(tile - 2)))
       .when(on, (el) => el.child(svg(ICON("cursor")).size(10).flex_none().text_color(t.accent)))
       .child(hasTail
-        ? div().flex_shrink(1).min_w(36).max_w(Math.max(56, Math.floor(textW * 0.6))).truncate().font_family(uiFont("Galmuri11", w.name)).text_color(t.foreground).child(w.name)
-        : div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", w.name)).text_color(t.foreground).child(w.name))
-      .when(hasTail, (el) => el.child(this.gitTail(tail, compact, t)))
+        ? div().flex_shrink(1).min_w(36).max_w(Math.max(56, Math.floor(textW * 0.6))).truncate().font_family(uiFont("Galmuri11", w.name, nf)).text_color(t.foreground).child(w.name)
+        : div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", w.name, nf)).text_color(t.foreground).child(w.name))
+      .when(hasTail, (el) => el.child(this.gitTail(tail, compact, t, nf)))
       .when(sum.dirty > 0, (el) => el.child(small(div()).text_color(t.ansi3).child(`±${sum.dirty}`)))
       .when(showLocal, (el) => el.child(small(div(), noRem).text_color(t.ansi1).child(noRem)));
   }
 
-  fit(items, count) {
+  fit(items, count, root = layout()) {
     const p = props() ?? {};
     if (checking() || p.fit === false || (count === 1 && !items.length)) return;
-    const node = findWhere(layout(), typeof p.block === "string" ? (n) => n.id === p.block : (n) => n.content?.mod === "usagi-spaces");
+    const node = findWhere(root, typeof p.block === "string" ? (n) => n.id === p.block : (n) => n.content?.mod === "usagi-spaces");
     const chrome = 2 * (Number(node?.border?.width) || 0);
     const r = plan(node, count, count === 1 ? fitHeight(items.map((i) => i.h), chrome) : null, this.fitMem);
     if (JSON.stringify(r.mem) !== JSON.stringify(this.fitMem)) {
@@ -470,31 +508,28 @@ export default class UsagiSpaces extends View {
     }
   }
 
-  spaceStatus(w) {
-    if (!w) return null;
-    if (w.status !== "blocked") return w.status;
-    return effectiveSpaceStatus(w, panes(), agents(), terminals(), shared(DISMISSED_HELP_KEY), shared("usagi.activity"));
-  }
-
-  compact({ w, tree }, t) {
+  compact({ w, tree }, t, ctx = null) {
     if (tree) return div();
-    const zh = isZh();
-    const st = this.spaceStatus(w);
+    const zh = ctx ? ctx.zh : isZh();
+    const everyName = ctx ? ctx.everyName : allName();
+    const pId = placeOf(w.name, this.places, everyName);
+    const st = w.status;
     return div().id(`space-${w.id}`).relative().size(34).flex_none().mx_auto().border(2)
       .border_color(w.active ? t.accent : alpha(t.border, "80")).hover((s) => s.border_color(t.accent))
-      .tooltip(`${w.name} · ${placeLabel(placeOf(w.name, this.places), zh)}`)
+      .tooltip(`${w.name} · ${placeLabel(pId, zh)}`)
       .on_click(() => run("space.select", { id: w.id }))
-      .child(image(placeFor(w.name, this.places)).size(30).when(!w.active, (el) => el.opacity(0.75)))
+      .child(image(placeFor(w.name, this.places, everyName)).size(30).when(!w.active, (el) => el.opacity(0.75)))
       .when(st === "working" || st === "blocked" || st === "done", (el) => el.child(div().absolute().right(0).bottom(0).size(7)
         .bg(tone(t, st)).border(1).border_color(alpha(t.background, ""))));
   }
 
-  allChip(w, t) {
-    const zh = isZh();
-    const name = w?.name ?? allName();
+  allChip(w, t, ctx = null) {
+    const zh = ctx ? ctx.zh : isZh();
+    const everyName = ctx ? ctx.everyName : allName();
+    const name = w?.name ?? everyName;
     const on = Boolean(w?.active);
     const mapName = placeLabel("map", zh);
-    const st = this.spaceStatus(w);
+    const st = w?.status ?? null;
     return h_flex().id(w ? `space-${w.id}` : "space-all-closed").h(22).flex_none().px(4).gap(5).items_center().border(1)
       .border_color(on ? t.accent : alpha(t.border, w ? "80" : "40"))
       .when(on, (el) => el.bg(alpha(t.accent, "14")))
@@ -504,20 +539,25 @@ export default class UsagiSpaces extends View {
         : (zh ? `${name} · ${mapName}（已关闭）\n点击重新打开` : `${name} · ${mapName} (closed)\nClick to open it again`))
       .on_click(() => (w ? run("space.select", { id: w.id }) : run("space.new", { name })))
       .when(Boolean(w), (el) => el.on_mouse_down("right", () => this.menu(w)))
-      .child(image(placeFor(name, this.places)).size(16))
+      .child(image(placeFor(name, this.places, everyName)).size(16))
       .child(div().text_size(11).text_color(on ? t.accent : w ? t.muted : t.dim).child(name))
       .when(st === "working" || st === "blocked" || st === "done", (el) => el.child(div().size(6).flex_none().bg(tone(t, st))));
   }
 
   render() {
     const t = theme();
-    const zh = isZh();
-    const collapsed = narrow();
+    const prefs = shared("usagi.prefs");
+    const zh = prefs?.lang === "zh-CN";
+    const nf = Boolean(prefs?.normalFont);
+    const root = layout();
+    const sideW = find(root, "sidebar")?.size?.px;
+    const collapsed = (sideW ?? Infinity) < 160;
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
     const ids = new Set(sp.map(p => p.id));
-    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
+    const prevColors = shared("space.colors") ?? {};
+    const kept = Object.fromEntries(Object.entries(prevColors).filter(([id]) => ids.has(id)));
+    let changed = Object.keys(kept).length !== Object.keys(prevColors).length;
     for (const p of sp) {
       if (kept[p.id] || p.name === "~") continue;
       const uses = c => Object.values(kept).filter(v => v === c).length;
@@ -525,14 +565,16 @@ export default class UsagiSpaces extends View {
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
-    const every = sp.find((w) => w.name === allName()) ?? null;
+    const everyName = allName();
+    const every = sp.find((w) => w.name === everyName) ?? null;
     const real = every ? sp.filter((w) => w !== every) : sp;
     const single = real.length === 1;
-    const width = this.panelWidth();
-    const hasAll = Boolean(allName());
+    const width = this.width ?? ((sideW ?? 292) - 4);
+    const hasAll = Boolean(everyName);
     const showAll = !collapsed && hasAll && width >= 200;
-    const items = [...(collapsed && every ? [{ el: this.compact({ w: every, tree: null }, t), h: 36 }] : []), ...this.grouped(t, collapsed, single, width)];
-    this.fit(items, real.length);
+    const ctx = { zh, nf, sp, everyName };
+    const items = [...(collapsed && every ? [{ el: this.compact({ w: every, tree: null }, t, ctx), h: 36 }] : []), ...this.grouped(t, collapsed, single, width, ctx)];
+    this.fit(items, real.length, root);
     const spacesTitle = zh ? "空间" : "SPACES";
     const newSpaceTip = zh ? "新建空间" : "New space";
     return v_flex().id("usagi-spaces").size_full().min_h(0).min_w(0).overflow_hidden().text_size(12)
@@ -543,9 +585,9 @@ export default class UsagiSpaces extends View {
             .tooltip(newSpaceTip).on_click(() => run("space.new")).child(svg(ICON("plus")).size(12)))
         : h_flex().h(H.header).flex_none().pl(width < 210 ? 6 : 8).pr(5).gap(5).items_center().overflow_hidden().border_b(2).border_color(alpha(t.border, "60"))
           .child(svg(ICON("house")).size(12).flex_none().text_color(t.accent))
-          .child(div().flex_none().font_family(uiFont("Galmuri11", spacesTitle)).text_size(11.5).line_height(1.15).text_color(t.accent).child(spacesTitle))
+          .child(div().flex_none().font_family(uiFont("Galmuri11", spacesTitle, nf)).text_size(11.5).line_height(1.15).text_color(t.accent).child(spacesTitle))
           .child(div().flex_1().min_w(0))
-          .when(showAll, (el) => el.child(this.allChip(every, t)))
+          .when(showAll, (el) => el.child(this.allChip(every, t, ctx)))
           .child(div().id("space-new").size(22).flex_none().flex().items_center().justify_center().text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.accent))
             .tooltip(newSpaceTip).on_click(() => run("space.new")).child(svg(ICON("plus")).size(12))))
       .child(single

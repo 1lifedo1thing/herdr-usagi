@@ -319,10 +319,6 @@ def build_targets():
     with open(party_lib_path, "r", encoding="utf-8") as fh:
         party_lib = fh.read()
 
-    help_dismiss_path = os.path.join(REPO_ROOT, "mods", "usagi-party", "help-dismiss.js")
-    with open(help_dismiss_path, "r", encoding="utf-8") as fh:
-        help_dismiss = fh.read()
-
     targets = {
         "mods/usagi-chrome/scenes.js": render_chrome_scenes(man, pals),
         "mods/usagi-party/manifest-data.js": manifest_data,
@@ -332,14 +328,6 @@ def build_targets():
         "mods/usagi-pane/lib.js": party_lib,
         "mods/usagi-tabs/lib.js": party_lib,
         "mods/usagi-chronicle/lib.js": party_lib,
-        "mods/usagi-help/help-dismiss.js": help_dismiss,
-        "mods/usagi-pane/help-dismiss.js": help_dismiss,
-        "mods/usagi-tabs/help-dismiss.js": help_dismiss,
-        "mods/usagi-spaces/help-dismiss.js": help_dismiss,
-        "mods/usagi-chronicle/help-dismiss.js": help_dismiss,
-        "mods/usagi-hooks/help-dismiss.js": help_dismiss,
-        "mods/usagi-agent-sessions/help-dismiss.js": help_dismiss,
-        "mods/usagi-session-tabs/help-dismiss.js": help_dismiss,
         "mods/usagi-help/party.js": render_help_party(man),
         "mods/usagi-hooks/roster-data.js": render_hooks_roster(man),
         "mods/usagi-settings/prefs-schema.js": prefs_schema,

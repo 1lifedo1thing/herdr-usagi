@@ -6,16 +6,37 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, spaces, terminals, focused, appHome, home, readTextFile, exec, hc, run, nextCommand, setAgentOrder, theme, settings, shared, setShared, layout, checking, openOverlay, window } from "herdr";
 import { FONT_VERSION, character, charName, charRole, protagonistOf, groupOf, facePath, familyOf, frames, battleLine, classify, screenStatus, detectScreenHook, isAgentPane, entriesFor, agentKey, canCommitParty, settle, launched, modelName, cleanText, gauges, ART, alpha, backdrop, actingLabel, layerFile, layered } from "./lib.js";
 import { agentIconFor, displayNameFor } from "./agent-icons.js";
-import { detectUnsentDraft, summarizeDrafts, flashTargetsForAgent, pickNextDraftAgent, shouldExpandSquadCard, applySingleDraftUpdate, pruneFlashTargets, nextFocusedProbeDelayMs, shouldAcceptDraftProbe, mergeDraftResultsWithSeq } from "./draft.js";
-import { DONE_FLOW_STEPS, reconcileUnseenDone, markDoneViewed, applyExternalDoneDismissals, mergeCarriedActivity, flowingBorderGeometry, completionSparkleGlyph, completionHopOffset } from "./completion.js";
-import { DISMISSED_HELP_KEY, effectiveHelpStatus, markHelpDismissed, reconcileDismissedHelp } from "./help-dismiss.js";
+import { detectUnsentDraft, summarizeDrafts, flashTargetsForAgent, pickNextDraftAgent, shouldExpandSquadCard, applySingleDraftUpdate, pruneFlashTargets, nextFocusedProbeDelayMs, shouldAcceptDraftProbe, mergeDraftResultsWithSeq, idleAgentScanSig, shouldScanIdleAgent } from "./draft.js";
+import { DONE_FLOW_STEPS, reconcileUnseenDone, markDoneViewed, applyExternalDoneDismissals, mergeCarriedActivity, reconcileSeenQuestions, markQuestionSeen, isQuestionUnseen, flowingBorderGeometry, completionSparkleGlyph, completionHopOffset } from "./completion.js";
 
 const HOME = appHome();
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
 const PY = () => (platform() === "windows" ? "python" : "python3");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
+const PARTY_QUANTUM_MS = 400;
+const nextQuantumDelay = (q = PARTY_QUANTUM_MS) => {
+  const rem = Date.now() % q;
+  const d = q - rem;
+  return d < 25 ? d + q : d;
+};
 const JOBS_FILE = `${HOME}/mods/usagi-party/jobs.json`;
 const WHO = `${HOME}/mods/pane-account/who.py`;
 const DATA = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
@@ -32,8 +53,9 @@ const DONE_COLOR = "#6ee7b7";
 const DRAFT_FLASH_MS = 3800;
 const MEM = "#c49bff";
 const kTok = (n) => (n >= 1000000 ? `${(n / 1000000).toFixed(n % 1000000 ? 1 : 0)}M` : `${Math.round(n / 1000)}k`);
-const deedsOf = (address) => shared("usagi.deeds")?.terminals?.[address] ?? null;
-const asks = (a, d) => Boolean(d?.question) && (a.status === "done" || a.status === "idle") && a.rawStatus !== "blocked";
+const deedsOf = (address, deedsMap = undefined) => (deedsMap !== undefined ? (deedsMap?.[address] ?? null) : (shared("usagi.deeds")?.terminals?.[address] ?? null));
+const asks = (a, d, seenQuestions = undefined) => (a.status === "done" || a.status === "idle")
+  && isQuestionUnseen(a.address, d, seenQuestions !== undefined ? seenQuestions : shared("usagi.seenQuestions"));
 
 const isZh = () => shared("usagi.prefs")?.lang === "zh-CN";
 const FX_FAMILY = `UsagiDot${FONT_VERSION} Fx`;
@@ -118,8 +140,14 @@ function fxOverlay(spec, key, layers) {
     .frames(list, spec.ms);
 }
 
-function hookOf(address, now) {
-  if (!address || shared("usagi.prefs")?.hookEffects === false) return null;
+function hookOf(address, now, ctx = null) {
+  if (!address) return null;
+  if (ctx) {
+    if (ctx.hookEffectsOff) return null;
+    const h = ctx.hooksActive?.[address];
+    return h && Number(h.until) > now ? h : null;
+  }
+  if (shared("usagi.prefs")?.hookEffects === false) return null;
   const h = shared("usagi.hooks")?.active?.[address];
   return h && Number(h.until) > now ? h : null;
 }
@@ -132,8 +160,8 @@ function hookDetailDisp(detail, zh) {
   return detail;
 }
 
-function hookTip(h) {
-  const zh = isZh();
+function hookTip(h, zhOpt = undefined) {
+  const zh = zhOpt !== undefined ? zhOpt : isZh();
   const rawSt = String(h.status ?? "allow").toLowerCase();
   const stDisp = zh ? (HOOK_STATUS_ZH[rawSt] ?? rawSt.toUpperCase()) : rawSt.toUpperCase();
   return [
@@ -182,21 +210,27 @@ function outcomeChip(d, t, now, zh = false) {
   return null;
 }
 
-function unreported() {
-  const known = new Set(agents().map((a) => a.address));
-  const where = new Map(spaces().flatMap((s) => (s.tabs ?? []).map((t) => [t.id, { t, s }])));
-  return panes().filter((q) => q.terminal && isAgentPane(q) && !known.has(q.terminal)).map((q) => {
+function unreported(reportedList = null, spacesList = null, panesList = null) {
+  const rep = reportedList ?? agents();
+  const sp = spacesList ?? spaces();
+  const ps = panesList ?? panes();
+  const known = new Set(rep.map((a) => a.address));
+  const where = new Map(sp.flatMap((s) => (s.tabs ?? []).map((t) => [t.id, { t, s }])));
+  return ps.filter((q) => q.terminal && isAgentPane(q) && !known.has(q.terminal)).map((q) => {
     const at = where.get(q.tab);
     return { address: q.terminal, pane: q.pane, space: at?.s.id ?? null, space_name: at?.s.name ?? "", tab: q.tab, tab_index: at?.t.index ?? 0,
       tab_name: at?.t.name ?? "", status: null, app: q.app, program: q.program, title: q.title, seq: 0, pinned: false, focused: q.focused, unreported: true };
   });
 }
 
-function dockedAgents(excludeAddrs, activityMap = {}) {
-  const raw = shared("usagi.collapsedDocked");
+function dockedAgents(excludeAddrs, activityMap = {}, rawDocked = undefined, liveTermsList = null, spacesList = null, sharedActs = undefined) {
+  const raw = rawDocked !== undefined ? rawDocked : shared("usagi.collapsedDocked");
   if (!Array.isArray(raw) || !raw.length) return [];
-  const liveTerms = new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
-  const where = new Map(spaces().flatMap((s) => (s.tabs ?? []).map((t) => [t.id, { t, s }])));
+  const terms = liveTermsList ?? terminals();
+  const sp = spacesList ?? spaces();
+  const fallbackActs = sharedActs !== undefined ? sharedActs : shared("usagi.activity");
+  const liveTerms = new Map(terms.filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
+  const where = new Map(sp.flatMap((s) => (s.tabs ?? []).map((t) => [t.id, { t, s }])));
   const out = [];
   for (const entry of raw) {
     const addr = entry?.terminal;
@@ -206,7 +240,7 @@ function dockedAgents(excludeAddrs, activityMap = {}) {
     const hasStatus = Boolean(term.status && term.status !== "unknown");
     if (!entry.isAgent && !term.program?.agent && !hasStatus) continue;
     const at = entry.tab ? where.get(entry.tab) : null;
-    const st = hasStatus ? term.status : (activityMap?.[addr]?.status ?? shared("usagi.activity")?.[addr]?.status ?? "idle");
+    const st = hasStatus ? term.status : (activityMap?.[addr]?.status ?? fallbackActs?.[addr]?.status ?? "idle");
     out.push({
       address: addr,
       pane: entry.pane ?? null,
@@ -231,9 +265,18 @@ function dockedAgents(excludeAddrs, activityMap = {}) {
   return out;
 }
 
-function isCollapsedAgent(a, pane = null) {
+function isCollapsedAgent(a, pane = null, ctx = null) {
   if (!a) return false;
+  if (a.collapsed !== undefined) return Boolean(a.collapsed);
   if (a.docked) return true;
+  if (ctx) {
+    if (a.address && ctx.collapsedDockedSet.has(a.address)) return true;
+    const inlineMap = ctx.collapsedInlineMap;
+    if (!inlineMap || typeof inlineMap !== "object") return false;
+    const pid = pane?.pane ?? a.pane;
+    if (pid && pid in inlineMap) return true;
+    return Boolean(a.address && ctx.collapsedInlineTerms.has(a.address));
+  }
   const docked = shared("usagi.collapsedDocked");
   if (Array.isArray(docked) && docked.some((e) => e?.terminal === a.address)) return true;
   const inlineMap = shared("usagi.collapsedInline");
@@ -306,13 +349,15 @@ export default class UsagiParty extends View {
     this.hasCards = false;
     this.unseenDone = { ...(shared("usagi.unseenDone") ?? {}) };
     this.dismissedDone = { ...(shared("usagi.dismissedDone") ?? {}) };
-    this.dismissedHelp = { ...(shared(DISMISSED_HELP_KEY) ?? {}) };
+    this.seenQuestions = { ...(shared("usagi.seenQuestions") ?? {}) };
     this.prevStatusByAddr = {};
     this.prevFocusedAddr = null;
+    this.prevWindowActive = true;
     this.reconcileReady = false;
-    this.prevHelpFocusedAddr = null;
-    this.prevHelpWindowActive = window()?.active !== false;
-    this.helpReconcileReady = false;
+    this.usageText = null;
+    this.claudeText = null;
+    this.codexText = null;
+    this.askingBusy = false;
     this.doneFlowPhase = 0;
     this.doneFlowSkip = false;
     this.hasUnseenDone = Object.keys(this.unseenDone).length > 0;
@@ -328,6 +373,11 @@ export default class UsagiParty extends View {
     this.focusedScreenText = {};
     this.focusedUnchangedStreak = 0;
     this.fastProbeTimerGen = 0;
+    this.partyTickGen = 0;
+    this.reactiveDebounceGen = 0;
+    this.pendingReactiveAddrs = new Set();
+    this.idleDraftScannedSig = {};
+    this.lastAgentOrderKey = null;
     this.reactiveFocusReady = false;
     this.reactiveFocusedTerm = null;
     this.reactiveDraftSig = null;
@@ -339,16 +389,16 @@ export default class UsagiParty extends View {
       cx.notify();
     });
     this.load(cx);
-    cx.timer.every(60000, (cx) => this.load(cx));
+    cx.timer.every(60000, (cx) => { if (window()?.visible !== false) this.load(cx); });
+    cx.timer.after(400, (cx) => this.ask(cx));
     cx.timer.every(10000, (cx) => this.ask(cx));
-    cx.timer.every(30000, (cx) => { if (shared("usagi.deeds")) cx.notify(); });
+    cx.timer.every(30000, (cx) => { if (window()?.visible !== false && shared("usagi.deeds")) cx.notify(); });
     cx.timer.after(600, (cx) => { this.prefsWaitDone = true; cx.notify(); });
     cx.timer.after(250, (cx) => this.watch(cx));
     cx.timer.every(3500, (cx) => this.watch(cx));
-    // Adaptive self-rescheduling focused-agent draft watcher (independent lock from full 3500ms watch()):
-    // - Reactive 0ms triggers in render() handle focus switches & send-triggered status/seq flips immediately.
-    // - Uses self-rescheduling cx.timer.after() so active polling hits exact 300ms (relaxing to exact 800ms
-    //   after ~4.5s of unchanged output) with zero timer quantization and 0 subprocesses when unfocused/non-agent.
+    // Gentle self-rescheduling focused-agent draft watcher:
+    // - Reactive 120ms-debounced triggers in render() handle focus switches & send-triggered status/seq flips immediately.
+    // - Background settle polling runs at 2.5s (relaxing to 6s) so active typing never hits sub-second fork() lock stalls.
     this.scheduleFastProbe(cx, nextFocusedProbeDelayMs(0));
     // Allow keybinding or `herdr-app do usagi-party.jump-draft` to trigger the exact same jump + multi-pane rotating flash as clicking the SQUAD ×N badge.
     cx.spawn(async () => {
@@ -356,39 +406,60 @@ export default class UsagiParty extends View {
         const cmd = String(await nextCommand());
         if (cmd.endsWith("jump-draft")) {
           const rep = agents();
-          const unrep = unreported();
-          const docked = dockedAgents(new Set([...rep, ...unrep].map((a) => a.address)), this.activity);
+          const sp = spaces();
+          const ps = panes();
+          const unrep = unreported(rep, sp, ps);
+          const docked = dockedAgents(new Set([...rep, ...unrep].map((a) => a.address)), this.activity, undefined, null, sp);
           const all = [...rep, ...unrep, ...docked];
           this.jumpDraft(all);
         }
       }
     });
-    // Single gentle sprite animation clock shared across all SQUAD cards; pauses automatically when hidden/inactive or no active cards.
-    cx.timer.every(520, (cx) => {
-      const win = window();
-      if (!this.hasCards || narrow() || win?.visible === false || win?.active === false) return;
-      this.animTick = (this.animTick + 1) % 60;
-      cx.notify();
-    });
-    // Single zero-idle-CPU flowing border + avatar-hop clock for unviewed completed SQUAD rows:
-    // pauses completely (0 work) when none exist, hidden/minimized, or sidebar is narrow;
-    // coalesced to shared 320ms phase (640ms unfocused) to avoid full-window terminal repaint jank during scrolling.
-    cx.timer.every(320, (cx) => {
-      if (!this.hasUnseenDone || narrow()) return;
-      const win = window();
-      if (win?.visible === false) return;
-      if (win?.active === false) {
-        this.doneFlowSkip = !this.doneFlowSkip;
-        if (this.doneFlowSkip) return;
-      }
-      this.doneFlowPhase = Math.floor(Date.now() / 320) % DONE_FLOW_STEPS;
-      cx.notify();
-    });
+    // Single phase-aligned 400ms quantum clock shared across SQUAD sprites and unviewed completed rows:
+    // pure-JS fast exit (0 FFI calls) when idle, and coalesced onto the exact same 400ms wall-clock boundary as StageCanvas.
+    this.schedulePartyTick(cx);
   }
 
   close() {
     this.alive = false;
     this.fastProbeTimerGen++;
+    this.partyTickGen++;
+    this.reactiveDebounceGen++;
+  }
+
+  schedulePartyTick(cx) {
+    if (checking() || !this.alive) return;
+    const gen = ++this.partyTickGen;
+    cx.timer.after(nextQuantumDelay(PARTY_QUANTUM_MS), (cx2) => {
+      if (!this.alive || gen !== this.partyTickGen) return;
+      this.onPartyTick(cx2);
+      this.schedulePartyTick(cx2);
+    });
+  }
+
+  onPartyTick(cx) {
+    if (!this.hasCards && !this.hasUnseenDone) return;
+    const win = window();
+    if (win?.visible === false || narrow()) return;
+    const active = win?.active !== false;
+    let dirty = false;
+    if (this.hasCards && active) {
+      this.animTick = (this.animTick + 1) % 60;
+      dirty = true;
+    }
+    if (this.hasUnseenDone) {
+      if (!active) {
+        this.doneFlowSkip = !this.doneFlowSkip;
+        if (!this.doneFlowSkip) {
+          this.doneFlowPhase = Math.floor(Date.now() / PARTY_QUANTUM_MS) % DONE_FLOW_STEPS;
+          dirty = true;
+        }
+      } else {
+        this.doneFlowPhase = Math.floor(Date.now() / PARTY_QUANTUM_MS) % DONE_FLOW_STEPS;
+        dirty = true;
+      }
+    }
+    if (dirty) cx.notify();
   }
 
   scheduleFastProbe(cx, delayMs) {
@@ -400,7 +471,24 @@ export default class UsagiParty extends View {
     });
   }
 
+  queueReactiveProbe(cx, addrs) {
+    if (checking() || !this.alive) return;
+    for (const a of addrs ?? []) if (a) this.pendingReactiveAddrs.add(a);
+    if (!this.pendingReactiveAddrs.size) return;
+    const gen = ++this.reactiveDebounceGen;
+    cx.timer.after(120, (cx2) => {
+      if (!this.alive || gen !== this.reactiveDebounceGen) return;
+      const batch = [...this.pendingReactiveAddrs];
+      this.pendingReactiveAddrs.clear();
+      this.queueFastProbe(cx2, batch, false);
+    });
+  }
+
   onFastProbeTimer(cx) {
+    if (this.reading) {
+      this.scheduleFastProbe(cx, nextFocusedProbeDelayMs(this.focusedUnchangedStreak));
+      return;
+    }
     const win = window();
     if (win?.visible === false || win?.active === false) {
       this.scheduleFastProbe(cx, nextFocusedProbeDelayMs(99));
@@ -414,13 +502,14 @@ export default class UsagiParty extends View {
     } else if (this.lastFocusSig === null) {
       this.lastFocusSig = sig;
     }
-    const addr = f?.terminal ?? (f?.pane ? panes().find((p) => p.pane === f.pane)?.terminal : null) ?? null;
+    const ps = panes();
+    const addr = f?.terminal ?? (f?.pane ? ps.find((p) => p.pane === f.pane)?.terminal : null) ?? null;
     if (!addr) {
       this.scheduleFastProbe(cx, nextFocusedProbeDelayMs(99));
       return;
     }
     const isKnownAgent = agents().some((a) => a.address === addr)
-      || panes().some((q) => q.terminal === addr && isAgentPane(q));
+      || ps.some((q) => q.terminal === addr && isAgentPane(q));
     if (!isKnownAgent) {
       this.scheduleFastProbe(cx, nextFocusedProbeDelayMs(99));
       return;
@@ -504,43 +593,61 @@ export default class UsagiParty extends View {
 
   runFastProbe(cx, addrs, fromFocusedTimer = false) {
     const rep = agents();
-    const unrep = unreported();
-    const docked = dockedAgents(new Set([...rep, ...unrep].map((a) => a.address)), this.activity);
+    const sp = spaces();
+    const ps = panes();
+    const unrep = unreported(rep, sp, ps);
+    const docked = dockedAgents(new Set([...rep, ...unrep].map((a) => a.address)), this.activity, undefined, null, sp);
     const byAddr = new Map([...rep, ...unrep, ...docked].map((a) => [a.address, a]));
     const seq = ++this.draftSeqCounter;
     this.fastReading = true;
     cx.spawn(async (cx) => {
       const updates = new Map();
       let anyScreenChanged = false;
-      await Promise.all(addrs.map(async (addr) => {
+      let activityChanged = false;
+      const nextActivity = { ...this.activity };
+      for (const addr of addrs) {
+        if (!this.alive) break;
         const target = byAddr.get(addr) ?? null;
-        if (!target || target.status === "blocked") {
+        if (!target || (!target.unreported && target.status === "blocked")) {
           updates.set(addr, null);
-          return;
+          continue;
         }
         try {
-          const r = await hc(["read", addr, "--lines", "12"]);
-          if (r.code !== 0) return;
+          const r = await hc(["read", addr, "--lines", "30"]);
+          if (r.code !== 0) continue;
           if (this.focusedScreenText[addr] !== r.stdout) {
             this.focusedScreenText[addr] = r.stdout;
             anyScreenChanged = true;
           }
+          if (!target.unreported && target.status !== "working" && target.status !== "blocked") {
+            this.idleDraftScannedSig[addr] = idleAgentScanSig(target);
+          }
           const st = target.unreported ? screenStatus(r.stdout) : target.status;
+          if (target.unreported) {
+            const nextEntry = { ...(st === "working" ? classify(r.stdout) : { kind: "think", detail: null }), status: st };
+            if (JSON.stringify(nextActivity[addr]) !== JSON.stringify(nextEntry)) {
+              nextActivity[addr] = nextEntry;
+              activityChanged = true;
+            }
+          }
           const d = detectUnsentDraft(r.stdout, st);
           updates.set(addr, d
             ? {
-              ...d,
+              hasDraft: true,
               space: target.space ?? null,
               spaceName: target.space_name ?? null,
               tab: target.tab ?? null,
               tabName: target.tab_name ?? null,
-              at: this.drafts?.byTerminal?.[addr]?.at ?? Date.now(),
             }
             : null);
         } catch {}
-      }));
+      }
       this.fastReading = false;
       if (!this.alive) return;
+      if (activityChanged) {
+        this.activity = nextActivity;
+        setShared("usagi.activity", nextActivity);
+      }
       let nextByTerm = this.drafts?.byTerminal ?? {};
       let changed = false;
       for (const [addr, entry] of updates.entries()) {
@@ -572,21 +679,30 @@ export default class UsagiParty extends View {
       this.pendingWatch = true;
       return;
     }
-    const winActive = window()?.active !== false;
+    const win = window();
+    if (win?.visible === false && this.draftsSynced) return;
+    const winActive = win?.active !== false && win?.visible !== false;
     const allReported = agents();
-    const unrep = unreported();
-    const docked = dockedAgents(new Set([...allReported, ...unrep].map((a) => a.address)), this.activity);
+    const sp = spaces();
+    const ps = panes();
+    const unrep = unreported(allReported, sp, ps);
+    const docked = dockedAgents(new Set([...allReported, ...unrep].map((a) => a.address)), this.activity, undefined, null, sp);
     const dockedReported = docked.filter((a) => !a.unreported);
     const dockedQuiet = docked.filter((a) => a.unreported);
     const allVisibleReported = [...allReported, ...dockedReported];
     const allQuiet = [...unrep, ...dockedQuiet];
     const busy = allVisibleReported.filter((a) => a.status === "working");
     const blockedReported = allVisibleReported.filter((a) => a.status === "blocked");
-    const idleReported = winActive ? allVisibleReported.filter((a) => a.status !== "working" && a.status !== "blocked") : [];
+    const idleReported = winActive
+      ? allVisibleReported.filter((a) => a.status !== "working" && a.status !== "blocked" && shouldScanIdleAgent(a, this.idleDraftScannedSig))
+      : [];
     const quiet = winActive ? allQuiet : [];
     const known = Object.keys(this.activity);
+    const allLiveNow = new Set([...allVisibleReported, ...allQuiet].map((a) => a.address));
+    const hasDeadDrafts = Boolean(this.drafts?.total && Object.keys(this.drafts?.byTerminal ?? {}).some((addr) => !allLiveNow.has(addr)));
+    const hasBlockedDrafts = Boolean(this.drafts?.total && blockedReported.some((a) => Boolean(this.drafts?.byTerminal?.[a.address])));
     const hasStaleSharedDrafts = !this.draftsSynced && (shared("usagi.drafts")?.total ?? 0) > 0;
-    if (!busy.length && !idleReported.length && !quiet.length && !known.length && !this.drafts?.total && !hasStaleSharedDrafts) {
+    if (!busy.length && !idleReported.length && !quiet.length && !known.length && !hasDeadDrafts && !hasBlockedDrafts && !hasStaleSharedDrafts) {
       this.draftsSynced = true;
       return;
     }
@@ -597,64 +713,73 @@ export default class UsagiParty extends View {
       const screenHooks = {};
       const scannedDrafts = {};
       this.seenScreenHooks ??= new Map();
-      const liveAddrs = new Set([...allVisibleReported, ...allQuiet].map((a) => a.address));
+      const liveAddrs = allLiveNow;
       // Pre-mark blocked agents as scanned so entering HELP! clears any stale draft immediately;
       // polled terminals are added to scannedAddrs only when `hc read` succeeds so transient read failures preserve drafts.
       const scannedAddrs = new Set(blockedReported.map((a) => a.address));
       for (const addr of this.seenScreenHooks.keys()) {
         if (!liveAddrs.has(addr)) this.seenScreenHooks.delete(addr);
       }
+      for (const addr of Object.keys(this.idleDraftScannedSig)) {
+        if (!liveAddrs.has(addr)) delete this.idleDraftScannedSig[addr];
+      }
+      for (const a of blockedReported) {
+        delete this.idleDraftScannedSig[a.address];
+      }
       const now = Date.now();
       const recordDraft = (a, stdout, st) => {
         const d = detectUnsentDraft(stdout, st ?? a.status);
         if (d) {
           scannedDrafts[a.address] = {
-            ...d,
+            hasDraft: true,
             space: a.space ?? null,
             spaceName: a.space_name ?? null,
             tab: a.tab ?? null,
             tabName: a.tab_name ?? null,
-            at: this.drafts?.byTerminal?.[a.address]?.at ?? now,
           };
         }
       };
       const liveQuietAddrs = new Set(allQuiet.map((a) => a.address));
       const polledQuietAddrs = new Set();
-      await Promise.all([
-        ...busy.map(async (a) => {
-          try {
-            const r = await hc(["read", a.address, "--lines", "80"]);
-            if (r.code === 0) {
-              scannedAddrs.add(a.address);
-              next[a.address] = classify(r.stdout);
-              this.recordScreenHook(a.address, r.stdout, now, screenHooks);
-              recordDraft(a, r.stdout, a.status);
-            }
-          } catch {}
-          next[a.address] ??= this.activity[a.address] ?? { kind: "think", detail: null };
-        }),
-        ...idleReported.map(async (a) => {
-          try {
-            const r = await hc(["read", a.address, "--lines", "45"]);
-            if (r.code === 0) {
-              scannedAddrs.add(a.address);
-              recordDraft(a, r.stdout, a.status);
-            }
-          } catch {}
-        }),
-        ...quiet.map(async (a) => {
-          try {
-            const r = await hc(["read", a.address, "--lines", "80"]);
-            if (r.code !== 0) return;
+      // Run `hc read` sequentially (1 process at a time) instead of Promise.all so multi-pane scans never create macOS fork() lock convoys.
+      for (const a of busy) {
+        if (!this.alive) break;
+        delete this.idleDraftScannedSig[a.address];
+        try {
+          const r = await hc(["read", a.address, "--lines", "80"]);
+          if (r.code === 0) {
             scannedAddrs.add(a.address);
-            polledQuietAddrs.add(a.address);
-            const status = screenStatus(r.stdout);
-            next[a.address] = { ...(status === "working" ? classify(r.stdout) : { kind: "think", detail: null }), status };
+            next[a.address] = classify(r.stdout);
             this.recordScreenHook(a.address, r.stdout, now, screenHooks);
-            recordDraft(a, r.stdout, status);
-          } catch {}
-        }),
-      ]);
+            recordDraft(a, r.stdout, a.status);
+          }
+        } catch {}
+        next[a.address] ??= this.activity[a.address] ?? { kind: "think", detail: null };
+      }
+      for (const a of idleReported) {
+        if (!this.alive) break;
+        try {
+          const r = await hc(["read", a.address, "--lines", "40"]);
+          if (r.code === 0) {
+            scannedAddrs.add(a.address);
+            this.idleDraftScannedSig[a.address] = idleAgentScanSig(a);
+            recordDraft(a, r.stdout, a.status);
+          }
+        } catch {}
+      }
+      for (const a of quiet) {
+        if (!this.alive) break;
+        try {
+          const r = await hc(["read", a.address, "--lines", "80"]);
+          if (r.code !== 0) continue;
+          scannedAddrs.add(a.address);
+          polledQuietAddrs.add(a.address);
+          const status = screenStatus(r.stdout);
+          next[a.address] = { ...(status === "working" ? classify(r.stdout) : { kind: "think", detail: null }), status };
+          this.recordScreenHook(a.address, r.stdout, now, screenHooks);
+          recordDraft(a, r.stdout, status);
+        } catch {}
+      }
       const mergedActivity = mergeCarriedActivity(this.activity, next, polledQuietAddrs, liveQuietAddrs);
       this.reading = false;
       if (JSON.stringify(mergedActivity) !== JSON.stringify(this.activity)) {
@@ -666,6 +791,7 @@ export default class UsagiParty extends View {
         this.lastScreenHooks = hkJson;
         setShared("usagi.hooks.screen", screenHooks);
       }
+      const liveMetaByAddr = new Map([...allVisibleReported, ...allQuiet].map((a) => [a.address, a]));
       const seqMerged = mergeDraftResultsWithSeq({
         prevByTerminal: this.drafts?.byTerminal,
         scannedAddrs,
@@ -673,6 +799,7 @@ export default class UsagiParty extends View {
         liveAddrs,
         probeSeq: watchSeq,
         appliedSeqByAddr: this.draftAppliedSeq,
+        liveMetaByAddr,
       });
       this.draftAppliedSeq = seqMerged.appliedSeqByAddr;
       for (const k of Object.keys(this.focusedScreenText)) {
@@ -690,47 +817,85 @@ export default class UsagiParty extends View {
         readTextFile(`${DATA()}/claude-list.json`).catch(() => null),
         readTextFile(`${DATA()}/codex-list.json`).catch(() => null),
       ]);
-      this.usage = parse(u) ?? this.usage;
-      this.claude = parse(c)?.sessions ?? this.claude;
-      this.codex = parse(x)?.threads ?? this.codex;
+      if (!this.alive || (u === this.usageText && c === this.claudeText && x === this.codexText)) return;
+      if (u !== this.usageText) {
+        this.usageText = u;
+        this.usage = parse(u) ?? this.usage;
+      }
+      if (c !== this.claudeText) {
+        this.claudeText = c;
+        this.claude = parse(c)?.sessions ?? this.claude;
+      }
+      if (x !== this.codexText) {
+        this.codexText = x;
+        this.codex = parse(x)?.threads ?? this.codex;
+      }
       cx.notify();
     });
   }
 
   ask(cx) {
+    if (this.askingBusy || window()?.visible === false) return;
     const all = terminals();
-    if (Object.keys(this.who).length > 32) {
-      const liveTerms = new Set(all.map((k) => k.address));
-      for (const k of Object.keys(this.who)) if (!liveTerms.has(k.split("|")[0])) delete this.who[k];
+    const termByAddr = new Map(all.map((k) => [k.address, k]));
+    let pruned = false;
+    for (const k of Object.keys(this.who)) {
+      if (!termByAddr.has(k.split("|")[0])) {
+        delete this.who[k];
+        pruned = true;
+      }
     }
     const repList = agents();
-    const dockedList = dockedAgents(new Set(repList.map((a) => a.address)), this.activity);
+    const dockedList = dockedAgents(new Set(repList.map((a) => a.address)), this.activity, undefined, all);
+    const due = [];
     for (const a of [...repList, ...dockedList]) {
       if (!isAgent(a) || a.address.includes("/")) continue;
-      if (launched(all.find((k) => k.address === a.address)?.argv)) continue;
+      if (launched(termByAddr.get(a.address)?.argv)) continue;
       const key = `${a.address}|${a.app ?? a.program?.key}`;
       const known = this.who[key];
       if ((known && Date.now() - known.at < 120000) || this.asking.has(key)) continue;
       this.asking.add(key);
-      cx.spawn(async (cx) => {
+      due.push({ addr: a.address, key });
+    }
+    if (!due.length) {
+      if (pruned && !checking()) setShared("usagi.who", { ...this.who });
+      return;
+    }
+    this.askingBusy = true;
+    cx.spawn(async (cx) => {
+      let anyChanged = false;
+      for (const { addr, key } of due) {
+        if (!this.alive) break;
         let found = { at: Date.now(), error: "lookup failed" };
         try {
-          const r = await exec(PY(), ["-X", "utf8", WHO, a.address]);
+          const r = await exec(PY(), ["-X", "utf8", WHO, addr]);
           const out = parse(r.stdout || "{}") ?? {};
           found = out.account ? { at: Date.now(), account: out.account, model: out.model ?? null } : { at: Date.now(), error: out.error || "lookup failed" };
         } catch (e) {
           found.error = String(e?.message ?? e);
         }
         this.asking.delete(key);
-        const changed = JSON.stringify({ ...found, at: 0 }) !== JSON.stringify({ ...(this.who[key] ?? {}), at: 0 });
+        const prev = this.who[key];
+        if (found.error && prev?.account) {
+          this.who[key] = { ...prev, at: found.at };
+          continue;
+        }
+        const changed = JSON.stringify({ ...found, at: 0 }) !== JSON.stringify({ ...(prev ?? {}), at: 0 });
         this.who[key] = found;
-        if (changed) cx.notify();
-      });
-    }
+        if (changed) anyChanged = true;
+      }
+      this.askingBusy = false;
+      if (!this.alive) return;
+      if (!checking()) {
+        setShared("usagi.who", { ...this.who });
+      }
+      if (anyChanged) cx.notify();
+    });
   }
 
-  facts(a) {
-    const start = launched(terminals().find((k) => k.address === a.address)?.argv);
+  facts(a, ctx = null) {
+    const argv = ctx ? ctx.termByAddr.get(a.address)?.argv : terminals().find((k) => k.address === a.address)?.argv;
+    const start = launched(argv);
     const found = this.who[`${a.address}|${a.app ?? a.program?.key}`];
     const account = start?.account ?? found?.account ?? null;
     const codex = /codex/i.test(`${a.app ?? ""} ${account ?? ""}`);
@@ -740,14 +905,13 @@ export default class UsagiParty extends View {
         ? this.codex.find((s) => s.id === start.resume)
         : this.claude.find((s) => s.cli === start.resume || s.path === start.resume || s.id === start.resume);
     }
-    const accountInfo = (shared(codex ? "sessions.codex" : "sessions.claude")?.accounts ?? []).find((x) => x.name === account);
+    const accountsPool = ctx
+      ? (codex ? ctx.codexAccounts : ctx.claudeAccounts)
+      : (shared(codex ? "sessions.codex" : "sessions.claude")?.accounts ?? []);
+    const accountInfo = accountsPool.find((x) => x.name === account);
     const model = start?.model ?? found?.model ?? session?.model ?? (!codex ? accountInfo?.model : null) ?? null;
     const usage = (this.usage?.accounts ?? []).find((x) => x.name === account) ?? null;
     return { account, codex, model: modelName(model), title: cleanText(session?.title, 60), usage, pending: isAgent(a) && !a.address.includes("/") && !account && !found };
-  }
-
-  panelWidth() {
-    return this.width ?? ((find(layout(), "sidebar")?.size?.px ?? 292) - 4);
   }
 
   agentLogo(icon, size, t) {
@@ -760,7 +924,7 @@ export default class UsagiParty extends View {
     return trackW >= 120 ? 8 : trackW >= 72 ? 6 : trackW >= 52 ? 4 : 0;
   }
 
-  bar(id, label, g, color, t, extra = null, cellW = 6) {
+  bar(id, label, g, color, t, extra = null, cellW = 6, nf = undefined) {
     const lit = g.pct == null ? 0 : Math.round(g.pct / 10);
     const low = g.pct != null && g.pct <= 20;
     const fillColor = low ? t.blocked : color;
@@ -770,21 +934,22 @@ export default class UsagiParty extends View {
       : div().flex_1().min_w(14).h(6).bg(`${t.raised}`).overflow_hidden()
           .child(div().h_full().w(`${Math.min(100, Math.max(0, g.pct ?? 0))}%`).bg(fillColor));
     return h_flex().id(id).w_full().min_w(0).h(12).gap(4).items_center().overflow_hidden().tooltip(g.tip)
-      .child(div().w(22).flex_none().font_family(uiFont("Galmuri9", label)).text_size(10).line_height(1.15).text_color(color).child(label))
+      .child(div().w(22).flex_none().font_family(uiFont("Galmuri9", label, nf)).text_size(10).line_height(1.15).text_color(color).child(label))
       .child(meter)
-      .child(div().flex_none().min_w(22).font_family(uiFont("Galmuri9", g.text)).text_size(10).line_height(1.15).text_color(g.stale ? t.dim : t.foreground).child(g.text))
+      .child(div().flex_none().min_w(22).font_family(uiFont("Galmuri9", g.text, nf)).text_size(10).line_height(1.15).text_color(g.stale ? t.dim : t.foreground).child(g.text))
       .when(cellW > 0 && Boolean(extra), (el) => el.child(div().flex_1().min_w(0)))
       .when(Boolean(extra), (el) => el.child(extra));
   }
 
-  inn(a, d, t) {
+  inn(a, d, t, ctx = null) {
     const c = d?.context;
-    if (!c || c.pct < 50 || (a.status !== "idle" && a.status !== "done") || a.rawStatus === "blocked" || !d.kind) return null;
+    if (!c || c.pct < 50 || (a.status !== "idle" && a.status !== "done") || !d.kind) return null;
     const busy = this.resting.has(a.address);
-    const zh = isZh();
+    const zh = ctx ? ctx.zh : isZh();
+    const nf = ctx ? ctx.nf : undefined;
     const label = zh ? "旅馆" : "INN";
     return div().id(`inn-${a.address}`).flex_none().px(3).h(11).flex().items_center().border(1)
-      .border_color(busy ? alpha(t.border, "60") : MEM).font_family(uiFont("Galmuri9", label)).text_size(9).line_height(1.1).text_color(busy ? t.dim : MEM)
+      .border_color(busy ? alpha(t.border, "60") : MEM).font_family(uiFont("Galmuri9", label, nf)).text_size(9).line_height(1.1).text_color(busy ? t.dim : MEM)
       .cursor_pointer().hover((s) => s.bg(alpha(MEM, "24")))
       .tooltip(busy
         ? (zh ? "正在旅馆休息…（已发送 /compact）" : "Resting at the inn… (/compact sent)")
@@ -810,7 +975,8 @@ export default class UsagiParty extends View {
       .child(label);
   }
 
-  draftOf(address) {
+  draftOf(address, dSum = null) {
+    if (dSum) return dSum.byTerminal?.[address] ?? null;
     if (this.draftsSynced) return this.drafts?.byTerminal?.[address] ?? null;
     return this.drafts?.byTerminal?.[address] ?? shared("usagi.drafts")?.byTerminal?.[address] ?? null;
   }
@@ -820,36 +986,38 @@ export default class UsagiParty extends View {
     return this.drafts?.total ? this.drafts : (shared("usagi.drafts") ?? summarizeDrafts({}));
   }
 
-  draftBadge(id, count, headSize, tip, onClick = null) {
+  draftBadge(id, count, headSize, tip, onClick = null, nf = undefined) {
     const label = `×${count}`;
     return h_flex().id(id).flex_none().h(headSize + 4).pl(4).pr(3).gap(2).items_center()
       .border(1).border_color(DRAFT_COLOR).bg("#2b1908ee")
       .when(Boolean(tip), (el) => el.tooltip(tip))
       .when(Boolean(onClick), (el) => el.cursor_pointer().hover((s) => s.bg("#46280cf5").border_color("#ffe066"))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); onClick(); }))
-      .child(div().flex_none().font_family(uiFont("Galmuri9", label)).text_size(headSize >= 18 ? 10 : 9).line_height(1.05).font_semibold().text_color("#ffe066").child(label))
+        .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }))
+      .child(div().flex_none().font_family(uiFont("Galmuri9", label, nf)).text_size(headSize >= 18 ? 10 : 9).line_height(1.05).font_semibold().text_color("#ffe066").child(label))
       .child(image(ICON("draft-usagi")).size(headSize).flex_none());
   }
 
-  card(a, ch, now, t, act, cx, width, pane, tab) {
+  card(a, ch, now, t, act, cx, width, pane, tab, ctx = null) {
     const compact = width < 244;
     const tiny = width < 194;
     if (!compact) this.ensureLayers(ch, cx);
-    const zh = isZh();
+    const zh = ctx ? ctx.zh : isZh();
+    const nf = ctx ? ctx.nf : undefined;
     const lang = zh ? "zh-CN" : "en";
     const cName = charName(ch, lang);
-    const f = this.facts(a);
-    const d = deedsOf(a.address);
-    const hk = hookOf(a.address, now);
+    const f = this.facts(a, ctx);
+    const d = deedsOf(a.address, ctx ? ctx.deedsMap : undefined);
+    const hk = hookOf(a.address, now, ctx);
     const hfx = hk ? (HOOK_FX[hk.status] ?? HOOK_FX.allow) : null;
-    const draft = this.draftOf(a.address);
-    const dSum = this.draftSummary();
+    const dSum = ctx ? ctx.dSum : this.draftSummary();
+    const draft = this.draftOf(a.address, dSum);
     const tabDraftCount = draft ? Math.max(1, (dSum.byTab?.[a.tab] ?? []).length) : 0;
-    const activeSpaceId = focused()?.space ?? spaces().find((s) => s.active)?.id ?? null;
+    const activeSpaceId = ctx ? ctx.activeSpaceId : (focused()?.space ?? spaces().find((s) => s.active)?.id ?? null);
     const otherSpace = Boolean(draft && a.space && activeSpaceId && a.space !== activeSpaceId);
     if (!compact && hfx) this.ensureFamily(FX_FAMILY, cx);
-    const q = asks(a, d);
+    const q = asks(a, d, ctx ? ctx.seenQuestions : this.seenQuestions);
+    const askOpacity = this.animTick % 2 === 0 ? 1 : 0.45;
     const info = pane ? { ...a, ...pane, app: pane.app || a.app, program: pane.program ?? a.program } : a;
     const icon = agentIconFor(info);
     const label = displayNameFor(a, pane, tab, f.title);
@@ -863,7 +1031,7 @@ export default class UsagiParty extends View {
     const statusText = hfx && a.status !== "blocked" ? hfx.status(zh)
       : draft && a.status !== "blocked" && a.status !== "working" ? (zh ? "未发送" : "Draft")
       : a.status === "working" ? actingLabel(line.anim, lang) : q ? statusTextFor("asks", zh) : statusTextFor(a.status, zh);
-    const out = hfx ? [hfx.chip(zh), hfx.color, hookTip(hk)] : outcomeChip(d, t, now, zh);
+    const out = hfx ? [hfx.chip(zh), hfx.color, hookTip(hk, zh)] : outcomeChip(d, t, now, zh);
     const visualW = tiny ? 32 : compact ? 44 : SOLO_W;
     const gapX = compact ? 6 : 7;
     const textW = Math.max(72, width - 20 - 12 - visualW - gapX);
@@ -874,11 +1042,11 @@ export default class UsagiParty extends View {
     const draftLine = draft
       ? `${otherSpace && a.space_name ? `[${a.space_name}] ` : ""}${zh ? "✎ 有未发送消息" : "✎ Unsent draft"}`
       : "";
-    const isCollapsedHere = isCollapsedAgent(a, pane);
+    const isCollapsedHere = isCollapsedAgent(a, pane, ctx);
     const collapsedSuffix = isCollapsedHere ? (zh ? " · 已收起" : " · Collapsed") : "";
     const subBase = hfx ? hfx.line(hk, zh) : draft ? draftLine : (who || (isAgent(a) ? "" : shortAction));
     const subLine = isCollapsedHere && !hfx && !draft ? `${subBase}${subBase ? collapsedSuffix : (zh ? "已收起 · 点击展开" : "Collapsed · click to expand")}` : subBase;
-    const innBtn = !tiny && d?.context ? this.inn(a, d, t) : null;
+    const innBtn = !tiny && d?.context ? this.inn(a, d, t, ctx) : null;
     const cellW = this.barCellW(textW, Boolean(innBtn));
     const showTag = !hfx && !draft && isAgent(a) && textW >= 200 && !/claude|codex/i.test(label);
     const grp = groupOf(ch);
@@ -892,24 +1060,25 @@ export default class UsagiParty extends View {
         ? `\n✎ 未发送消息 (${tabDraftCount} 个窗口待发送)\n点击跳转到该窗口并旋转高亮全部未发送窗格`
         : `\n✎ Unsent draft (${tabDraftCount} pane${tabDraftCount > 1 ? "s" : ""} in tab)\nClick to jump and highlight all unsent panes`)
       : "";
-    const tip = `${label} · ${cName} (${roleText}${grpText}) "${ch.cry}"\n${hfx ? hookTip(hk) : q ? `${zh ? "向你提问" : "Asks you"}: ${d.question.text}` : line.detail ? `${line.text}  ${line.detail}` : line.text}${collapsedCardTip}${draftTip}`;
+    const tip = `${label} · ${cName} (${roleText}${grpText}) "${ch.cry}"\n${hfx ? hookTip(hk, zh) : q ? `${zh ? "向你提问" : "Asks you"}: ${d.question.text}` : line.detail ? `${line.text}  ${line.detail}` : line.text}${collapsedCardTip}${draftTip}`;
     const helpLabel = zh ? "求助!" : "HELP!";
     const helpTip = zh ? "在此快捷回复 (求助!, Ctrl+Shift+H)" : "Answer it here (HELP!, Ctrl+Shift+H)";
+    const sceneId = ctx ? ctx.sceneId : shared("usagi.scene");
     const avatar = compact
       ? div().relative().flex_none().size(visualW).border(hfx || draft ? 2 : 1).border_color(hfx ? hfx.color : draft ? DRAFT_COLOR : alpha(frame, "a0")).overflow_hidden()
         .child(image(facePath(ch)).size(visualW - (hfx || draft ? 4 : 2)))
         .when(Boolean(hfx), (el) => {
           const pop = typeof hfx.pop === "function" ? hfx.pop(zh) : hfx.pop;
           return el.child(div().id(`hk-pop-${a.address}`).absolute().right(0).top(0).px(2)
-            .bg(hfx.bg).border_l(1).border_b(1).border_color(hfx.color).font_family(uiFont("Galmuri9", pop[0])).text_size(9).text_color(hfx.color)
+            .bg(hfx.bg).border_l(1).border_b(1).border_color(hfx.color).font_family(uiFont("Galmuri9", pop[0], nf)).text_size(9).text_color(hfx.color)
             .frames(pop, 260));
         })
         .when(!hfx && Boolean(draft) && tiny, (el) => el.child(div().absolute().left(0).top(0)
-          .child(this.draftBadge(`dr-av-${a.address}`, tabDraftCount, 13))))
+          .child(this.draftBadge(`dr-av-${a.address}`, tabDraftCount, 13, null, null, nf))))
         .when(!hfx && !draft && q, (el) => el.child(div().id(`ask-${a.address}`).absolute().right(1).top(0).text_size(12).font_semibold().text_color(ASK)
-          .loop("opacity", { from: 0.35, to: 1, period: 1100 }).child("?")))
+          .opacity(askOpacity).child("?")))
       : div().relative().flex_none().w(SOLO_W).h(SPR_H).border(0).overflow_hidden()
-        .child(image(backdrop(shared("usagi.scene"), true)).absolute().left(0).top(0).w(SOLO_W).h(SPR_H).when(!hfx && !draft && a.status === "idle" && !q, (el) => el.opacity(0.7)))
+        .child(image(backdrop(sceneId, true)).absolute().left(0).top(0).w(SOLO_W).h(SPR_H).when(!hfx && !draft && a.status === "idle" && !q, (el) => el.opacity(0.7)))
         .when(Boolean(hfx), (el) => el.child(div().id(`hk-glow-${a.address}`).absolute().inset(0).bg(hfx.glow)
           .loop("opacity", { from: 0.08, to: 0.65, period: hk.status === "allow" ? 560 : 240 })))
         .when(!hfx && Boolean(draft), (el) => el.child(div().id(`dr-glow-${a.address}`).absolute().inset(0).bg(alpha(DRAFT_COLOR, "1a")).border(1).border_color(alpha(DRAFT_COLOR, "b8"))))
@@ -927,14 +1096,14 @@ export default class UsagiParty extends View {
             .child(div().id(`hk-aura-${a.address}`).absolute().inset(0).border(2).border_color(hfx.color)
               .loop("opacity", { from: 0.3, to: 1, period: hk.status === "allow" ? 600 : 300 }))
             .child(div().id(`hk-bar-${a.address}`).absolute().left(1).right(1).bottom(1).h(13).flex().items_center().justify_center()
-              .bg(hfx.bg).border_t(1).border_color(alpha(hfx.color, "c0")).font_family(uiFont("Galmuri9", hfx.banner(zh)[0])).text_size(9).text_color(hfx.color)
+              .bg(hfx.bg).border_t(1).border_color(alpha(hfx.color, "c0")).font_family(uiFont("Galmuri9", hfx.banner(zh)[0], nf)).text_size(9).text_color(hfx.color)
               .frames(hfx.banner(zh), 420));
         })
         .when(!hfx && Boolean(draft), (el) => el.child(div().id(`dr-bar-${a.address}`).absolute().left(1).right(1).bottom(1).h(13).flex().items_center().justify_center()
-          .bg("#2b1908e6").border_t(1).border_color(alpha(DRAFT_COLOR, "c0")).font_family(uiFont("Galmuri9", zh ? "未发送" : "DRAFT")).text_size(9).line_height(1.1).text_color("#ffe066")
+          .bg("#2b1908e6").border_t(1).border_color(alpha(DRAFT_COLOR, "c0")).font_family(uiFont("Galmuri9", zh ? "未发送" : "DRAFT", nf)).text_size(9).line_height(1.1).text_color("#ffe066")
           .child(zh ? "✎ 未发送" : "✎ DRAFT")))
         .when(!hfx && !draft && q, (el) => el.child(div().id(`ask-${a.address}`).absolute().right(2).top(0).text_size(16).font_semibold().text_color(ASK)
-          .loop("opacity", { from: 0.35, to: 1, period: 1100 }).child("?")));
+          .opacity(askOpacity).child("?")));
     return h_flex().id(`party-${a.address}`).w_full().min_w(0).flex_none().p(4).gap(gapX).items_center().overflow_hidden().tooltip(tip)
       .bg(hfx ? alpha(hfx.color, "18") : draft ? alpha(DRAFT_COLOR, "18") : a.focused ? alpha(t.accent, "14") : alpha(t.background, "4d")).border(2).border_color(frame)
       .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.go(a, cx))
@@ -944,13 +1113,13 @@ export default class UsagiParty extends View {
           .child(h_flex().w_full().min_w(0).gap(5).items_center().overflow_hidden()
             .when(a.focused, (el) => el.child(svg(ICON("cursor")).size(10).flex_none().text_color(t.accent)))
             .when(Boolean(icon), (el) => el.child(this.agentLogo(icon, 14, t)))
-            .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", label)).line_height(1.15).text_color(t.foreground).child(label))
-            .when(!hfx && Boolean(draft) && !tiny, (el) => el.child(this.draftBadge(`dr-chip-${a.address}`, tabDraftCount, 15)))
+            .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", label, nf)).line_height(1.15).text_color(t.foreground).child(label))
+            .when(!hfx && Boolean(draft) && !tiny, (el) => el.child(this.draftBadge(`dr-chip-${a.address}`, tabDraftCount, 15, null, null, nf)))
             .when(Boolean(out) && textW >= 100 && !draft, (el) => el.child(div().id(`out-${a.address}`).flex_none().px(3).border(1).border_color(out[1])
               .bg(hfx ? alpha(out[1], "1e") : alpha(t.background, "00"))
-              .font_family(uiFont("Galmuri9", out[0])).text_size(9).line_height(1.15).text_color(out[1]).tooltip(out[2]).child(out[0])))
+              .font_family(uiFont("Galmuri9", out[0], nf)).text_size(9).line_height(1.15).text_color(out[1]).tooltip(out[2]).child(out[0])))
             .when(!hfx || a.status === "blocked" || textW < 100, (el) => el.child(a.status === "blocked"
-              ? div().id(`help-${a.address}`).flex_none().px(3).border(1).border_color(t.blocked).font_family(uiFont("Galmuri9", helpLabel)).text_size(10).line_height(1.15)
+              ? div().id(`help-${a.address}`).flex_none().px(3).border(1).border_color(t.blocked).font_family(uiFont("Galmuri9", helpLabel, nf)).text_size(10).line_height(1.15)
                 .text_color(t.blocked).cursor_pointer().hover((s) => s.bg(alpha(t.blocked, "30"))).tooltip(helpTip)
                 .on_click((_e, cx) => {
                   cx.stop_propagation();
@@ -959,15 +1128,15 @@ export default class UsagiParty extends View {
                 .child(helpLabel)
               : tiny
                 ? div().flex_none().size(7).bg(hfx ? hfx.color : draft ? DRAFT_COLOR : a.status === "working" ? t.working : statusColor)
-                : div().flex_none().font_family(uiFont("Galmuri9", statusText)).text_size(10).line_height(1.15).text_color(hfx ? hfx.color : draft && a.status !== "working" ? DRAFT_COLOR : a.status === "working" ? t.working : statusColor).child(statusText))))
-          .child(h_flex().w_full().min_w(0).gap(5).items_center().overflow_hidden().font_family(uiFont("Galmuri9", subLine)).text_size(10).line_height(1.15)
-            .child((textW >= 165 ? div().flex_none() : div().flex_shrink(1).min_w(0).truncate()).font_family(uiFont("Galmuri9", cName)).text_color(ch.color).child(cName))
+                : div().flex_none().font_family(uiFont("Galmuri9", statusText, nf)).text_size(10).line_height(1.15).text_color(hfx ? hfx.color : draft && a.status !== "working" ? DRAFT_COLOR : a.status === "working" ? t.working : statusColor).child(statusText))))
+          .child(h_flex().w_full().min_w(0).gap(5).items_center().overflow_hidden().font_family(uiFont("Galmuri9", subLine, nf)).text_size(10).line_height(1.15)
+            .child((textW >= 165 ? div().flex_none() : div().flex_shrink(1).min_w(0).truncate()).font_family(uiFont("Galmuri9", cName, nf)).text_color(ch.color).child(cName))
             .when(Boolean(subLine), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(hfx ? hfx.color : draft ? "#ffd99a" : t.dim).child(subLine)))
             .when(showTag, (el) => el.child(div().flex_none().px(3).border(1).border_color(tagColor).text_color(tagColor).child(f.codex ? "Codex" : "Claude"))))
           .when(isAgent(a), (el) => el
-            .child(this.bar(`hp-${a.address}`, "HP", g.hp, "#7fe0b8", t, null, cellW))
-            .child(this.bar(`mp-${a.address}`, "MP", g.mp, "#86b4ff", t, null, cellW))
-            .when(Boolean(d?.context), (el) => el.child(this.bar(`mem-${a.address}`, "MEM", memGauge(d.context, zh), MEM, t, innBtn, cellW)))),
+            .child(this.bar(`hp-${a.address}`, "HP", g.hp, "#7fe0b8", t, null, cellW, nf))
+            .child(this.bar(`mp-${a.address}`, "MP", g.mp, "#86b4ff", t, null, cellW, nf))
+            .when(Boolean(d?.context), (el) => el.child(this.bar(`mem-${a.address}`, "MEM", memGauge(d.context, zh), MEM, t, innBtn, cellW, nf)))),
       );
   }
 
@@ -984,37 +1153,30 @@ export default class UsagiParty extends View {
   }
 
   clearDoneAlert(addr, cx = null) {
-    if (!addr || !this.unseenDone?.[addr]) return;
-    this.unseenDone = markDoneViewed(this.unseenDone, addr);
-    if (this.prevStatusByAddr?.[addr] === "done") {
-      this.dismissedDone = { ...(this.dismissedDone ?? {}), [addr]: true };
-      if (!checking()) setShared("usagi.dismissedDone", this.dismissedDone);
+    let dirty = false;
+    if (addr && this.unseenDone?.[addr]) {
+      this.unseenDone = markDoneViewed(this.unseenDone, addr);
+      if (this.prevStatusByAddr?.[addr] === "done") {
+        this.dismissedDone = { ...(this.dismissedDone ?? {}), [addr]: true };
+        if (!checking()) setShared("usagi.dismissedDone", this.dismissedDone);
+      }
+      this.hasUnseenDone = Object.keys(this.unseenDone).length > 0;
+      if (!checking()) setShared("usagi.unseenDone", this.unseenDone);
+      dirty = true;
     }
-    this.hasUnseenDone = Object.keys(this.unseenDone).length > 0;
-    if (!checking()) setShared("usagi.unseenDone", this.unseenDone);
-    if (cx) cx.notify();
-  }
-
-  clearHelpAlert(a, cx = null) {
-    const addr = typeof a === "string" ? a : a?.address;
-    if (!addr || checking()) return;
-    const rawSt = typeof a === "object" && a ? (a.rawStatus ?? a.status) : null;
-    const ag = agents().find((x) => x.address === addr) ?? (typeof a === "object" ? a : null);
-    const tm = terminals().find((x) => x?.address === addr && x.state !== "exited") ?? null;
-    const actSt = this.activity?.[addr]?.status ?? shared("usagi.activity")?.[addr]?.status ?? null;
-    if (rawSt !== "blocked" && ag?.status !== "blocked" && tm?.status !== "blocked" && actSt !== "blocked") return;
-    const base = shared(DISMISSED_HELP_KEY) ?? this.dismissedHelp;
-    const res = markHelpDismissed(base, addr, { agentEntry: ag, termEntry: tm });
-    this.dismissedHelp = res.dismissed;
-    if (res.changed) {
-      setShared(DISMISSED_HELP_KEY, this.dismissedHelp);
-      if (cx) cx.notify();
+    if (addr) {
+      const nextSeenQ = markQuestionSeen(this.seenQuestions, addr, deedsOf(addr));
+      if (nextSeenQ !== this.seenQuestions) {
+        this.seenQuestions = nextSeenQ;
+        if (!checking()) setShared("usagi.seenQuestions", this.seenQuestions);
+        dirty = true;
+      }
     }
+    if (dirty && cx) cx.notify();
   }
 
   go(a, cx = null) {
     this.clearDoneAlert(a.address, cx);
-    this.clearHelpAlert(a, cx);
     const liveP = panes().find((q) => (a.pane && q.pane === a.pane) || (a.address && q.terminal === a.address)) ?? null;
     if (isCollapsedAgent(a, liveP)) {
       if (!checking()) {
@@ -1066,22 +1228,23 @@ export default class UsagiParty extends View {
     });
   }
 
-  row(a, ch, now, t, width, pane, tab) {
-    const zh = isZh();
+  row(a, ch, now, t, width, pane, tab, ctx = null) {
+    const zh = ctx ? ctx.zh : isZh();
+    const nf = ctx ? ctx.nf : undefined;
     const lang = zh ? "zh-CN" : "en";
     const cName = charName(ch, lang);
-    const f = this.facts(a);
+    const f = this.facts(a, ctx);
     const g = gauges(f.usage, now, lang);
-    const d = deedsOf(a.address);
+    const d = deedsOf(a.address, ctx ? ctx.deedsMap : undefined);
     const m = d?.context ? memGauge(d.context, zh) : null;
-    const draft = this.draftOf(a.address);
+    const dSum = ctx ? ctx.dSum : this.draftSummary();
+    const draft = this.draftOf(a.address, dSum);
     const doneAlert = Boolean(this.unseenDone?.[a.address]);
-    const dSum = this.draftSummary();
     const tabDraftCount = draft ? Math.max(1, (dSum.byTab?.[a.tab] ?? []).length) : 0;
     const info = pane ? { ...a, ...pane, app: pane.app || a.app, program: pane.program ?? a.program } : a;
     const icon = agentIconFor(info);
     const label = displayNameFor(a, pane, tab, f.title);
-    const inn = !draft && !doneAlert && width >= 205 ? this.inn(a, d, t) : null;
+    const inn = !draft && !doneAlert && width >= 205 ? this.inn(a, d, t, ctx) : null;
     const showName = !draft && width >= (doneAlert ? 268 : 244);
     const showMetrics = !draft && !doneAlert && width >= 340;
     const showStatus = width >= 195;
@@ -1090,7 +1253,7 @@ export default class UsagiParty extends View {
     const grpText = grp ? ` · ${zh ? grp.zh : grp.en}` : "";
     const draftLabel = zh ? "未发送" : "Draft";
     const doneLabel = zh ? "已完成" : "Done";
-    const isRowCollapsed = isCollapsedAgent(a, pane);
+    const isRowCollapsed = isCollapsedAgent(a, pane, ctx);
     const statusLabel = isRowCollapsed && a.status === "idle" ? (zh ? "已收起" : "Collapsed") : statusTextFor(a.status, zh);
     const doneTip = doneAlert
       ? (zh ? "\n★ 任务已完成 · 点击查看后提醒消失" : "\n★ Task completed · click to view and dismiss")
@@ -1111,7 +1274,7 @@ export default class UsagiParty extends View {
       ? div().id(`dn-av-${a.address}`).relative().size(20).flex_none()
         .child(div().id(`dn-hop-${a.address}`).absolute().left(1).top(hopY).size(18)
           .child(image(facePath(ch)).size(18)))
-        .child(div().absolute().right(-1).top(-1).font_family(uiFont("Galmuri9", "★")).text_size(8.5).line_height(1).text_color("#ffe066")
+        .child(div().absolute().right(-1).top(-1).font_family(uiFont("Galmuri9", "★", nf)).text_size(8.5).line_height(1).text_color("#ffe066")
           .child(completionSparkleGlyph(this.doneFlowPhase)))
       : image(facePath(ch)).size(18).flex_none();
 
@@ -1122,26 +1285,26 @@ export default class UsagiParty extends View {
       .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.go(a, cx))
       .child(avatarEl)
       .when(Boolean(icon), (el) => el.child(this.agentLogo(icon, 14, t)))
-      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", label)).line_height(1.15).text_color(doneAlert || draft ? t.foreground : a.status === "idle" ? t.muted : t.foreground).child(label))
+      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", label, nf)).line_height(1.15).text_color(doneAlert || draft ? t.foreground : a.status === "idle" ? t.muted : t.foreground).child(label))
       .when(Boolean(draft), (el) => el.child(
         h_flex().id(`dr-row-${a.address}`).flex_none().h(17).px(4).gap(3).items_center()
           .border(1).border_color(DRAFT_COLOR).bg("#2b1908ee")
-          .when(tabDraftCount > 1, (b) => b.child(div().flex_none().font_family(uiFont("Galmuri9", `×${tabDraftCount}`)).text_size(9).line_height(1.05).font_semibold().text_color("#ffe066").child(`×${tabDraftCount}`)))
+          .when(tabDraftCount > 1, (b) => b.child(div().flex_none().font_family(uiFont("Galmuri9", `×${tabDraftCount}`, nf)).text_size(9).line_height(1.05).font_semibold().text_color("#ffe066").child(`×${tabDraftCount}`)))
           .child(image(ICON("draft-usagi")).size(13).flex_none())
-          .child(div().flex_none().font_family(uiFont("Galmuri9", draftLabel)).text_size(9.5).line_height(1.1).font_semibold().text_color("#ffe066").child(draftLabel)),
+          .child(div().flex_none().font_family(uiFont("Galmuri9", draftLabel, nf)).text_size(9.5).line_height(1.1).font_semibold().text_color("#ffe066").child(draftLabel)),
       ))
-      .when(showName, (el) => el.child(div().flex_none().max_w(84).truncate().font_family(uiFont("Galmuri9", cName)).text_size(10).line_height(1.15).text_color(ch.color).child(cName)))
-      .when(showMetrics && g.hp?.pct != null, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", "HP")).text_size(10).line_height(1.15).text_color(g.hp.pct <= 20 ? t.blocked : t.dim).child(`HP ${g.hp.pct}%`)))
-      .when(showMetrics && m?.pct != null && m.pct <= 50, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", "MEM")).text_size(10).line_height(1.15).text_color(m.pct <= 20 ? t.blocked : MEM).child(`MEM ${m.pct}%`)))
+      .when(showName, (el) => el.child(div().flex_none().max_w(84).truncate().font_family(uiFont("Galmuri9", cName, nf)).text_size(10).line_height(1.15).text_color(ch.color).child(cName)))
+      .when(showMetrics && g.hp?.pct != null, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", "HP", nf)).text_size(10).line_height(1.15).text_color(g.hp.pct <= 20 ? t.blocked : t.dim).child(`HP ${g.hp.pct}%`)))
+      .when(showMetrics && m?.pct != null && m.pct <= 50, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", "MEM", nf)).text_size(10).line_height(1.15).text_color(m.pct <= 20 ? t.blocked : MEM).child(`MEM ${m.pct}%`)))
       .when(Boolean(inn), (el) => el.child(inn))
       .when(doneAlert, (el) => el.child(
         h_flex().id(`dn-pill-${a.address}`).flex_none().h(17).px(5).gap(3).items_center()
           .border(1).border_color(DONE_COLOR).bg("#0c2a21ee")
-          .child(div().flex_none().font_family(uiFont("Galmuri9", "★")).text_size(9).line_height(1.05).text_color("#ffe066").child("★"))
-          .child(div().flex_none().font_family(uiFont("Galmuri9", doneLabel)).text_size(9.5).line_height(1.1).font_semibold().text_color("#b9fce1").child(doneLabel)),
+          .child(div().flex_none().font_family(uiFont("Galmuri9", "★", nf)).text_size(9).line_height(1.05).text_color("#ffe066").child("★"))
+          .child(div().flex_none().font_family(uiFont("Galmuri9", doneLabel, nf)).text_size(9.5).line_height(1.1).font_semibold().text_color("#b9fce1").child(doneLabel)),
       ))
       .when(!doneAlert, (el) => el.child(showStatus
-        ? div().flex_none().font_family(uiFont("Galmuri9", statusLabel)).text_size(10).line_height(1.15).text_color(t.dim).child(statusLabel)
+        ? div().flex_none().font_family(uiFont("Galmuri9", statusLabel, nf)).text_size(10).line_height(1.15).text_color(t.dim).child(statusLabel)
         : div().flex_none().size(6).bg(draft ? DRAFT_COLOR : (t[a.status] ?? t.dim))));
 
     if (!doneAlert) return inner;
@@ -1151,22 +1314,24 @@ export default class UsagiParty extends View {
       .children(this.flowingBorderEls(rowW, `dnf-${a.address}`));
   }
 
-  compact(a, ch, now, t, pane, tab) {
-    const zh = isZh();
+  compact(a, ch, now, t, pane, tab, ctx = null) {
+    const zh = ctx ? ctx.zh : isZh();
+    const nf = ctx ? ctx.nf : undefined;
     const lang = zh ? "zh-CN" : "en";
     const cName = charName(ch, lang);
-    const f = this.facts(a);
-    const hk = hookOf(a.address, now);
+    const f = this.facts(a, ctx);
+    const hk = hookOf(a.address, now, ctx);
     const hfx = hk ? (HOOK_FX[hk.status] ?? HOOK_FX.allow) : null;
-    const draft = this.draftOf(a.address);
+    const dSum = ctx ? ctx.dSum : this.draftSummary();
+    const draft = this.draftOf(a.address, dSum);
     const doneAlert = Boolean(this.unseenDone?.[a.address]);
-    const dSum = this.draftSummary();
     const tabDraftCount = draft ? Math.max(1, (dSum.byTab?.[a.tab] ?? []).length) : 0;
     const info = pane ? { ...a, ...pane, app: pane.app || a.app, program: pane.program ?? a.program } : a;
     const icon = agentIconFor(info);
     const label = displayNameFor(a, pane, tab, f.title);
-    const color = hfx ? hfx.color : doneAlert ? DONE_COLOR : draft ? DRAFT_COLOR : asks(a, deedsOf(a.address)) ? ASK : t[a.status] ?? null;
-    const tip = `${label} · ${cName}\n${hfx ? hookTip(hk) : doneAlert ? (zh ? "★ 已完成（点击查看）" : "★ Done (click to view)") : draft ? (zh ? `✎ 未发送消息 (×${tabDraftCount})` : `✎ Unsent draft (×${tabDraftCount})`) : statusTextFor(a.status, zh)}`;
+    const d = deedsOf(a.address, ctx ? ctx.deedsMap : undefined);
+    const color = hfx ? hfx.color : doneAlert ? DONE_COLOR : draft ? DRAFT_COLOR : asks(a, d, ctx ? ctx.seenQuestions : this.seenQuestions) ? ASK : t[a.status] ?? null;
+    const tip = `${label} · ${cName}\n${hfx ? hookTip(hk, zh) : doneAlert ? (zh ? "★ 已完成（点击查看）" : "★ Done (click to view)") : draft ? (zh ? `✎ 未发送消息 (×${tabDraftCount})` : `✎ Unsent draft (×${tabDraftCount})`) : statusTextFor(a.status, zh)}`;
     return div().id(`party-${a.address}`).relative().size(36).flex_none().border(2).tooltip(tip)
       .border_color(a.status === "blocked" ? t.blocked : hfx ? hfx.color : doneAlert ? DONE_COLOR : draft ? DRAFT_COLOR : a.focused ? t.accent : alpha(t.border, "80"))
       .cursor_pointer().on_click((_e, cx) => this.go(a, cx))
@@ -1176,14 +1341,14 @@ export default class UsagiParty extends View {
       .when(Boolean(hfx), (el) => {
         const pop = typeof hfx.pop === "function" ? hfx.pop(zh) : hfx.pop;
         return el.child(div().id(`hk-rail-${a.address}`).absolute().right(0).top(0).px(2)
-          .bg(hfx.bg).border_l(1).border_b(1).border_color(hfx.color).font_family(uiFont("Galmuri9", pop[0])).text_size(8).text_color(hfx.color)
+          .bg(hfx.bg).border_l(1).border_b(1).border_color(hfx.color).font_family(uiFont("Galmuri9", pop[0], nf)).text_size(8).text_color(hfx.color)
           .frames(pop, 260));
       })
       .when(!hfx && doneAlert, (el) => el.child(div().id(`dn-rail-${a.address}`).absolute().right(0).top(0).px(2)
-        .bg("#0c2a21ee").border_l(1).border_b(1).border_color(DONE_COLOR).font_family(uiFont("Galmuri9", "★")).text_size(8).text_color("#ffe066")
+        .bg("#0c2a21ee").border_l(1).border_b(1).border_color(DONE_COLOR).font_family(uiFont("Galmuri9", "★", nf)).text_size(8).text_color("#ffe066")
         .child("★")))
       .when(!hfx && Boolean(draft), (el) => el.child(div().id(`dr-rail-${a.address}`).absolute().left(0).top(0).px(2)
-        .bg("#2b1908ee").border_r(1).border_b(1).border_color(DRAFT_COLOR).font_family(uiFont("Galmuri9", `×${tabDraftCount}`)).text_size(8).text_color("#ffe066")
+        .bg("#2b1908ee").border_r(1).border_b(1).border_color(DRAFT_COLOR).font_family(uiFont("Galmuri9", `×${tabDraftCount}`, nf)).text_size(8).text_color("#ffe066")
         .child(`×${tabDraftCount}`)))
       .when(Boolean(icon), (el) => el.child(div().absolute().left(0).bottom(0).size(13).flex().items_center().justify_center()
         .bg(alpha(t.background, "d8")).border_t(1).border_r(1).border_color(alpha(t.border, "90"))
@@ -1196,20 +1361,55 @@ export default class UsagiParty extends View {
     const sp = spaces();
     const reported = agents();
     const ps = panes();
+    const liveTerms = terminals();
+    const fNow = focused();
+    const winNow = window();
     const paneByPane = new Map(ps.map((q) => [q.pane, q]));
     const paneByTerm = new Map(ps.filter((q) => q.terminal).map((q) => [q.terminal, q]));
     const tabById = new Map(sp.flatMap((s) => (s.tabs ?? []).map((tb) => [tb.id, tb])));
     const paneOf = (a) => paneByPane.get(a.pane) ?? paneByTerm.get(a.address) ?? null;
     const tabOf = (a) => tabById.get(a.tab) ?? null;
     const spaceAt = new Map(sp.map((s, i) => [s.id, i]));
-    const focusedPaneId = focused()?.pane ?? null;
-    const unrep = unreported().map((a) => ({ ...a, status: this.activity[a.address]?.status ?? shared("usagi.activity")?.[a.address]?.status ?? "idle" }));
-    const docked = dockedAgents(new Set([...reported, ...unrep].map((a) => a.address)), this.activity);
+    const focusedPaneId = fNow?.pane ?? null;
+    const sharedActs = shared("usagi.activity") ?? null;
+    const rawDocked = shared("usagi.collapsedDocked");
+    const collapsedInlineMap = shared("usagi.collapsedInline");
+    const collapsedDockedSet = new Set(Array.isArray(rawDocked) ? rawDocked.map((e) => e?.terminal).filter(Boolean) : []);
+    const collapsedInlineTerms = new Set(
+      collapsedInlineMap && typeof collapsedInlineMap === "object"
+        ? Object.values(collapsedInlineMap).map((e) => e?.terminal).filter(Boolean)
+        : [],
+    );
+    const isCollapsedQuick = (a) => {
+      if (a.docked || (a.address && collapsedDockedSet.has(a.address))) return true;
+      if (!collapsedInlineMap || typeof collapsedInlineMap !== "object") return false;
+      const pid = paneOf(a)?.pane ?? a.pane;
+      return Boolean((pid && pid in collapsedInlineMap) || (a.address && collapsedInlineTerms.has(a.address)));
+    };
+    const unrep = unreported(reported, sp, ps).map((a) => ({ ...a, status: this.activity[a.address]?.status ?? sharedActs?.[a.address]?.status ?? "idle" }));
+    const docked = dockedAgents(new Set([...reported, ...unrep].map((a) => a.address)), this.activity, rawDocked, liveTerms, sp, sharedActs);
     const list = [...reported, ...unrep, ...docked]
-      .map((a, i) => [{ ...a, focused: Boolean(a.focused || (focusedPaneId && a.pane === focusedPaneId)) }, i])
+      .map((a, i) => [{
+        ...a,
+        focused: Boolean(a.focused || (focusedPaneId && a.pane === focusedPaneId)),
+        collapsed: isCollapsedQuick(a),
+      }, i])
       .sort(([a, i], [b, j]) => (spaceAt.get(a.space) ?? 0) - (spaceAt.get(b.space) ?? 0) || a.tab_index - b.tab_index || i - j).map(([a]) => a);
-    setAgentOrder(reported.map((a) => a.address));
+    const orderList = reported.map((a) => a.address);
+    const orderKey = orderList.join("\u0001");
+    if (orderKey !== this.lastAgentOrderKey) {
+      this.lastAgentOrderKey = orderKey;
+      setAgentOrder(orderList);
+    }
     const now = Date.now();
+    const winActive = winNow?.active !== false && winNow?.visible !== false;
+    const curFocusedTerm = fNow?.terminal
+      ?? (fNow?.pane ? paneByPane.get(fNow.pane)?.terminal : null)
+      ?? list.find((a) => a.focused && !a.collapsed)?.address
+      ?? null;
+    const wasReconcileReady = this.reconcileReady;
+    const prevFocusBefore = this.prevFocusedAddr;
+    const prevWinBefore = this.prevWindowActive;
     const curStatusMap = Object.fromEntries(list.filter((a) => a?.address).map((a) => [a.address, a.status ?? null]));
     const ext = applyExternalDoneDismissals({
       unseen: this.unseenDone,
@@ -1225,14 +1425,18 @@ export default class UsagiParty extends View {
       prevStatusByAddr: this.prevStatusByAddr,
       prevUnseen: this.unseenDone,
       prevDismissed: this.dismissedDone,
-      prevFocusedAddr: this.prevFocusedAddr,
-      initialized: this.reconcileReady,
+      prevFocusedAddr: prevFocusBefore,
+      prevWindowActive: prevWinBefore,
+      windowActive: winActive,
+      focusedAddr: curFocusedTerm,
+      initialized: wasReconcileReady,
       agentsList: list,
       now,
     });
     this.reconcileReady = true;
     this.prevStatusByAddr = rec.statusByAddr;
     this.prevFocusedAddr = rec.focusedAddr;
+    this.prevWindowActive = rec.windowActive;
     this.unseenDone = rec.unseen;
     this.dismissedDone = rec.dismissed;
     if (!checking() && (rec.changed || ext.changed) && JSON.stringify(shared("usagi.unseenDone") ?? {}) !== JSON.stringify(this.unseenDone)) {
@@ -1242,35 +1446,31 @@ export default class UsagiParty extends View {
       setShared("usagi.dismissedDone", this.dismissedDone);
     }
 
-    const liveTerms = terminals();
-    const termByAddr = new Map(liveTerms.filter((k) => k?.address && k.state !== "exited").map((k) => [k.address, k]));
-    const fHelp = focused();
-    const curFocusedTermForHelp = fHelp?.terminal ?? (fHelp?.pane ? paneByPane.get(fHelp.pane)?.terminal : null) ?? null;
-    const helpRec = reconcileDismissedHelp({
-      prevDismissed: shared(DISMISSED_HELP_KEY) ?? this.dismissedHelp,
-      prevFocusedAddr: this.prevHelpFocusedAddr,
-      prevWindowActive: this.prevHelpWindowActive,
-      initialized: this.helpReconcileReady,
-      windowActive: window()?.active !== false,
-      focusedAddr: curFocusedTermForHelp,
+    const deedsMap = shared("usagi.deeds")?.terminals ?? null;
+    const sharedSeenQ = shared("usagi.seenQuestions");
+    const baseSeenQ = sharedSeenQ && typeof sharedSeenQ === "object"
+      ? { ...this.seenQuestions, ...sharedSeenQ }
+      : this.seenQuestions;
+    const qRec = reconcileSeenQuestions({
+      prevSeen: baseSeenQ,
+      prevFocusedAddr: prevFocusBefore,
+      prevWindowActive: prevWinBefore,
+      windowActive: winActive,
+      focusedAddr: curFocusedTerm,
+      initialized: wasReconcileReady,
       agentsList: list,
-      terminalsList: liveTerms,
-      activityMap: this.activity,
-      now,
+      deedsMap,
     });
-    this.helpReconcileReady = true;
-    this.prevHelpFocusedAddr = helpRec.focusedAddr;
-    this.prevHelpWindowActive = helpRec.windowActive;
-    this.dismissedHelp = helpRec.dismissed;
-    if (!checking() && helpRec.changed && JSON.stringify(shared(DISMISSED_HELP_KEY) ?? {}) !== JSON.stringify(this.dismissedHelp)) {
-      setShared(DISMISSED_HELP_KEY, this.dismissedHelp);
+    this.seenQuestions = qRec.seen;
+    if (!checking() && (qRec.changed || JSON.stringify(sharedSeenQ ?? {}) !== JSON.stringify(this.seenQuestions))) {
+      setShared("usagi.seenQuestions", this.seenQuestions);
     }
-    const displayList = list.map((a) => {
-      const eff = effectiveHelpStatus(a.status, a.address, this.dismissedHelp, a, termByAddr.get(a.address) ?? null);
-      return eff === a.status ? a : { ...a, status: eff, rawStatus: a.status };
-    });
+
+    const termByAddr = new Map(liveTerms.filter((k) => k?.address && k.state !== "exited").map((k) => [k.address, k]));
 
     const prefs = shared("usagi.prefs");
+    const zh = prefs?.lang === "zh-CN";
+    const nf = Boolean(prefs?.normalFont);
     const leadId = prefs?.protagonist;
     const lead = protagonistOf(leadId);
     const stored = shared("usagi.party") ?? {};
@@ -1281,9 +1481,7 @@ export default class UsagiParty extends View {
     const brief = JSON.stringify(shared("usage.accounts") ?? null);
     if (this.lastShared !== null && brief !== this.lastShared) this.load(cx);
     this.lastShared = brief;
-    if (!checking() && window()?.visible !== false) {
-      const fNow = focused();
-      const curFocusedTerm = fNow?.terminal ?? (fNow?.pane ? paneByPane.get(fNow.pane)?.terminal : null) ?? null;
+    if (!checking() && winNow?.visible !== false) {
       const reactiveTargets = [];
       if (this.reactiveFocusReady && curFocusedTerm !== this.reactiveFocusedTerm) {
         if (this.reactiveFocusedTerm) reactiveTargets.push(this.reactiveFocusedTerm);
@@ -1308,37 +1506,56 @@ export default class UsagiParty extends View {
       }
       if (reactiveTargets.length) {
         this.focusedUnchangedStreak = 0;
-        this.queueFastProbe(cx, reactiveTargets, false);
+        this.queueReactiveProbe(cx, reactiveTargets);
       }
     }
+    const dSum = this.draftSummary();
+    const hookEffectsOff = prefs?.hookEffects === false;
+    const ctx = {
+      zh,
+      nf,
+      dSum,
+      sceneId: shared("usagi.scene"),
+      activeSpaceId: fNow?.space ?? sp.find((s) => s.active)?.id ?? null,
+      termByAddr,
+      claudeAccounts: shared("sessions.claude")?.accounts ?? [],
+      codexAccounts: shared("sessions.codex")?.accounts ?? [],
+      deedsMap,
+      seenQuestions: this.seenQuestions,
+      hookEffectsOff,
+      hooksActive: hookEffectsOff ? null : (shared("usagi.hooks")?.active ?? null),
+      collapsedDockedSet,
+      collapsedInlineMap,
+      collapsedInlineTerms,
+    };
     const chOf = (a) => character(picks[agentKey(a, list)]) ?? lead;
+    const rootLayout = layout();
+    const isNarrow = (find(rootLayout, "sidebar")?.size?.px ?? Infinity) < 160;
     const onResize = (size, cx) => { if (Math.abs((this.width ?? -9) - size.width) > 0.5) { this.width = size.width; cx.notify(); } };
-    if (narrow()) {
+    if (isNarrow) {
       return v_flex().id("usagi-party").size_full().min_h(0).items_center().gap(5).py(6).overflow_y_scrollbar()
         .on_size_change(onResize)
-        .children(displayList.map((a) => this.compact(a, chOf(a), now, t, paneOf(a), tabOf(a))));
+        .children(list.map((a) => this.compact(a, chOf(a), now, t, paneOf(a), tabOf(a), ctx)));
     }
-    const width = this.panelWidth();
-    const dSum = this.draftSummary();
+    const width = this.width ?? ((find(rootLayout, "sidebar")?.size?.px ?? 292) - 4);
     const draftTotal = dSum.total ?? 0;
-    const working = displayList.filter((a) => a.status === "working").length;
-    const blocked = displayList.filter((a) => a.status === "blocked").length;
-    const hooked = displayList.filter((a) => Boolean(hookOf(a.address, now))).length;
-    const asking = displayList.filter((a) => asks(a, deedsOf(a.address))).length;
-    const rank = (a) => (a.status === "blocked" ? "blocked" : hookOf(a.address, now) ? "hook" : asks(a, deedsOf(a.address)) ? "asks" : a.status === "working" ? "working" : this.unseenDone?.[a.address] ? "done" : a.status);
-    const expanded = (a) => shouldExpandSquadCard(a.status, { hasHook: Boolean(hookOf(a.address, now)), hasQuestion: asks(a, deedsOf(a.address)) });
-    const collapsedUnseen = displayList.filter((a) => Boolean(this.unseenDone?.[a.address]) && !expanded(a));
+    const working = list.filter((a) => a.status === "working").length;
+    const blocked = list.filter((a) => a.status === "blocked").length;
+    const hooked = list.filter((a) => Boolean(hookOf(a.address, now, ctx))).length;
+    const asking = list.filter((a) => asks(a, deedsOf(a.address, ctx.deedsMap), ctx.seenQuestions)).length;
+    const rank = (a) => (a.status === "blocked" ? "blocked" : hookOf(a.address, now, ctx) ? "hook" : asks(a, deedsOf(a.address, ctx.deedsMap), ctx.seenQuestions) ? "asks" : a.status === "working" ? "working" : this.unseenDone?.[a.address] ? "done" : a.status);
+    const expanded = (a) => shouldExpandSquadCard(a.status, { hasHook: Boolean(hookOf(a.address, now, ctx)), hasQuestion: asks(a, deedsOf(a.address, ctx.deedsMap), ctx.seenQuestions) });
+    const collapsedUnseen = list.filter((a) => Boolean(this.unseenDone?.[a.address]) && !expanded(a));
     const unseenDoneCount = collapsedUnseen.length;
     this.hasUnseenDone = unseenDoneCount > 0;
-    this.hasCards = displayList.some(expanded);
-    const zh = isZh();
+    this.hasCards = list.some(expanded);
     const lang = zh ? "zh-CN" : "en";
     const squadTitle = zh ? "小队" : "SQUAD";
-    const palsLabel = zh ? `${displayList.length} 位伙伴` : `${displayList.length} ${displayList.length === 1 ? "pal" : "pals"}`;
+    const palsLabel = zh ? `${list.length} 位伙伴` : `${list.length} ${list.length === 1 ? "pal" : "pals"}`;
     const draftHeadTip = draftTotal > 0
       ? [
         zh ? `共有 ${draftTotal} 个 Agent 窗口有未发送消息：` : `${draftTotal} agent window${draftTotal > 1 ? "s" : ""} with unsent messages:`,
-        ...displayList.filter((a) => Boolean(dSum.byTerminal?.[a.address])).map((a) => `· ${a.space_name || (zh ? "空间" : "Space")} / ${charName(chOf(a), lang)}`),
+        ...list.filter((a) => Boolean(dSum.byTerminal?.[a.address])).map((a) => `· ${a.space_name || (zh ? "空间" : "Space")} / ${charName(chOf(a), lang)}`),
         zh ? "点击跳转到对应窗口并旋转高亮全部未发送窗格（未发送前保持提醒）" : "Click to jump & flash rotating highlight border on all unsent panes",
       ].join("\n")
       : "";
@@ -1369,33 +1586,33 @@ export default class UsagiParty extends View {
       .on_size_change(onResize)
       .child(h_flex().h(28).flex_none().px(compactHead ? 6 : 10).gap(compactHead ? 4 : 5).items_center().overflow_hidden().border_b(2).border_color(alpha(t.border, "60"))
         .child(svg(ICON("heart")).size(12).flex_none().text_color("#ff7a8a"))
-        .child(div().flex_none().font_family(uiFont("Galmuri11", squadTitle)).line_height(1.15).text_color(t.accent).child(squadTitle))
-        .when(showPals, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", palsLabel)).text_size(10).line_height(1.15).text_color(t.muted).child(palsLabel)))
+        .child(div().flex_none().font_family(uiFont("Galmuri11", squadTitle, nf)).line_height(1.15).text_color(t.accent).child(squadTitle))
+        .when(showPals, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", palsLabel, nf)).text_size(10).line_height(1.15).text_color(t.muted).child(palsLabel)))
         .child(div().flex_1().min_w(0))
-        .when(draftTotal > 0, (el) => el.child(this.draftBadge("party-draft-head", draftTotal, 18, draftHeadTip, () => this.jumpDraft(displayList, cx))))
+        .when(draftTotal > 0, (el) => el.child(this.draftBadge("party-draft-head", draftTotal, 18, draftHeadTip, (cx2) => this.jumpDraft(list, cx2), nf)))
         .when(unseenDoneCount > 0, (el) => el.child(div().id("party-done-head").flex_none().px(4).h(18).flex().items_center()
           .border(1).border_color(DONE_COLOR).bg("#0c2a21ee")
-          .font_family(uiFont("Galmuri9", doneLbl)).text_size(9.5).line_height(1.1).font_semibold().text_color("#b9fce1")
+          .font_family(uiFont("Galmuri9", doneLbl, nf)).text_size(9.5).line_height(1.1).font_semibold().text_color("#b9fce1")
           .cursor_pointer().hover((s) => s.bg("#134234f5").border_color("#ffe066"))
           .tooltip(doneHeadTip)
           .on_mouse_down("left", (_e, cx2) => cx2.stop_propagation())
-          .on_click((_e, cx2) => { cx2.stop_propagation(); this.jumpDone(displayList, cx2, collapsedUnseen); })
+          .on_click((_e, cx2) => { cx2.stop_propagation(); this.jumpDone(list, cx2, collapsedUnseen); })
           .child(doneLbl)))
-        .when(blocked > 0, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", blockedLabel)).text_size(10).line_height(1.15).text_color(t.blocked).child(blockedLabel)))
-        .when(hooked > 0, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", hookLabel)).text_size(10).line_height(1.15).text_color("#ffd35a").child(hookLabel)))
-        .when(asking > 0, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", askLabel)).text_size(10).line_height(1.15).text_color(ASK).child(askLabel)))
-        .when(working > 0, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", workLabel)).text_size(10).line_height(1.15).text_color(t.working).child(workLabel)))
+        .when(blocked > 0, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", blockedLabel, nf)).text_size(10).line_height(1.15).text_color(t.blocked).child(blockedLabel)))
+        .when(hooked > 0, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", hookLabel, nf)).text_size(10).line_height(1.15).text_color("#ffd35a").child(hookLabel)))
+        .when(asking > 0, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", askLabel, nf)).text_size(10).line_height(1.15).text_color(ASK).child(askLabel)))
+        .when(working > 0, (el) => el.child(div().flex_none().font_family(uiFont("Galmuri9", workLabel, nf)).text_size(10).line_height(1.15).text_color(t.working).child(workLabel)))
         .child(div().id("party-log").flex_none().p(2).text_color(t.dim).cursor_pointer().hover((s) => s.text_color("#ffc25c"))
           .tooltip(logTip)
           .on_click(() => openOverlay({ mod: "usagi-chronicle", kind: "window", key: "usagi-log", width: 700, height: 560, props: {} }))
           .child(svg(ICON("quill")).size(12))))
       .child(
         v_flex().flex_1().min_h(0).min_w(0).gap(4).p(6).overflow_y_scrollbar()
-          .children(displayList.map((a, i) => [a, i]).sort(([a, i], [b, j]) => (ORDER[rank(a)] ?? 4) - (ORDER[rank(b)] ?? 4) || i - j)
+          .children(list.map((a, i) => [a, i]).sort(([a, i], [b, j]) => (ORDER[rank(a)] ?? 4) - (ORDER[rank(b)] ?? 4) || i - j)
             .map(([a]) => (expanded(a)
-              ? this.card(a, chOf(a), now, t, this.activity[a.address] ?? shared("usagi.activity")?.[a.address], cx, width, paneOf(a), tabOf(a))
-              : this.row(a, chOf(a), now, t, width, paneOf(a), tabOf(a)))))
-          .when(displayList.length === 0, (el) => el.child(div().p(10).font_family(uiFont("Galmuri11", emptyMsg)).text_size(12).text_color(t.dim).child(emptyMsg))),
+              ? this.card(a, chOf(a), now, t, this.activity[a.address] ?? sharedActs?.[a.address], cx, width, paneOf(a), tabOf(a), ctx)
+              : this.row(a, chOf(a), now, t, width, paneOf(a), tabOf(a), ctx))))
+          .when(list.length === 0, (el) => el.child(div().p(10).font_family(uiFont("Galmuri11", emptyMsg, nf)).text_size(12).text_color(t.dim).child(emptyMsg))),
       );
   }
 }

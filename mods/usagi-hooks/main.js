@@ -11,12 +11,27 @@ import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
 import { agents, panes, spaces, terminals, appHome, home, readTextFile, watchFolder, run, theme, shared, setShared, props, layout, openOverlay, closeOverlay, checking, window } from "herdr";
 import { MAX_RECENT, parseHookLines, reduceHooks, formatHookLog, formatTimestamp, normalizePrefs, hasBottomPanel, DEFAULT_PREFS } from "./logic.js";
 import { charMetaFor } from "./roster-data.js";
-import { DISMISSED_HELP_KEY, markHelpDismissed } from "./help-dismiss.js";
 
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 const DATA = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
   : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
     : `${home()}/.local/share/herdr-sessions`;
@@ -122,6 +137,7 @@ export default class UsagiHooks extends View {
     this.expiryGen = 0;
     this.lastPublished = null;
     this.lastScreenSig = null;
+    this.publishQueued = false;
     this.copyNote = null;
     this.copyGen = 0;
     this.logEditor = null;
@@ -156,24 +172,9 @@ export default class UsagiHooks extends View {
       this.watchLoop(cx);
     });
     cx.timer.every(15000, (cx) => {
-      if (!this.alive) return;
+      if (!this.alive || window()?.visible === false) return;
       this.publish(cx);
       cx.spawn(async (cx) => this.loadLog(cx));
-    });
-    cx.timer.every(1500, (cx) => {
-      if (!this.alive) return;
-      const scr = shared("usagi.hooks.screen") ?? {};
-      const scrSig = JSON.stringify(scr);
-      if (scrSig !== this.lastScreenSig) {
-        this.lastScreenSig = scrSig;
-        for (const ev of Object.values(scr)) {
-          if (ev?.id) this.screenHistory.set(ev.id, ev);
-        }
-        while (this.screenHistory.size > MAX_RECENT) {
-          this.screenHistory.delete(this.screenHistory.keys().next().value);
-        }
-        this.publish(cx);
-      }
     });
   }
 
@@ -273,15 +274,6 @@ export default class UsagiHooks extends View {
 
   go(terminal) {
     if (!terminal) return;
-    if (!checking()) {
-      const ag = agents().find((a) => a.address === terminal) ?? null;
-      const tm = terminals().find((k) => k?.address === terminal && k.state !== "exited") ?? null;
-      const actSt = shared("usagi.activity")?.[terminal]?.status ?? null;
-      if (ag?.status === "blocked" || tm?.status === "blocked" || actSt === "blocked") {
-        const res = markHelpDismissed(shared(DISMISSED_HELP_KEY), terminal, { agentEntry: ag, termEntry: tm });
-        if (res.changed) setShared(DISMISSED_HELP_KEY, res.dismissed);
-      }
-    }
     const docked = Boolean(this.dockedEntry(terminal));
     const inlineMap = shared("usagi.collapsedInline");
     const isInline = Boolean(inlineMap && typeof inlineMap === "object" && Object.values(inlineMap).some((e) => e?.terminal === terminal));
@@ -538,7 +530,29 @@ export default class UsagiHooks extends View {
   }
 
   render(cx) {
-    if (props()?.watch) return div();
+    if (props()?.watch) {
+      if (!checking() && this.alive) {
+        const scr = shared("usagi.hooks.screen") ?? {};
+        const scrSig = JSON.stringify(scr);
+        if (scrSig !== this.lastScreenSig) {
+          this.lastScreenSig = scrSig;
+          for (const ev of Object.values(scr)) {
+            if (ev?.id) this.screenHistory.set(ev.id, ev);
+          }
+          while (this.screenHistory.size > MAX_RECENT) {
+            this.screenHistory.delete(this.screenHistory.keys().next().value);
+          }
+          if (!this.publishQueued) {
+            this.publishQueued = true;
+            cx.timer.after(0, (cx2) => {
+              this.publishQueued = false;
+              if (this.alive) this.publish(cx2);
+            });
+          }
+        }
+      }
+      return div();
+    }
     const t = theme();
     if (props()?.detail || props()?.overlay) return this.renderDetail(t, cx);
     const s = STR[currentLang()];

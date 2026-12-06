@@ -6,12 +6,27 @@ import { agents, spaces, panes, terminals, run, openOverlay, closeOverlay, props
 import { character, charName, charRole, protagonistOf, facePath, entriesFor, canCommitParty, settle, alpha, mix } from "./lib.js";
 import { isUnnamed, tabFacts, projectColor, unnamedTip } from "./names.js";
 import { HUD_HOLD_MS, HUD_LEAVE_MS, zoomPercent, zoomDirection, zoomMeter, zoomTone, zoomCopy, hudPlacement, drawerPlacement } from "./zoom.js";
-import { DISMISSED_HELP_KEY, effectiveTabStatus } from "./help-dismiss.js";
 
-const platform = () => window()?.platform ?? (/^[A-Za-z]:[\\/]/.test(home()) ? "windows" : home().startsWith("/Users/") ? "macos" : "linux");
-const NORMAL_FONT = () => (platform() === "windows" ? "Segoe UI" : platform() === "macos" ? ".SystemUIFont" : "sans-serif");
+let _plat = null;
+let _normFont = null;
+const platform = () => {
+  if (_plat) return _plat;
+  const wp = window()?.platform;
+  if (wp) return (_plat = wp);
+  const h = home();
+  return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
+};
+const NORMAL_FONT = () => {
+  if (_normFont) return _normFont;
+  const p = platform();
+  const f = p === "windows" ? "Segoe UI" : p === "macos" ? ".SystemUIFont" : "sans-serif";
+  return _plat ? (_normFont = f) : f;
+};
 const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const uiFont = (pixel, text = "") => (shared("usagi.prefs")?.normalFont || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel);
+const uiFont = (pixel, text = "", normalFont = undefined) => {
+  const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
+  return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
+};
 const JOBS_FILE = `${appHome()}/mods/usagi-party/jobs.json`;
 const DATA = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
   : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
@@ -327,13 +342,16 @@ export default class UsagiTabs extends View {
     const space = sp.find((p) => p.active);
     const shown = space?.tabs ?? [];
     const ps = panes().filter((p) => !(p.mod === "usagi-pane" && !p.terminal));
-    const argvs = new Map(terminals().map((k) => [k.address, k.argv]));
+    const liveTerms = terminals();
+    const argvs = new Map(liveTerms.map((k) => [k.address, k.argv]));
+    const localHome = space?.machine ? null : home();
     const machine = space?.machine ?? null;
     const factsOf = (c) => tabFacts(ps.filter((p) => p.tab === c.id), {
       argvOf: (a) => argvs.get(a), rootOf: (cwd) => this.rootOf(machine, cwd, cx),
-      claude: this.claude, codex: this.codex, home: machine ? null : home(), machine,
+      claude: this.claude, codex: this.codex, home: localHome, machine,
     });
     const prefs = shared("usagi.prefs");
+    const nf = Boolean(prefs?.normalFont);
     const stored = shared("usagi.party") ?? {};
     const tabEntries = sp.flatMap((s) => (s.tabs ?? []).map((tb) => ({ key: `tab:${tb.id}`, name: tb.name })));
     const needsTabCommit = tabEntries.some((e) => !character(stored[e.key]));
@@ -366,22 +384,16 @@ export default class UsagiTabs extends View {
       ].filter(Boolean).join("\n");
       return { program, derived, name, ch, mark, tip };
     };
-    const disHelp = shared(DISMISSED_HELP_KEY) ?? {};
-    const actsMap = shared("usagi.activity") ?? {};
-    const hasBlockedTab = shown.some((c) => c.status === "blocked");
-    const tabTerms = hasBlockedTab ? terminals() : [];
-    const tabAgents = hasBlockedTab ? agents() : [];
-    const tabStatus = (c) => (c.status === "blocked" ? effectiveTabStatus(c, ps, tabAgents, tabTerms, disHelp, actsMap) : c.status);
     const item = (c, i) => {
       const { program, derived, name, ch, mark, tip } = look(c);
-      const st = tabStatus(c);
+      const st = c.status;
       const text = c.active ? t.foreground : t.muted;
       const labelText = derived ? `· ${derived.text}${c.zoomed ? " Z" : ""}` : (c.zoomed ? `${name} Z` : name);
       const label = derived
         ? h_flex().max_w(170).min_w(0).gap(5).items_center()
-          .child(div().flex_none().font_family(uiFont("Galmuri11", String(c.index))).line_height(1.15).child(String(c.index)))
-          .child(div().min_w(0).truncate().font_family(uiFont("Galmuri11", labelText)).line_height(1.15).text_color(mix(text, t.background, 0.3)).child(labelText))
-        : div().max_w(180).truncate().font_family(uiFont("Galmuri11", labelText)).line_height(1.15).child(labelText);
+          .child(div().flex_none().font_family(uiFont("Galmuri11", String(c.index), nf)).line_height(1.15).child(String(c.index)))
+          .child(div().min_w(0).truncate().font_family(uiFont("Galmuri11", labelText, nf)).line_height(1.15).text_color(mix(text, t.background, 0.3)).child(labelText))
+        : div().max_w(180).truncate().font_family(uiFont("Galmuri11", labelText, nf)).line_height(1.15).child(labelText);
       const isTabHovered = this.hoveredTab === c.id;
       return h_flex().id(`tab-${c.id}`).h(40).pl(2).pr(9).gap(7).items_center().flex_none().cursor_pointer()
         .border(2).border_color(c.active ? t.accent : isTabHovered ? alpha(t.accent, "88") : alpha(t.border, "70")).bg(c.active ? alpha(t.accent, "1c") : alpha(t.background, "6b")).text_color(text)
@@ -401,12 +413,12 @@ export default class UsagiTabs extends View {
           .when(Boolean(ch), (g) => g.child(div().relative().size(32).flex_none()
             .child(div().absolute().left(0).top(isTabHovered ? -2 : 0).size(32)
               .child(image(facePath(ch)).size(32).when(!c.active && !isTabHovered, (img) => img.opacity(0.8))))
-            .when(isTabHovered, (sp2) => sp2.child(div().absolute().right(-1).top(-2).font_family(uiFont("Galmuri9", "✦")).text_size(8.5).line_height(1).text_color(t.accent).child("✦")))))))
+            .when(isTabHovered, (sp2) => sp2.child(div().absolute().right(-1).top(-2).font_family(uiFont("Galmuri9", "✦", nf)).text_size(8.5).line_height(1).text_color(t.accent).child("✦")))))))
         .when(!ch && Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .when(c.active, (el) => el.child(svg(ICON("cursor")).size(10).flex_none().text_color(t.accent)))
         .child(label)
-        .when(st === "working", (el) => el.child(div().flex_none().text_color(t.working).frames(["◐", "◓", "◑", "◒"], 500)))
-        .when(st === "blocked", (el) => el.child(div().flex_none().text_color(t.blocked).frames(["!", " "], 650)))
+        .when(st === "working", (el) => el.child(div().flex_none().text_color(t.working).frames(["◐", "◓", "◑", "◒"], 800)))
+        .when(st === "blocked", (el) => el.child(div().flex_none().text_color(t.blocked).frames(["!", " "], 800)))
         .when(st === "done", (el) => el.child(div().flex_none().text_color(t.done).child("★")))
         .when(c.active, (el) => el.child(div().id(`close-${c.id}`).text_color(t.dim).hover((s) => s.text_color(t.blocked)).on_mouse_down("left", stop)
           .on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg(ICON("close")).size(12))));
@@ -426,7 +438,7 @@ export default class UsagiTabs extends View {
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-        }).child(svg(icon).size(16).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().font_family(uiFont("Galmuri11", label)).child(label));
+        }).child(svg(icon).size(16).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().font_family(uiFont("Galmuri11", label, nf)).child(label));
     };
     const width = (c) => this.tabW[c.id] ?? TAB_GUESS;
     const total = shown.reduce((n, c) => n + width(c), 0) + GAP * Math.max(0, shown.length - 1);
@@ -445,12 +457,12 @@ export default class UsagiTabs extends View {
       fits = [...keep].sort((a, b) => a - b);
     }
     const left = shown.filter((_c, i) => !fits.includes(i));
-    const loudest = ["blocked", "done", "working"].find((s) => left.some((c) => tabStatus(c) === s));
+    const loudest = ["blocked", "done", "working"].find((s) => left.some((c) => c.status === s));
     const openMore = () => openOverlay({
       mod: "usagi-tabs", kind: "popup", width: 300, height: 38 + moreListHeight(left.length),
       props: { overflow: { tabs: left.map((c) => {
         const l = look(c);
-        return { id: c.id, name: c.zoomed ? `${l.name} Z` : l.name, tip: l.tip, face: l.ch ? facePath(l.ch) : null, mark: l.mark, status: tabStatus(c) };
+        return { id: c.id, name: c.zoomed ? `${l.name} Z` : l.name, tip: l.tip, face: l.ch ? facePath(l.ch) : null, mark: l.mark, status: c.status };
       }) } },
     });
     const more = () => h_flex().id("tab-more").h(40).w(MORE_W).flex_none().gap(4).items_center().justify_center()

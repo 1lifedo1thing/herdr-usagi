@@ -104,3 +104,31 @@ export function filterAndGroup(sessions, filterId = "all", now = Date.now()) {
   }
   return { counts, groups: [...groups.entries()] };
 }
+
+/**
+ * Only auto-trigger an initial `list.mjs` refresh from `render()` when the History tab is
+ * enabled AND actively selected, and an initial attempt has not yet run (preventing both `t=0`
+ * 6-process bursts while Quota is active and infinite retry loops if `list.mjs` fails).
+ */
+export function shouldAutoRefreshOnRender({
+  checkingMode = false,
+  initialTried = false,
+  loading = false,
+  prefs = null,
+  agent = "pi",
+  sessionsActiveId = null,
+} = {}) {
+  if (checkingMode || initialTried || loading) return false;
+  if (prefs?.historyMenu !== true) return false;
+  if (prefs?.[`${agent}Tab`] === false) return false;
+  return sessionsActiveId === "sessions-history";
+}
+
+/**
+ * Normalize `sessions` after a `list.mjs` attempt so a failed initial load settles to `[]`
+ * instead of staying `null` forever, while transient errors on later polls preserve prior items.
+ */
+export function resolveSessionsAfterAttempt(prevSessions, loadedSessions) {
+  if (Array.isArray(loadedSessions)) return loadedSessions;
+  return Array.isArray(prevSessions) ? prevSessions : [];
+}

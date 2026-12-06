@@ -30,13 +30,14 @@ function sameUnseen(a, b) {
 
 /**
  * Reconcile persistent unviewed-completion markers against the latest live agent list.
- * - Records an entry whenever an agent transitions `working -> done`, `working -> idle`,
- *   or enters `done` from a non-`done` state.
+ * - Records an entry whenever an unviewed agent transitions `working -> done`, `working -> idle`,
+ *   or enters `done` from a non-`done` state (i.e. unfocused pane, collapsed pane, or inactive Herdr window).
+ * - Suppresses creating a sticky badge when the finishing agent is already open and focused in an active Herdr window.
  * - Never auto-expires on a timer when Herdr later settles `done -> idle`.
- * - Clears an entry only when:
- *   (a) the user switches focus INTO that terminal after initialization (including click-through activation),
+ * - Clears an entry when:
+ *   (a) the user switches focus INTO that open terminal in an active window (or reactivates Herdr onto it),
  *   (b) the agent resumes `working` or enters `blocked`,
- *   (c) the user explicitly clicks the SQUAD row (`markDoneViewed`), or
+ *   (c) the user explicitly clicks the SQUAD row / expands the collapsed pane (`markDoneViewed`), or
  *   (d) the terminal closes.
  */
 function sameKeys(a, b) {
@@ -52,22 +53,30 @@ export function reconcileUnseenDone({
   prevUnseen = {},
   prevDismissed = {},
   prevFocusedAddr = null,
+  prevWindowActive = true,
+  windowActive = true,
+  focusedAddr = undefined,
   initialized = true,
   agentsList = [],
   now = Date.now(),
 } = {}) {
   const live = new Set();
+  const collapsedByAddr = new Map();
   const nextStatusByAddr = {};
   const nextUnseen = {};
   const nextDismissed = {};
-  let curFocusedAddr = null;
+  let rawFocusedAddr = focusedAddr !== undefined ? (focusedAddr || null) : null;
+  const curWinActive = windowActive !== false;
 
   for (const a of agentsList ?? []) {
     if (!a?.address) continue;
     live.add(a.address);
+    collapsedByAddr.set(a.address, Boolean(a.collapsed));
     nextStatusByAddr[a.address] = a.status ?? null;
-    if (a.focused && !curFocusedAddr) curFocusedAddr = a.address;
+    if (focusedAddr === undefined && a.focused && !rawFocusedAddr) rawFocusedAddr = a.address;
   }
+
+  const curOpenFocused = rawFocusedAddr && !collapsedByAddr.get(rawFocusedAddr) ? rawFocusedAddr : null;
 
   for (const [addr, info] of Object.entries(prevUnseen ?? {})) {
     if (info && live.has(addr)) nextUnseen[addr] = info;
@@ -81,28 +90,32 @@ export function reconcileUnseenDone({
     const addr = a.address;
     const prevSt = prevStatusByAddr?.[addr] ?? null;
     const curSt = a.status ?? null;
+    const isViewedNow = Boolean(initialized && curWinActive && !a.collapsed && (a.focused || addr === curOpenFocused));
     if (curSt === "working" || curSt === "blocked") {
       delete nextUnseen[addr];
       delete nextDismissed[addr];
     } else if (curSt !== "done") {
       delete nextDismissed[addr];
-      if (prevSt === "working" && curSt === "idle" && !nextUnseen[addr]) {
+      if (prevSt === "working" && curSt === "idle" && !nextUnseen[addr] && !isViewedNow) {
         nextUnseen[addr] = { at: now };
       }
     } else if (prevSt === "working" || (prevSt !== "done" && !nextDismissed[addr])) {
-      if (!nextUnseen[addr]) {
+      if (isViewedNow) {
+        delete nextUnseen[addr];
+        nextDismissed[addr] = true;
+      } else if (!nextUnseen[addr]) {
         nextUnseen[addr] = { at: now };
       }
     }
   }
 
   // Only suppress focus-entry dismissal on the very first mount / hot-reload pass (`initialized === false`);
-  // once initialized, any transition into `curFocusedAddr` (including `null -> addr` across a tab switch,
-  // modal close, or click-through activation) is a genuine view of that terminal and dismisses its completion alert.
-  if (initialized && curFocusedAddr && curFocusedAddr !== prevFocusedAddr) {
-    if (nextUnseen[curFocusedAddr]) {
-      delete nextUnseen[curFocusedAddr];
-      if (nextStatusByAddr[curFocusedAddr] === "done") nextDismissed[curFocusedAddr] = true;
+  // once initialized, entering `curOpenFocused` (including `null -> addr` across tab switch, pane expand, or modal close)
+  // OR reactivating the Herdr window onto `curOpenFocused` is a genuine view and dismisses its completion alert.
+  if (initialized && curOpenFocused && curWinActive && (curOpenFocused !== prevFocusedAddr || prevWindowActive === false)) {
+    if (nextUnseen[curOpenFocused]) {
+      delete nextUnseen[curOpenFocused];
+      if (nextStatusByAddr[curOpenFocused] === "done") nextDismissed[curOpenFocused] = true;
     }
   }
 
@@ -110,7 +123,8 @@ export function reconcileUnseenDone({
     unseen: nextUnseen,
     dismissed: nextDismissed,
     statusByAddr: nextStatusByAddr,
-    focusedAddr: curFocusedAddr,
+    focusedAddr: curOpenFocused,
+    windowActive: curWinActive,
     changed: !sameUnseen(prevUnseen, nextUnseen),
     dismissedChanged: !sameKeys(prevDismissed, nextDismissed),
   };
@@ -164,6 +178,106 @@ export function applyExternalDoneDismissals({
     }
   }
   return { unseen: nextUnseen, dismissed: nextDismissed, changed };
+}
+
+export function questionStamp(question) {
+  if (!question) return null;
+  if (question.at != null && question.at !== "") return String(question.at);
+  const txt = String(question.text ?? "").trim();
+  return txt || null;
+}
+
+export function isQuestionUnseen(addr, deed, seenQuestions) {
+  const stamp = questionStamp(deed?.question);
+  if (!stamp) return false;
+  if (!addr || !seenQuestions) return true;
+  return seenQuestions[addr] !== stamp;
+}
+
+export function markQuestionSeen(prevSeen, addr, deed) {
+  const stamp = questionStamp(deed?.question);
+  if (!addr || !stamp) return prevSeen ?? {};
+  if (prevSeen?.[addr] === stamp) return prevSeen;
+  return { ...(prevSeen ?? {}), [addr]: stamp };
+}
+
+function sameStringMap(a, b) {
+  const ka = Object.keys(a ?? {});
+  const kb = Object.keys(b ?? {});
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) {
+    if (!b || a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
+/**
+ * Reconcile viewed-acknowledgement timestamps for finished-turn prose questions (`deeds.terminals[addr].question`)
+ * so `? Asks you / 向你提问` alerts unfocused/collapsed/backgrounded windows and disappears as soon as viewed.
+ */
+export function reconcileSeenQuestions({
+  prevSeen = {},
+  prevFocusedAddr = null,
+  prevWindowActive = true,
+  windowActive = true,
+  focusedAddr = undefined,
+  initialized = true,
+  agentsList = [],
+  deedsMap = null,
+} = {}) {
+  const live = new Set();
+  const collapsedByAddr = new Map();
+  let rawFocusedAddr = focusedAddr !== undefined ? (focusedAddr || null) : null;
+  const curWinActive = windowActive !== false;
+
+  for (const a of agentsList ?? []) {
+    if (!a?.address) continue;
+    live.add(a.address);
+    collapsedByAddr.set(a.address, Boolean(a.collapsed));
+    if (focusedAddr === undefined && a.focused && !rawFocusedAddr) rawFocusedAddr = a.address;
+  }
+
+  const curOpenFocused = rawFocusedAddr && !collapsedByAddr.get(rawFocusedAddr) ? rawFocusedAddr : null;
+  const nextSeen = {};
+
+  if (deedsMap == null) {
+    for (const [addr, val] of Object.entries(prevSeen ?? {})) {
+      if (val && live.has(addr)) nextSeen[addr] = String(val);
+    }
+    return {
+      seen: nextSeen,
+      focusedAddr: curOpenFocused,
+      windowActive: curWinActive,
+      changed: !sameStringMap(prevSeen, nextSeen),
+    };
+  }
+
+  for (const a of agentsList ?? []) {
+    if (!a?.address) continue;
+    const addr = a.address;
+    const stamp = questionStamp(deedsMap[addr]?.question);
+    if (!stamp) continue;
+    if (prevSeen?.[addr] === stamp) {
+      nextSeen[addr] = stamp;
+      continue;
+    }
+    const isViewedNow = Boolean(initialized && curWinActive && !a.collapsed && (a.focused || addr === curOpenFocused));
+    if (isViewedNow) {
+      nextSeen[addr] = stamp;
+    }
+  }
+
+  if (initialized && curOpenFocused && curWinActive && (curOpenFocused !== prevFocusedAddr || prevWindowActive === false)) {
+    const stamp = questionStamp(deedsMap[curOpenFocused]?.question);
+    if (stamp) nextSeen[curOpenFocused] = stamp;
+  }
+
+  return {
+    seen: nextSeen,
+    focusedAddr: curOpenFocused,
+    windowActive: curWinActive,
+    changed: !sameStringMap(prevSeen, nextSeen),
+  };
 }
 
 /**
