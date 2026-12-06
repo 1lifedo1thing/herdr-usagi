@@ -45,6 +45,9 @@ test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') 
   assert.equal(DEFAULT_PREFS.lang, "en");
   assert.equal(DEFAULT_PREFS.protagonist, "chiikawa");
   assert.equal(DEFAULT_PREFS.quotaPanel, true);
+  const previousHermesPrefs = readPrefsFromSettingsText('{"usagi":{"hermesLog":false,"hermesTab":false}}');
+  assert.ok(!Object.hasOwn(previousHermesPrefs, "hermesLog"));
+  assert.equal(previousHermesPrefs.hermesTab, false);
   assert.equal(DEFAULT_PREFS.quotaDisplayMode, "remaining");
   assert.equal(normalizeQuotaDisplayMode("used"), "used");
   assert.equal(normalizeQuotaDisplayMode("REMAINING"), "remaining");
@@ -60,7 +63,9 @@ test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') 
   assert.equal(DEFAULT_PREFS.kimiTab, true);
   assert.equal(DEFAULT_PREFS.copilotTab, true);
   assert.equal(QUOTA_PROVIDER_KEYS.length, 8);
-  assert.equal(HISTORY_TAB_KEYS.length, 9);
+  assert.equal(HISTORY_TAB_KEYS.length, 10);
+  assert.ok(HISTORY_TAB_KEYS.includes("hermesTab"));
+  assert.equal(readPrefsFromSettingsText('{"usagi":{"hermesTab":false}}').hermesTab, false);
   assert.deepEqual(normalizeQuotaProviders({ claude: false, bogus: false }), {
     ...DEFAULT_PREFS.quotaProviders,
     claude: false,
@@ -127,6 +132,7 @@ test("canToggleTab keeps at least one history source enabled", () => {
     claudeTab: false,
     codexTab: false,
     antigravityTab: false,
+    hermesTab: false,
     piTab: true,
     opencodeTab: false,
     geminiTab: false,

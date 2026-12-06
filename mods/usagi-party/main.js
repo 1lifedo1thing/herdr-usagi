@@ -21,6 +21,7 @@ const platform = () => {
 };
 const PY = () => (platform() === "windows" ? "python" : "python3");
 const usesSpriteLayers = () => ["macos", "linux"].includes(platform());
+const isHermes = (a) => a?.app === "hermes" || (!a?.app && a?.program?.key === "hermes");
 const NORMAL_FONT = () => {
   if (_normFont) return _normFont;
   const p = platform();
@@ -621,6 +622,11 @@ export default class UsagiParty extends View {
         for (const addr of addrs) {
           if (!this.alive) break;
           const target = byAddr.get(addr) ?? null;
+          // Hermes uses its reported status, not screen-derived activity or drafts.
+          if (isHermes(target)) {
+            updates.set(addr, null);
+            continue;
+          }
           const targetPane = target ? (ps.find((q) => q.pane === target.pane || q.terminal === addr) ?? null) : null;
           const canSettleHere = Boolean(winActive && !helpOverlayOpen && addr === curFocusAddr && !isCollapsedAgent(target, targetPane));
           const rawBlocked = Boolean(target && !target.unreported && target.status === "blocked");
@@ -660,7 +666,7 @@ export default class UsagiParty extends View {
               && !isCollapsedAgent(liveAg, livePane),
             );
             const liveSettledNow = { ...(this.settledHelp ?? {}), ...(shared("usagi.settledHelp") ?? {}) };
-            if (stillViewingOpen) {
+            if (stillViewingOpen && !isHermes(liveAg)) {
               this.probedBlockedSig[addr] = liveTok;
               const pendingConfirm = hasPendingScreenConfirmation(r.stdout);
               if (!pendingConfirm) {
@@ -780,15 +786,16 @@ export default class UsagiParty extends View {
       status: effectiveAgentStatus(a.address, a.status, a.seq ?? null, this.settledHelp),
     }));
     const allQuiet = [...unrep, ...dockedQuiet];
-    const busy = allVisibleReported.filter((a) => a.status === "working");
+    const busy = allVisibleReported.filter((a) => a.status === "working" && !isHermes(a));
     const blockedReported = allVisibleReported.filter((a) => a.status === "blocked");
     const idleReported = winActive
-      ? allVisibleReported.filter((a) => a.status !== "working" && a.status !== "blocked" && shouldScanIdleAgent(a, this.idleDraftScannedSig))
+      ? allVisibleReported.filter((a) => !isHermes(a) && a.status !== "working" && a.status !== "blocked" && shouldScanIdleAgent(a, this.idleDraftScannedSig))
       : [];
-    const quiet = winActive ? allQuiet : [];
+    const quiet = winActive ? allQuiet.filter((a) => !isHermes(a)) : [];
     const known = Object.keys(this.activity);
     const allLiveNow = new Set([...allVisibleReported, ...allQuiet].map((a) => a.address));
-    const hasDeadDrafts = Boolean(this.drafts?.total && Object.keys(this.drafts?.byTerminal ?? {}).some((addr) => !allLiveNow.has(addr)));
+    const hermesAddrs = new Set([...allVisibleReported, ...allQuiet].filter(isHermes).map((a) => a.address));
+    const hasDeadDrafts = Boolean(this.drafts?.total && Object.keys(this.drafts?.byTerminal ?? {}).some((addr) => !allLiveNow.has(addr) || hermesAddrs.has(addr)));
     const hasBlockedDrafts = Boolean(this.drafts?.total && blockedReported.some((a) => Boolean(this.drafts?.byTerminal?.[a.address])));
     const hasStaleSharedDrafts = !this.draftsSynced && (shared("usagi.drafts")?.total ?? 0) > 0;
     if (!busy.length && !idleReported.length && !quiet.length && !known.length && !hasDeadDrafts && !hasBlockedDrafts && !hasStaleSharedDrafts) {
@@ -805,7 +812,7 @@ export default class UsagiParty extends View {
       const liveAddrs = allLiveNow;
       // Pre-mark blocked agents as scanned so entering HELP! clears any stale draft immediately;
       // polled terminals are added to scannedAddrs only when `hc read` succeeds so transient read failures preserve drafts.
-      const scannedAddrs = new Set(blockedReported.map((a) => a.address));
+      const scannedAddrs = new Set([...blockedReported.map((a) => a.address), ...hermesAddrs]);
       for (const addr of this.seenScreenHooks.keys()) {
         if (!liveAddrs.has(addr)) this.seenScreenHooks.delete(addr);
       }
@@ -1599,6 +1606,7 @@ export default class UsagiParty extends View {
         const tok = focItem ? (focItem.seq != null ? String(focItem.seq) : "*") : null;
         if (
           focItem
+          && !isHermes(focItem)
           && !focItem.unreported
           && !focItem.docked
           && focItem.rawStatus === "blocked"

@@ -1,7 +1,7 @@
 // Usagi Agent Sessions: pixel-art session history list for mainstream AI CLIs inside the collapsible History sub-bar.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, terminals, agents, layout, run, theme, appHome, home, shared, setShared, props, checking, window } from "herdr";
+import { exec, terminals, agents, spaces, layout, run, theme, appHome, home, settings, shared, setShared, props, checking, window } from "herdr";
 import { FILTERS, formatShortAge, folderName, resumeArgv, filterAndGroup, shouldAutoRefreshOnRender, resolveSessionsAfterAttempt } from "./logic.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -37,10 +37,11 @@ function findBlock(node, id) {
   return null;
 }
 
-const AGENT_ORDER = ["antigravity", "pi", "opencode", "gemini", "kimi", "copilot"];
+const AGENT_ORDER = ["antigravity", "hermes", "pi", "opencode", "gemini", "kimi", "copilot"];
 
 const META = {
   antigravity: { title: "Antigravity sessions", titleZh: "Antigravity 会话", logo: AGENT_ICON("antigravity"), emptyEn: "No Antigravity conversations found via `agy conversations list`.", emptyZh: "未通过 `agy conversations list` 发现会话。" },
+  hermes: { title: "Hermes sessions", titleZh: "Hermes 会话", logo: AGENT_ICON("hermes"), emptyEn: "No saved Hermes sessions found on this machine.", emptyZh: "未在本机发现已保存的 Hermes 会话。" },
   pi: { title: "Pi sessions", titleZh: "Pi 会话", logo: AGENT_ICON("pi"), emptyEn: "No Pi sessions found in ~/.pi/agent/sessions.", emptyZh: "未在 ~/.pi/agent/sessions 发现 Pi 会话。" },
   opencode: { title: "OpenCode sessions", titleZh: "OpenCode 会话", logo: AGENT_ICON("opencode"), emptyEn: "No OpenCode sessions found in opencode.db.", emptyZh: "未在 opencode.db 发现 OpenCode 会话。" },
   gemini: { title: "Gemini CLI sessions", titleZh: "Gemini CLI 会话", logo: AGENT_ICON("gemini"), emptyEn: "No Gemini CLI chats found in ~/.gemini/tmp/*/chats.", emptyZh: "未在 ~/.gemini/tmp/*/chats 发现 Gemini 会话。" },
@@ -72,6 +73,46 @@ async function findNode() {
     if (r.code === 0 && r.stdout.trim()) return r.stdout.trim();
   } catch {}
   return "node";
+}
+
+function scanSessions(node, agent) {
+  const script = "mods/usagi-agent-sessions/list.mjs";
+  const wsl = settings()?.wsl;
+  return exec(node, ["--no-warnings", wsl ? `./${script}` : `${appHome()}/${script}`, "--agent", agent],
+    wsl ? { cwd: appHome(), timeout: 15000 } : { timeout: 15000 });
+}
+
+const executableName = (file) => String(file ?? "").split(/[\\/]/).pop().toLowerCase();
+const HERMES_LAUNCH_GRACE_MS = 5000;
+
+function launchedArgv(argv) {
+  const shell = executableName(argv[0]);
+  if (/^(?:pwsh|powershell)(?:\.exe)?$/.test(shell)) {
+    const flags = argv.slice(1, -1).map((arg) => arg.toLowerCase());
+    const line = argv.at(-1);
+    if (!/^(-nologo,)?-noexit,-command$/.test(flags.join(",")) || !line.startsWith("& ")) return [];
+    // Decode only Herdr's `& 'program' 'arg'` form, never arbitrary PowerShell.
+    // Herdr doubles straight and curly apostrophes when it quotes each argument.
+    const word = / +'((?:[^'‘’‚‛]|(['‘’‚‛])\2)*)'(?= |$)/y;
+    const args = [];
+    let offset = 1;
+    while (offset < line.length) {
+      word.lastIndex = offset;
+      const match = word.exec(line);
+      if (!match) return [];
+      args.push(match[1].replace(/(['‘’‚‛])\1/g, "$1"));
+      offset = word.lastIndex;
+    }
+    return args;
+  }
+  if (/^(?:sh|bash|zsh|dash|ksh|fish)$/.test(shell)) {
+    if (!/^-l?i?c$/.test(argv[1] ?? "")) return [];
+    // Herdr's POSIX wrappers forward the original args as separate argv slots.
+    const script = (argv[2] ?? "").replace(/^PATH='(?:[^']|'\\'')*' /, "");
+    if (!/^(?:"\$@"; exec "\$0"|command \$argv\[2\.\.\]; exec \$argv\[1\]) -l?i$/.test(script)) return [];
+    return argv.slice(4);
+  }
+  return argv;
 }
 
 export default class UsagiAgentSessions extends View {
@@ -124,8 +165,7 @@ export default class UsagiAgentSessions extends View {
       let loaded = null;
       try {
         this.nodeBin ??= await findNode();
-        const script = `${appHome()}/mods/usagi-agent-sessions/list.mjs`;
-        const r = await exec(this.nodeBin, ["--no-warnings", script, "--agent", agent], { timeout: 15000 });
+        const r = await scanSessions(this.nodeBin, agent);
         if (this.alive && r.code === 0 && r.stdout.trim()) {
           const parsed = JSON.parse(r.stdout);
           if (Array.isArray(parsed.sessions)) loaded = parsed.sessions;
@@ -140,31 +180,81 @@ export default class UsagiAgentSessions extends View {
   }
 
   liveTerminalFor(s, allTerms) {
+    if (this.agentKey() === "hermes") {
+      return allTerms.find((k) => {
+        if (k.state !== "live" || !k.labels?.["herdr.space"] || k.address.includes("/")) return false;
+        if (k.report?.app && k.report.app !== "hermes") return false;
+        // The wrapper shell can outlive Hermes and retain its original resume argv.
+        if (!k.report?.app && k.program?.shell) return false;
+        const argv = launchedArgv(k.argv ?? []);
+        if (!/^hermes(?:\.exe|\.cmd|\.bat)?$/.test(executableName(argv[0]))) return false;
+        for (let i = 1; i < argv.length && argv[i] !== "--"; i++) {
+          if ((argv[i] === "--resume" || argv[i] === "-r") && argv[i + 1] === s.id) return true;
+          if (argv[i] === `--resume=${s.id}` || argv[i] === `-r=${s.id}`) return true;
+        }
+        return false;
+      });
+    }
     const needle = s.path || s.id;
     return allTerms.find((k) => k.state === "live" && k.labels?.["herdr.space"]
       && (k.argv ?? []).some((a) => String(a).includes(s.id) || (needle && String(a).includes(needle))));
   }
 
-  openSession(s, allTerms) {
-    const existing = this.liveTerminalFor(s, allTerms);
-    if (existing) {
-      const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((e) => e?.terminal === existing.address);
-      const inlineMap = shared("usagi.collapsedInline");
-      const inlined = inlineMap && typeof inlineMap === "object" && Object.values(inlineMap).some((e) => e?.terminal === existing.address);
-      if (docked || inlined) {
-        setShared("usagi.expandRequest", { terminal: existing.address, pane: null, nonce: Date.now() });
-      } else {
-        run("agent.focus", { terminal: existing.address });
-      }
-      return;
+  focusSessionTerminal({ address }) {
+    const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((e) => e?.terminal === address);
+    const inlineMap = shared("usagi.collapsedInline");
+    const inlined = inlineMap && typeof inlineMap === "object" && Object.values(inlineMap).some((e) => e?.terminal === address);
+    if (docked || inlined) {
+      setShared("usagi.expandRequest", { terminal: address, pane: null, nonce: Date.now() });
+    } else {
+      run("agent.focus", { terminal: address });
     }
+  }
+
+  async openSession(s, allTerms) {
+    const existing = this.liveTerminalFor(s, allTerms);
+    if (existing) return this.focusSessionTerminal(existing);
     const agent = this.agentKey();
     const argv = resumeArgv(agent, s);
-    run("tab.new", {
-      name: s.title.slice(0, 24),
-      folder: s.cwd || home(),
-      argv,
-    });
+    if (!argv) return;
+    if (agent === "hermes") return this.resumeHermes(s, argv);
+    run("tab.new", { name: s.title.slice(0, 24), folder: s.cwd || home(), argv });
+  }
+
+  async resumeHermes(s, argv) {
+    const opening = this.openingHermes ??= new Map();
+    const now = Date.now();
+    for (const [id, until] of opening) if (until <= now) opening.delete(id);
+    if (opening.has(s.id)) return;
+    opening.set(s.id, Infinity);
+    let dispatched = false;
+    try {
+      let folder = home();
+      if (s.cwd) {
+        try {
+          const node = this.nodeBin ??= await findNode();
+          // Validate on click, not just at load: a worktree can be deleted while the list is open.
+          const check = "const p=process.argv[1];process.exit(require('node:path').isAbsolute(p)&&require('node:fs').statSync(p,{throwIfNoEntry:false})?.isDirectory()?0:1)";
+          if ((await exec(node, ["-e", check, "--", s.cwd], { timeout: 3000 })).code === 0) folder = s.cwd;
+        } catch {}
+      }
+      if (this.alive === false) return;
+      const existing = this.liveTerminalFor(s, terminals());
+      if (existing) return this.focusSessionTerminal(existing);
+      // The database is local even if the active space is remote. Re-read the
+      // spaces after the directory check so a closed space is never targeted.
+      const local = spaces().filter((sp) => !sp.machine);
+      const space = local.find((sp) => sp.active) ?? local[0];
+      const name = s.title.slice(0, 24);
+      if (space) run("tab.new", { name, folder, argv, space: space.id });
+      else run("space.new", { machine: "", tab: name, folder, argv });
+      dispatched = true;
+    } finally {
+      // run() has no acknowledgement. Suppress repeats until terminals() can
+      // see the new tab, but allow a retry if creation silently failed.
+      if (dispatched) opening.set(s.id, Date.now() + HERMES_LAUNCH_GRACE_MS);
+      else opening.delete(s.id);
+    }
   }
 
   render(cx) {
@@ -265,7 +355,7 @@ export default class UsagiAgentSessions extends View {
           inner.child(h_flex().id(`uas-row-${agent}-${s.id}`).w_full().h(24).px(5).gap(6).items_center().cursor_pointer()
             .hover((el) => el.bg(t.hover))
             .tooltip(tip)
-            .on_click(() => this.openSession(s, allTerms))
+            .on_click((_e, cx) => cx.spawn(async () => this.openSession(s, terminals())))
             .when(Boolean(st), (el) => el.child(
               div().size(6).flex_none().bg(st === "working" ? t.working : st === "blocked" ? t.blocked : st === "done" ? t.done : t.accent),
             ))

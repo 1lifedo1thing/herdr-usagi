@@ -350,6 +350,7 @@ export default class UsagiSettings extends View {
       p.claudeTab && { label: "Claude", icon: { image: AGENT_ICON("claude") } },
       p.codexTab && { label: "Codex", icon: { image: AGENT_ICON("codex") } },
       p.antigravityTab && { label: "Agy", icon: { image: AGENT_ICON("antigravity") } },
+      p.hermesTab && { label: "Hermes", icon: { image: AGENT_ICON("hermes") } },
       p.piTab && { label: "Pi", icon: { image: AGENT_ICON("pi") } },
       p.opencodeTab && { label: "OpenCode", icon: { image: AGENT_ICON("opencode") } },
       p.geminiTab && { label: "Gemini", icon: { image: AGENT_ICON("gemini") } },
@@ -463,6 +464,7 @@ export default class UsagiSettings extends View {
     const anyOn = hasBottomPanel(this.prefs);
     return v_flex().w_full().gap(8)
       .child(this.pageHead(t, h.badge, h.title, h.desc))
+
       .child(this.toggleRow(t, "quotaPanel", h.quotaTitle, h.quotaDesc, false, { svg: ICON("quota"), color: t.accent }))
       .child(this.quotaModeRow(t))
       .child(this.quotaProvidersPicker(t))
@@ -480,6 +482,7 @@ export default class UsagiSettings extends View {
       ["claudeTab", tb.claudeTitle, tb.claudeDesc, { image: AGENT_ICON("claude") }],
       ["codexTab", tb.codexTitle, tb.codexDesc, { image: AGENT_ICON("codex") }],
       ["antigravityTab", tb.antigravityTitle, tb.antigravityDesc, { image: AGENT_ICON("antigravity") }],
+      ["hermesTab", tb.hermesTitle, tb.hermesDesc, { image: AGENT_ICON("hermes") }],
       ["piTab", tb.piTitle, tb.piDesc, { image: AGENT_ICON("pi") }],
       ["opencodeTab", tb.opencodeTitle, tb.opencodeDesc, { image: AGENT_ICON("opencode") }],
       ["geminiTab", tb.geminiTitle, tb.geminiDesc, { image: AGENT_ICON("gemini") }],

@@ -70,6 +70,7 @@ const STR = {
     typeInTerm: "custom reply",
     checkingAgain: "Reading the question again…",
     goTerm: "Go to terminal",
+    hermesPrompt: "Hermes is waiting for input. Respond in its terminal.",
     sendReply: "Send",
     sending: "Sending…",
     copySid: "Copy Session ID",
@@ -131,6 +132,7 @@ const STR = {
     typeInTerm: "自定义回复",
     checkingAgain: "正在重新读取问题…",
     goTerm: "跳转窗口",
+    hermesPrompt: "Hermes 正在等待输入，请在终端中回复。",
     sendReply: "发送",
     sending: "发送中…",
     copySid: "复制 Session ID",
@@ -459,6 +461,11 @@ export default class UsagiHelp extends View {
       this.replyDrafts[this.current] = this.replyInput.content();
     }
     this.current = nextAddr;
+    if (this.isHermes(nextAddr)) {
+      this.replyInput?.blur();
+      this.replyFocused = false;
+      this.handle.focus();
+    }
     this.pendingFreeOption = null;
     this.previewImgId = null;
     this.convScrolledKey = null;
@@ -473,7 +480,7 @@ export default class UsagiHelp extends View {
   }
 
   syncLogEditor() {
-    if (!this.logEditor || !this.current) return;
+    if (!this.logEditor || !this.current || this.isHermes()) return;
     const r = this.reads[this.current] ?? null;
     const hk = hookForTerminal(this.current);
     if (!r?.tail?.length && !hk && !r?.error) return;
@@ -491,7 +498,7 @@ export default class UsagiHelp extends View {
   }
 
   fetchSessionMeta(cx, address, withLastMsg = true, force = false) {
-    if (!address || checking()) return;
+    if (!address || checking() || this.isHermes(address)) return;
     const prev = this.metas[address];
     if (!force && prev && Date.now() - prev._at < 15000) return;
     if (this.metaLoading.has(address)) return;
@@ -543,7 +550,18 @@ export default class UsagiHelp extends View {
     return { a, pane, ch, space: a?.space_name || space?.name || "", tab: a?.tab_name || tab?.name || "", app, program, agent: Boolean(a && !a.unreported) };
   }
 
+  isHermes(address = this.current) {
+    if (!address) return false;
+    const target = agents().find((entry) => entry.address === address)
+      ?? panes().find((entry) => entry.terminal === address)
+      ?? dockedList().find((entry) => entry.address === address);
+    return target?.app === "hermes" || (!target?.app && target?.program?.key === "hermes");
+  }
+
   async screen(address, lines = 160) {
+    // The generic parser cannot distinguish all Hermes permission/secret prompts.
+    // Don't copy or inspect their screen here, even for a directly opened card.
+    if (this.isHermes(address)) return {};
     try {
       const r = await hc(["read", address, "--lines", String(lines)]);
       return r.code === 0 ? { text: r.stdout } : { error: (r.stderr || r.stdout).trim() || STR[currentLang()].cantReadTerm };
@@ -581,7 +599,7 @@ export default class UsagiHelp extends View {
   }
 
   read(cx, address) {
-    if (this.reading) return;
+    if (this.reading || this.isHermes(address)) return;
     this.reading = true;
     cx.spawn(async (cx2) => {
       const got = await this.screen(address);
@@ -656,7 +674,7 @@ export default class UsagiHelp extends View {
   copyLog(kind, cx) {
     const s = STR[currentLang()];
     const address = this.current;
-    if (!address) return;
+    if (!address || this.isHermes(address)) return;
     const log = formatHelpLog({
       address,
       who: this.who(address),
@@ -677,7 +695,7 @@ export default class UsagiHelp extends View {
     const lang = currentLang();
     const s = STR[lang];
     const address = this.current;
-    if (!address) return;
+    if (!address || this.isHermes(address)) return;
     const cached = this.metas[address];
     const writeMeta = (meta, cxTarget) => {
       const w = this.who(address);
@@ -838,6 +856,7 @@ export default class UsagiHelp extends View {
   }
 
   triggerSend(cx) {
+    if (this.isHermes()) return;
     const now = Date.now();
     if (now - this.lastSendTriggerAt < 180) return;
     this.lastSendTriggerAt = now;
@@ -857,7 +876,7 @@ export default class UsagiHelp extends View {
   sendReply(cx) {
     const address = this.current;
     const s = STR[currentLang()];
-    if (!address || !this.replyInput || this.busy) return;
+    if (!address || !this.replyInput || this.busy || this.isHermes(address)) return;
     const content = this.replyInput.content();
     const pre = composeReplyPayload(content, this.attachments, {});
     if (!pre.hasContent) {
@@ -1245,6 +1264,7 @@ export default class UsagiHelp extends View {
 
   async send(address, keys) {
     if (!keys.length) return null;
+    if (this.isHermes(address)) return STR[currentLang()].hermesPrompt;
     try {
       const r = await hc(["keys", address, ...keys]);
       return r.code === 0 ? null : (r.stderr || r.stdout || "").trim() || "hc keys failed";
@@ -1293,7 +1313,7 @@ export default class UsagiHelp extends View {
     // when the reply Textarea or readonly log Editor is focused, let all typing/Enter/arrow keys stay inside it.
     if (!this.handle.is_focused()) return false;
     const hookOnly = this.isHookOnly();
-    const ask = hookOnly ? null : this.reads[this.current]?.ask;
+    const ask = hookOnly || this.isHermes() ? null : this.reads[this.current]?.ask;
     const count = ask?.options.length ?? 0;
     if (/^[1-9]$/.test(k) && !m.shift) {
       const i = ask?.options.findIndex((o) => o.n === Number(k)) ?? -1;
@@ -1864,6 +1884,15 @@ export default class UsagiHelp extends View {
     if (!address) {
       return framed.child(this.header(t, null, q)).child(this.nobody(t))
         .child(h_flex().h(20).flex_none().justify_end().font_family(uiFont("Galmuri9", s.escClose)).text_size(10).text_color(t.dim).child(s.escClose));
+    }
+    if (this.isHermes(address)) {
+      const location = [w.space, w.tab, address].filter(Boolean).join(" · ");
+      return framed.child(this.header(t, w, q))
+        .child(v_flex().flex_1().min_h(0).gap(10).items_center().justify_center()
+          .child(this.portrait(t, w.ch, true))
+          .child(div().font_family(uiFont("Galmuri9", location)).text_size(11).text_color(t.dim).child(location))
+          .child(div().font_family(uiFont("Galmuri11", s.hermesPrompt)).text_size(13).child(s.hermesPrompt))
+          .child(this.button(t, "ph-go", s.goTerm, "monitor", () => this.goTo(address), true)));
     }
     if (hookOnly) {
       return framed
