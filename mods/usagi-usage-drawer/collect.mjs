@@ -15,11 +15,12 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 
 const HOME = os.homedir();
 const ARGS = new Set(process.argv.slice(2));
 const FAST = ARGS.has("--fast");
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3; // Invalidate empty Antigravity entries cached after SQLite read failures.
 
 function dataStore() {
   if (process.env.HERDR_SESSIONS_DIR) return process.env.HERDR_SESSIONS_DIR;
@@ -314,16 +315,23 @@ function pbFields(buf) {
 }
 
 function parseAgyDb(dbPath) {
-  let text = "";
+  const query = (file) => execFileSync(sqliteBin(), [
+    "-readonly", "-separator", "\t", file,
+    "select 'T', 0, hex(data) from trajectory_metadata_blob where id='main';"
+    + "select 'S', idx, hex(metadata) from steps where metadata is not null;"
+    + "select 'G', idx, hex(data) from gen_metadata order by idx;",
+  ], { encoding: "utf8", timeout: 10000, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+  let text;
   try {
-    text = execFileSync(sqliteBin(), [
-      "-readonly", "-separator", "\t", dbPath,
-      "select 'T', 0, hex(data) from trajectory_metadata_blob where id='main';"
-      + "select 'S', idx, hex(metadata) from steps where metadata is not null;"
-      + "select 'G', idx, hex(data) from gen_metadata order by idx;",
-    ], { encoding: "utf8", timeout: 10000, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return [];
+    text = query(dbPath);
+  } catch (error) {
+    // A checkpointed WAL database can have no sidecars. Some SQLite builds
+    // refuse a normal read-only open then. Don't use immutable on a live WAL:
+    // it skips the WAL and would silently miss uncheckpointed usage.
+    if (!/unable to open database file/i.test(String(error?.stderr ?? "")) || fs.existsSync(`${dbPath}-wal`)) throw error;
+    const before = sigOf(dbPath, true);
+    text = query(`${pathToFileURL(dbPath).href}?mode=ro&immutable=1`);
+    if (fs.existsSync(`${dbPath}-wal`) || before !== sigOf(dbPath, true)) throw error;
   }
   const first = (m, f) => m?.get(f)?.[0];
   const num = (m, f) => { const v = first(m, f); return typeof v === "number" ? v : 0; };
