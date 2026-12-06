@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, spaces, terminals, focused, appHome, home, readTextFile, exec, hc, run, nextCommand, setAgentOrder, theme, settings, shared, setShared, layout, checking, openOverlay, window } from "herdr";
-import { FONT_VERSION, character, charName, charRole, protagonistOf, groupOf, facePath, familyOf, frames, battleLine, classify, screenStatus, detectScreenHook, isAgentPane, entriesFor, agentKey, canCommitParty, settle, launched, modelName, cleanText, gauges, ART, alpha, backdrop, actingLabel, layerFile, layered } from "./lib.js";
+import { FONT_VERSION, character, charName, charRole, protagonistOf, groupOf, facePath, familyOf, frames, battleLine, classify, screenStatus, detectScreenHook, hasPendingScreenConfirmation, isHelpDialogOpenOrArmed, mergeHelpOpenState, reconcileSettledHelp, effectiveAgentStatus, isAgentPane, entriesFor, agentKey, canCommitParty, settle, launched, modelName, cleanText, gauges, ART, alpha, backdrop, actingLabel, layerFile, layered } from "./lib.js";
 import { agentIconFor, displayNameFor } from "./agent-icons.js";
 import { detectUnsentDraft, summarizeDrafts, flashTargetsForAgent, pickNextDraftAgent, shouldExpandSquadCard, applySingleDraftUpdate, pruneFlashTargets, nextFocusedProbeDelayMs, shouldAcceptDraftProbe, mergeDraftResultsWithSeq, idleAgentScanSig, shouldScanIdleAgent } from "./draft.js";
 import { DONE_FLOW_STEPS, reconcileUnseenDone, markDoneViewed, applyExternalDoneDismissals, mergeCarriedActivity, reconcileSeenQuestions, markQuestionSeen, isQuestionUnseen, flowingBorderGeometry, completionSparkleGlyph, completionHopOffset } from "./completion.js";
@@ -219,7 +219,7 @@ function unreported(reportedList = null, spacesList = null, panesList = null) {
   return ps.filter((q) => q.terminal && isAgentPane(q) && !known.has(q.terminal)).map((q) => {
     const at = where.get(q.tab);
     return { address: q.terminal, pane: q.pane, space: at?.s.id ?? null, space_name: at?.s.name ?? "", tab: q.tab, tab_index: at?.t.index ?? 0,
-      tab_name: at?.t.name ?? "", status: null, app: q.app, program: q.program, title: q.title, seq: 0, pinned: false, focused: q.focused, unreported: true };
+      tab_name: at?.t.name ?? "", status: null, app: q.app, program: q.program, title: q.title, seq: null, pinned: false, focused: q.focused, unreported: true };
   });
 }
 
@@ -254,7 +254,7 @@ function dockedAgents(excludeAddrs, activityMap = {}, rawDocked = undefined, liv
       program: term.program ?? entry.program ?? null,
       title: term.title || entry.title || "",
       pane_name: entry.name ?? null,
-      seq: 0,
+      seq: null,
       pinned: false,
       focused: false,
       unreported: !hasStatus,
@@ -350,6 +350,9 @@ export default class UsagiParty extends View {
     this.unseenDone = { ...(shared("usagi.unseenDone") ?? {}) };
     this.dismissedDone = { ...(shared("usagi.dismissedDone") ?? {}) };
     this.seenQuestions = { ...(shared("usagi.seenQuestions") ?? {}) };
+    this.settledHelp = { ...(shared("usagi.settledHelp") ?? {}) };
+    this.probedBlockedSig = {};
+    this.inFlightBlockedProbe = new Set();
     this.prevStatusByAddr = {};
     this.prevFocusedAddr = null;
     this.prevWindowActive = true;
@@ -425,6 +428,7 @@ export default class UsagiParty extends View {
     this.fastProbeTimerGen++;
     this.partyTickGen++;
     this.reactiveDebounceGen++;
+    this.inFlightBlockedProbe.clear();
   }
 
   schedulePartyTick(cx) {
@@ -595,6 +599,11 @@ export default class UsagiParty extends View {
     const rep = agents();
     const sp = spaces();
     const ps = panes();
+    const fNow = focused();
+    const winNow = window();
+    const winActive = winNow?.active !== false && winNow?.visible !== false;
+    const helpOverlayOpen = isHelpDialogOpenOrArmed(shared("usagi.helpOpen"));
+    const curFocusAddr = fNow?.terminal ?? (fNow?.pane ? ps.find((q) => q.pane === fNow.pane)?.terminal : null) ?? rep.find((a) => a.focused)?.address ?? null;
     const unrep = unreported(rep, sp, ps);
     const docked = dockedAgents(new Set([...rep, ...unrep].map((a) => a.address)), this.activity, undefined, null, sp);
     const byAddr = new Map([...rep, ...unrep, ...docked].map((a) => [a.address, a]));
@@ -604,46 +613,122 @@ export default class UsagiParty extends View {
       const updates = new Map();
       let anyScreenChanged = false;
       let activityChanged = false;
+      let hasSettledPatch = false;
+      const settledPatch = {};
       const nextActivity = { ...this.activity };
-      for (const addr of addrs) {
-        if (!this.alive) break;
-        const target = byAddr.get(addr) ?? null;
-        if (!target || (!target.unreported && target.status === "blocked")) {
-          updates.set(addr, null);
-          continue;
+      try {
+        for (const addr of addrs) {
+          if (!this.alive) break;
+          const target = byAddr.get(addr) ?? null;
+          const targetPane = target ? (ps.find((q) => q.pane === target.pane || q.terminal === addr) ?? null) : null;
+          const canSettleHere = Boolean(winActive && !helpOverlayOpen && addr === curFocusAddr && !isCollapsedAgent(target, targetPane));
+          const rawBlocked = Boolean(target && !target.unreported && target.status === "blocked");
+          const curSettledMap = { ...(this.settledHelp ?? {}), ...(shared("usagi.settledHelp") ?? {}) };
+          if (!target || (rawBlocked && !canSettleHere && curSettledMap[addr] == null)) {
+            if (rawBlocked && curSettledMap[addr] == null) updates.set(addr, null);
+            continue;
+          }
+          try {
+            const r = await hc(["read", addr, "--lines", rawBlocked ? "48" : "30"]);
+            if (r.code !== 0) continue;
+            if (this.focusedScreenText[addr] !== r.stdout) {
+              this.focusedScreenText[addr] = r.stdout;
+              anyScreenChanged = true;
+            }
+            // Re-verify live window, overlay, focus, collapse, and agent status/seq after async `hc read`
+            // so switching away, collapsing, opening `usagi-help`, or advancing to a new turn mid-read never settles stale state.
+            const liveWin = window();
+            const liveRep = agents();
+            const livePs = panes();
+            const liveF = focused();
+            const liveFocusAddr = liveF?.terminal ?? (liveF?.pane ? livePs.find((q) => q.pane === liveF.pane)?.terminal : null) ?? liveRep.find((a) => a.focused)?.address ?? null;
+            const liveAg = liveRep.find((a) => a.address === addr) ?? null;
+            const livePane = livePs.find((q) => (liveAg?.pane && q.pane === liveAg.pane) || q.terminal === addr) ?? null;
+            const liveRawBlocked = Boolean(liveAg && liveAg.status === "blocked");
+            const liveTok = liveAg ? (liveAg.seq != null ? String(liveAg.seq) : "*") : null;
+            const preTok = target.seq != null ? String(target.seq) : "*";
+            const stillViewingOpen = Boolean(
+              rawBlocked
+              && canSettleHere
+              && liveRawBlocked
+              && liveTok === preTok
+              && liveWin?.active !== false
+              && liveWin?.visible !== false
+              && !isHelpDialogOpenOrArmed(shared("usagi.helpOpen"))
+              && addr === liveFocusAddr
+              && !isCollapsedAgent(liveAg, livePane),
+            );
+            const liveSettledNow = { ...(this.settledHelp ?? {}), ...(shared("usagi.settledHelp") ?? {}) };
+            if (stillViewingOpen) {
+              this.probedBlockedSig[addr] = liveTok;
+              const pendingConfirm = hasPendingScreenConfirmation(r.stdout);
+              if (!pendingConfirm) {
+                settledPatch[addr] = liveTok;
+                liveSettledNow[addr] = liveTok;
+                hasSettledPatch = true;
+              } else if (addr in liveSettledNow) {
+                settledPatch[addr] = null;
+                delete liveSettledNow[addr];
+                hasSettledPatch = true;
+              }
+            }
+            const rawSt = target.unreported ? screenStatus(r.stdout) : (liveAg?.status ?? target.status);
+            const effSeq = liveAg ? (liveAg.seq ?? null) : (target.seq ?? null);
+            const effSt = effectiveAgentStatus(addr, rawSt, effSeq, liveSettledNow);
+            if (!target.unreported && effSt !== "working" && effSt !== "blocked") {
+              this.idleDraftScannedSig[addr] = idleAgentScanSig({ ...(liveAg ?? target), status: effSt });
+            }
+            if (target.unreported) {
+              const nextEntry = { ...(rawSt === "working" ? classify(r.stdout) : { kind: "think", detail: null }), status: rawSt };
+              if (JSON.stringify(nextActivity[addr]) !== JSON.stringify(nextEntry)) {
+                nextActivity[addr] = nextEntry;
+                activityChanged = true;
+              }
+            }
+            const d = detectUnsentDraft(r.stdout, effSt);
+            updates.set(addr, d
+              ? {
+                hasDraft: true,
+                space: target.space ?? null,
+                spaceName: target.space_name ?? null,
+                tab: target.tab ?? null,
+                tabName: target.tab_name ?? null,
+              }
+              : null);
+          } catch {}
         }
-        try {
-          const r = await hc(["read", addr, "--lines", "30"]);
-          if (r.code !== 0) continue;
-          if (this.focusedScreenText[addr] !== r.stdout) {
-            this.focusedScreenText[addr] = r.stdout;
-            anyScreenChanged = true;
-          }
-          if (!target.unreported && target.status !== "working" && target.status !== "blocked") {
-            this.idleDraftScannedSig[addr] = idleAgentScanSig(target);
-          }
-          const st = target.unreported ? screenStatus(r.stdout) : target.status;
-          if (target.unreported) {
-            const nextEntry = { ...(st === "working" ? classify(r.stdout) : { kind: "think", detail: null }), status: st };
-            if (JSON.stringify(nextActivity[addr]) !== JSON.stringify(nextEntry)) {
-              nextActivity[addr] = nextEntry;
-              activityChanged = true;
-            }
-          }
-          const d = detectUnsentDraft(r.stdout, st);
-          updates.set(addr, d
-            ? {
-              hasDraft: true,
-              space: target.space ?? null,
-              spaceName: target.space_name ?? null,
-              tab: target.tab ?? null,
-              tabName: target.tab_name ?? null,
-            }
-            : null);
-        } catch {}
+      } finally {
+        for (const addr of addrs) {
+          if (!this.pendingFastAddrs.has(addr)) this.inFlightBlockedProbe.delete(addr);
+        }
+        this.fastReading = false;
       }
-      this.fastReading = false;
       if (!this.alive) return;
+      if (hasSettledPatch) {
+        const liveRepAll = agents();
+        const liveSpAll = spaces();
+        const livePsAll = panes();
+        const liveActs = shared("usagi.activity");
+        const liveUnrep = unreported(liveRepAll, liveSpAll, livePsAll).map((a) => ({
+          ...a,
+          status: nextActivity[a.address]?.status ?? liveActs?.[a.address]?.status ?? "idle",
+        }));
+        const liveDocked = dockedAgents(
+          new Set([...liveRepAll, ...liveUnrep].map((a) => a.address)),
+          nextActivity,
+          shared("usagi.collapsedDocked"),
+          terminals(),
+          liveSpAll,
+          liveActs,
+        );
+        const sRec = reconcileSettledHelp(this.settledHelp, shared("usagi.settledHelp"), [...liveRepAll, ...liveUnrep, ...liveDocked], settledPatch);
+        this.settledHelp = sRec.settled;
+        for (const pruned of sRec.prunedAddrs) delete this.probedBlockedSig[pruned];
+        if (!checking() && sRec.sharedChanged) {
+          setShared("usagi.settledHelp", { ...this.settledHelp });
+          cx.notify();
+        }
+      }
       if (activityChanged) {
         this.activity = nextActivity;
         setShared("usagi.activity", nextActivity);
@@ -689,7 +774,10 @@ export default class UsagiParty extends View {
     const docked = dockedAgents(new Set([...allReported, ...unrep].map((a) => a.address)), this.activity, undefined, null, sp);
     const dockedReported = docked.filter((a) => !a.unreported);
     const dockedQuiet = docked.filter((a) => a.unreported);
-    const allVisibleReported = [...allReported, ...dockedReported];
+    const allVisibleReported = [...allReported, ...dockedReported].map((a) => ({
+      ...a,
+      status: effectiveAgentStatus(a.address, a.status, a.seq ?? null, this.settledHelp),
+    }));
     const allQuiet = [...unrep, ...dockedQuiet];
     const busy = allVisibleReported.filter((a) => a.status === "working");
     const blockedReported = allVisibleReported.filter((a) => a.status === "blocked");
@@ -960,7 +1048,8 @@ export default class UsagiParty extends View {
         cx.stop_propagation();
         if (busy) return;
         const now = agents().find((x) => x.address === a.address);
-        if (now && now.status !== "idle" && now.status !== "done") return;
+        const nowSt = now ? effectiveAgentStatus(now.address, now.status, now.seq, this.settledHelp) : null;
+        if (now && nowSt !== "idle" && nowSt !== "done") return;
         this.resting.add(a.address);
         cx.spawn(async (cx) => {
           try {
@@ -1121,6 +1210,10 @@ export default class UsagiParty extends View {
             .when(!hfx || a.status === "blocked" || textW < 100, (el) => el.child(a.status === "blocked"
               ? div().id(`help-${a.address}`).flex_none().px(3).border(1).border_color(t.blocked).font_family(uiFont("Galmuri9", helpLabel, nf)).text_size(10).line_height(1.15)
                 .text_color(t.blocked).cursor_pointer().hover((s) => s.bg(alpha(t.blocked, "30"))).tooltip(helpTip)
+                .on_mouse_down("left", (_e, cx) => {
+                  cx.stop_propagation();
+                  if (!checking()) setShared("usagi.helpOpen", mergeHelpOpenState(shared("usagi.helpOpen"), { armUntil: Date.now() + 800, terminal: a.address }));
+                })
                 .on_click((_e, cx) => {
                   cx.stop_propagation();
                   this.openHelpDialog(a, hk);
@@ -1142,6 +1235,7 @@ export default class UsagiParty extends View {
 
   openHelpDialog(a, hk) {
     if (!a?.address) return;
+    if (!checking()) setShared("usagi.helpOpen", mergeHelpOpenState(shared("usagi.helpOpen"), { open: true, terminal: a.address, at: Date.now() }));
     const hookBlocked = Boolean(hk && (hk.status === "blocked" || hk.status === "error"));
     const vp = globalThis.window?.viewport_size?.();
     const z = Number(settings()?.zoom) || 1;
@@ -1176,6 +1270,7 @@ export default class UsagiParty extends View {
   }
 
   go(a, cx = null) {
+    if (a?.address) delete this.probedBlockedSig[a.address];
     this.clearDoneAlert(a.address, cx);
     const liveP = panes().find((q) => (a.pane && q.pane === a.pane) || (a.address && q.terminal === a.address)) ?? null;
     if (isCollapsedAgent(a, liveP)) {
@@ -1187,6 +1282,7 @@ export default class UsagiParty extends View {
     } else {
       run("agent.focus", { terminal: a.address });
     }
+    if (cx) cx.notify();
     const dSum = this.draftSummary();
     const targets = flashTargetsForAgent(a, dSum);
     if (targets.length > 0) {
@@ -1388,9 +1484,18 @@ export default class UsagiParty extends View {
     };
     const unrep = unreported(reported, sp, ps).map((a) => ({ ...a, status: this.activity[a.address]?.status ?? sharedActs?.[a.address]?.status ?? "idle" }));
     const docked = dockedAgents(new Set([...reported, ...unrep].map((a) => a.address)), this.activity, rawDocked, liveTerms, sp, sharedActs);
-    const list = [...reported, ...unrep, ...docked]
+    const rawItems = [...reported, ...unrep, ...docked];
+    const sRec = reconcileSettledHelp(this.settledHelp, shared("usagi.settledHelp"), rawItems);
+    this.settledHelp = sRec.settled;
+    for (const pruned of sRec.prunedAddrs) delete this.probedBlockedSig[pruned];
+    if (!checking() && sRec.sharedChanged) {
+      setShared("usagi.settledHelp", { ...this.settledHelp });
+    }
+    const list = rawItems
       .map((a, i) => [{
         ...a,
+        rawStatus: a.status,
+        status: effectiveAgentStatus(a.address, a.status, a.seq ?? null, this.settledHelp),
         focused: Boolean(a.focused || (focusedPaneId && a.pane === focusedPaneId)),
         collapsed: isCollapsedQuick(a),
       }, i])
@@ -1481,7 +1586,29 @@ export default class UsagiParty extends View {
     const brief = JSON.stringify(shared("usage.accounts") ?? null);
     if (this.lastShared !== null && brief !== this.lastShared) this.load(cx);
     this.lastShared = brief;
+    const helpOverlayOpen = isHelpDialogOpenOrArmed(shared("usagi.helpOpen"), now);
     if (!checking() && winNow?.visible !== false) {
+      for (const addr of Object.keys(this.probedBlockedSig)) {
+        if (!winActive || helpOverlayOpen || addr !== rec.focusedAddr) delete this.probedBlockedSig[addr];
+      }
+      // Immediate 0ms-dispatch 1-shot screen check when an open focused terminal in an active window reports raw `status === "blocked"`
+      // (while `usagi-help` overlay is NOT open): clears sticky post-answer `HELP!` in ~8ms while keeping genuine confirmation prompts intact.
+      if (winActive && !helpOverlayOpen && rec.focusedAddr) {
+        const focItem = list.find((a) => a.address === rec.focusedAddr);
+        const tok = focItem ? (focItem.seq != null ? String(focItem.seq) : "*") : null;
+        if (
+          focItem
+          && !focItem.unreported
+          && !focItem.docked
+          && focItem.rawStatus === "blocked"
+          && this.settledHelp[rec.focusedAddr] !== tok
+          && this.probedBlockedSig[rec.focusedAddr] !== tok
+          && !this.inFlightBlockedProbe.has(rec.focusedAddr)
+        ) {
+          this.inFlightBlockedProbe.add(rec.focusedAddr);
+          this.queueFastProbe(cx, [rec.focusedAddr], false);
+        }
+      }
       const reactiveTargets = [];
       if (this.reactiveFocusReady && curFocusedTerm !== this.reactiveFocusedTerm) {
         if (this.reactiveFocusedTerm) reactiveTargets.push(this.reactiveFocusedTerm);

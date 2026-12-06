@@ -8,7 +8,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { panes, agents, props, run, theme, home, appHome, terminals, shared, setShared, settings, hc, exec, checking, focused, spaces, layout, openOverlay, readTextFile, nextCommand, window } from "herdr";
-import { battleLine, partyFor, isAgentPane, launched, modelName, ART, alpha, mix, actingLabel, LEGACY_SCENES, character, charName, protagonistOf, facePath, agentKey, layerFile, layered } from "./lib.js";
+import { battleLine, partyFor, mergeHelpOpenState, effectiveAgentStatus, isAgentPane, launched, modelName, ART, alpha, mix, actingLabel, LEGACY_SCENES, character, charName, protagonistOf, facePath, agentKey, layerFile, layered } from "./lib.js";
 import { STAGE } from "./stage.js";
 import { plan, glyphs, isNight, hash, MAX_PARTY, SLOT_MS } from "./plan.js";
 import { agentIconFor } from "./agent-icons.js";
@@ -540,12 +540,13 @@ const tabParty = (tab, ownPane, includeDocked = false, snap = null) => {
   const prefs = snap?.prefs !== undefined ? snap.prefs : shared("usagi.prefs");
   const picks = snap?.picks ?? shared("usagi.party") ?? {};
   const acts = snap?.acts ?? shared("usagi.activity") ?? {};
+  const settledHelp = snap?.settledHelp !== undefined ? snap.settledHelp : shared("usagi.settledHelp");
   if (!includeDocked) {
-    return partyFor(tabPanes, allAgents, picks, acts, ownPane, MAX_PARTY, prefs?.protagonist);
+    return partyFor(tabPanes, allAgents, picks, acts, ownPane, MAX_PARTY, prefs?.protagonist, settledHelp);
   }
   const rawDocked = snap?.rawDocked ?? dockedCollapsedList();
   if (!rawDocked.length) {
-    return partyFor(tabPanes, allAgents, picks, acts, ownPane, MAX_PARTY, prefs?.protagonist);
+    return partyFor(tabPanes, allAgents, picks, acts, ownPane, MAX_PARTY, prefs?.protagonist, settledHelp);
   }
   const liveTerms = new Map((snap?.liveTerms ?? terminals()).filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
   const termSet = new Set(tabPanes.map((q) => q.terminal).filter(Boolean));
@@ -570,7 +571,7 @@ const tabParty = (tab, ownPane, includeDocked = false, snap = null) => {
     }
   }
   const mergedAgents = [...allAgents, ...extraAgents];
-  return partyFor([...tabPanes, ...extraPanes], mergedAgents, picks, acts, ownPane, MAX_PARTY, prefs?.protagonist);
+  return partyFor([...tabPanes, ...extraPanes], mergedAgents, picks, acts, ownPane, MAX_PARTY, prefs?.protagonist, settledHelp);
 };
 
 export default class UsagiPane extends View {
@@ -1660,8 +1661,13 @@ export default class UsagiPane extends View {
       .when(Boolean(chip), (el) => el.child(chip))
       .when(st === "blocked", (el) => el.child(this.chip(t, `need-${pane}`, zh ? "需要你" : "Needs you", t.blocked, zh ? "在此快捷回复 (求助!, Ctrl+Shift+H)" : "Answer it here (HELP!, Ctrl+Shift+H)", nf)
         .cursor_pointer().hover((s) => s.bg(alpha(t.blocked, "30")))
+        .on_mouse_down("left", (_e, cx) => {
+          cx.stop_propagation();
+          if (!checking()) setShared("usagi.helpOpen", mergeHelpOpenState(shared("usagi.helpOpen"), { armUntil: Date.now() + 800, terminal: p.terminal }));
+        })
         .on_click((_e, cx) => {
           cx.stop_propagation();
+          if (!checking()) setShared("usagi.helpOpen", mergeHelpOpenState(shared("usagi.helpOpen"), { open: true, terminal: p.terminal, at: Date.now() }));
           const hookBlocked = Boolean(hk && (hk.status === "blocked" || hk.status === "error"));
           const vp = globalThis.window?.viewport_size?.();
           const z = currentZoom();
@@ -1732,6 +1738,7 @@ export default class UsagiPane extends View {
     const flOpt = shared("usagi.draftFlash") ?? null;
     const unseenMap = shared("usagi.unseenDone") ?? null;
     const seenQuestions = shared("usagi.seenQuestions") ?? null;
+    const settledHelp = shared("usagi.settledHelp") ?? null;
     const lead = protagonistOf(prefs?.protagonist);
     const now = Date.now();
     const collapsedLabel = zh ? "已收起" : "Collapsed";
@@ -1743,7 +1750,8 @@ export default class UsagiPane extends View {
     const dockRow = (entry) => {
       const term = termByAddr.get(entry.terminal) ?? null;
       const act = acts?.[entry.terminal] ?? null;
-      const st = term?.status && term.status !== "unknown" ? term.status : (act?.status ?? "idle");
+      const rawSt = term?.status && term.status !== "unknown" ? term.status : (act?.status ?? "idle");
+      const st = effectiveAgentStatus(entry.terminal, rawSt, null, settledHelp);
       const ch = character(entry.charId ?? picks[`agent:${entry.terminal}`] ?? picks[`tab:${entry.tab}`]) ?? lead;
       const cName = charName(ch, lang);
       const prog = term?.program ?? entry.program ?? null;
@@ -1829,8 +1837,13 @@ export default class UsagiPane extends View {
         .when(Boolean(hfl), (el) => el.child(this.chip(t, `dhk-${entry.terminal}`, hfl[2], hfl[1], `${hk.hook} (${hk.event})${hk.detail ? `\n${hookDetailDisp(hk.detail, zh)}` : ""}`, nf)))
         .when(st === "blocked", (el) => el.child(this.chip(t, `dneed-${entry.terminal}`, zh ? "需要你" : "Needs you", t.blocked, zh ? "在此快捷回复 (求助!, Ctrl+Shift+H)" : "Answer it here (HELP!, Ctrl+Shift+H)", nf)
           .cursor_pointer().hover((s) => s.bg(alpha(t.blocked, "30")))
+          .on_mouse_down("left", (_e, cx) => {
+            cx.stop_propagation();
+            if (!checking()) setShared("usagi.helpOpen", mergeHelpOpenState(shared("usagi.helpOpen"), { armUntil: Date.now() + 800, terminal: entry.terminal }));
+          })
           .on_click((_e, cx) => {
             cx.stop_propagation();
+            if (!checking()) setShared("usagi.helpOpen", mergeHelpOpenState(shared("usagi.helpOpen"), { open: true, terminal: entry.terminal, at: Date.now() }));
             const hookBlocked = Boolean(hk && (hk.status === "blocked" || hk.status === "error"));
             const vp = globalThis.window?.viewport_size?.();
             const z = currentZoom();
@@ -1890,10 +1903,11 @@ export default class UsagiPane extends View {
     const rawDocked = dockedCollapsedList();
     const deedsMap = shared("usagi.deeds")?.terminals ?? null;
     const seenQuestions = shared("usagi.seenQuestions") ?? null;
+    const settledHelp = shared("usagi.settledHelp") ?? null;
     this.syncCollapsedDock(cx, { f, allPanes, rawDocked });
     const tabId = f?.tab ?? null;
     const tab = allSpaces.flatMap((s) => s.tabs ?? []).find((x) => x.id === tabId) ?? null;
-    const party = tabId ? tabParty(tabId, f?.pane ?? null, true, { allPanes, allAgents, prefs, picks, acts, rawDocked }) : [];
+    const party = tabId ? tabParty(tabId, f?.pane ?? null, true, { allPanes, allAgents, prefs, picks, acts, rawDocked, settledHelp }) : [];
     const sceneId = sceneNow();
     const night = isNight();
     const W = this.stageWidth();

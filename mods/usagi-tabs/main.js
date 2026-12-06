@@ -3,7 +3,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, panes, terminals, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, appHome, home, readTextFile, exec, checking, nextCommand } from "herdr";
-import { character, charName, charRole, protagonistOf, facePath, entriesFor, canCommitParty, settle, alpha, mix } from "./lib.js";
+import { character, charName, charRole, protagonistOf, facePath, entriesFor, canCommitParty, settle, effectiveGroupStatus, alpha, mix } from "./lib.js";
 import { isUnnamed, tabFacts, projectColor, unnamedTip } from "./names.js";
 import { HUD_HOLD_MS, HUD_LEAVE_MS, zoomPercent, zoomDirection, zoomMeter, zoomTone, zoomCopy, hudPlacement, drawerPlacement } from "./zoom.js";
 
@@ -351,6 +351,8 @@ export default class UsagiTabs extends View {
       claude: this.claude, codex: this.codex, home: localHome, machine,
     });
     const prefs = shared("usagi.prefs");
+    const settledHelp = shared("usagi.settledHelp");
+    const tabStatus = (c) => (c?.status === "blocked" ? effectiveGroupStatus(c.status, list.filter((a) => a.tab === c.id), settledHelp) : c?.status);
     const nf = Boolean(prefs?.normalFont);
     const stored = shared("usagi.party") ?? {};
     const tabEntries = sp.flatMap((s) => (s.tabs ?? []).map((tb) => ({ key: `tab:${tb.id}`, name: tb.name })));
@@ -386,7 +388,7 @@ export default class UsagiTabs extends View {
     };
     const item = (c, i) => {
       const { program, derived, name, ch, mark, tip } = look(c);
-      const st = c.status;
+      const st = tabStatus(c);
       const text = c.active ? t.foreground : t.muted;
       const labelText = derived ? `· ${derived.text}${c.zoomed ? " Z" : ""}` : (c.zoomed ? `${name} Z` : name);
       const label = derived
@@ -457,12 +459,12 @@ export default class UsagiTabs extends View {
       fits = [...keep].sort((a, b) => a - b);
     }
     const left = shown.filter((_c, i) => !fits.includes(i));
-    const loudest = ["blocked", "done", "working"].find((s) => left.some((c) => c.status === s));
+    const loudest = ["blocked", "done", "working"].find((s) => left.some((c) => tabStatus(c) === s));
     const openMore = () => openOverlay({
       mod: "usagi-tabs", kind: "popup", width: 300, height: 38 + moreListHeight(left.length),
       props: { overflow: { tabs: left.map((c) => {
         const l = look(c);
-        return { id: c.id, name: c.zoomed ? `${l.name} Z` : l.name, tip: l.tip, face: l.ch ? facePath(l.ch) : null, mark: l.mark, status: c.status };
+        return { id: c.id, name: c.zoomed ? `${l.name} Z` : l.name, tip: l.tip, face: l.ch ? facePath(l.ch) : null, mark: l.mark, status: tabStatus(c) };
       }) } },
     });
     const more = () => h_flex().id("tab-more").h(40).w(MORE_W).flex_none().gap(4).items_center().justify_center()

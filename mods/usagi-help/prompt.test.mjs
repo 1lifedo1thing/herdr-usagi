@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { tailLines, formatHelpLog, readPrompt, sameAsk, initialChoiceKeys, shouldWizardSubmit, resolveStillBlocked, nextChoiceFallback, reconcileHelpDialogTarget } from "./prompt.js";
+import { hasPendingScreenConfirmation, effectiveAgentStatus } from "./party.js";
 
 let ok = 0;
 function test(name, fn) {
@@ -291,6 +292,15 @@ test("reconcileHelpDialogTarget keeps blocked target until confirmed, closes or 
     }),
     { action: "keep", nextTarget: "t9", nextPinned: "t9" },
   );
+});
+
+test("party.js syncs hasPendingScreenConfirmation and effectiveAgentStatus into usagi-help for unfocused reply/cancel settlement", () => {
+  const canceledToPrompt = "Canceled.\n────────────────────────────────────────\n>\n────────────────────────────────────────\n? for shortcuts";
+  const nextConfirm = "Do you want to proceed?\n❯ 1. Yes\n  2. No";
+  assert.equal(hasPendingScreenConfirmation(canceledToPrompt), false);
+  assert.equal(hasPendingScreenConfirmation(nextConfirm), true);
+  assert.equal(effectiveAgentStatus("t3m", "blocked", 65, { t3m: "65" }), "idle");
+  assert.equal(effectiveAgentStatus("t3m", "blocked", 66, { t3m: "65" }), "blocked");
 });
 
 console.log(`all passed (${ok})`);

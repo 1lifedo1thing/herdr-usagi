@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, panes, spaces, terminals, appHome, home, exec, readTextFile, run, theme, settings, shared, setShared, props, openOverlay, closeOverlay, checking, window } from "herdr";
-import { ROSTER, character, charName, protagonistOf, facePath, agentKey, isAgentPane, alpha } from "./lib.js";
+import { ROSTER, character, charName, protagonistOf, facePath, agentKey, mergeHelpOpenState, effectiveAgentStatus, isAgentPane, alpha } from "./lib.js";
 
 let _plat = null;
 let _normFont = null;
@@ -139,10 +139,16 @@ export default class UsagiChronicle extends View {
     const where = new Map(spaces().flatMap((s) => (s.tabs ?? []).map((t) => [t.id, { s, t }])));
     const all = agents();
     const picks = shared("usagi.party") ?? {};
+    const settled = shared("usagi.settledHelp");
     const out = {};
     for (const a of all) {
       if (!isAgentLike(a) || a.address.includes("/")) continue;
-      out[a.address] = { st: a.status, space: a.space_name, tab: a.tab_name, ch: character(picks[agentKey(a, all)])?.name ?? null };
+      out[a.address] = {
+        st: effectiveAgentStatus(a.address, a.status, a.seq, settled),
+        space: a.space_name,
+        tab: a.tab_name,
+        ch: character(picks[agentKey(a, all)])?.name ?? null,
+      };
     }
     const known = new Set(all.map((a) => a.address));
     for (const q of panes()) {
@@ -163,7 +169,8 @@ export default class UsagiChronicle extends View {
         const info = { app: dk.app ?? term.report?.app ?? null, program: term.program ?? dk.program ?? null };
         if (!isAgentLike(info) && !isAgentPane(info)) continue;
         const at = dk.tab ? where.get(dk.tab) : null;
-        const st = term.status && term.status !== "unknown" ? term.status : (shared("usagi.activity")?.[addr]?.status ?? "idle");
+        const rawSt = term.status && term.status !== "unknown" ? term.status : (shared("usagi.activity")?.[addr]?.status ?? "idle");
+        const st = effectiveAgentStatus(addr, rawSt, null, settled);
         known.add(addr);
         out[addr] = {
           st,
@@ -305,10 +312,10 @@ export default class UsagiChronicle extends View {
       .child(label);
   }
 
-  button(t, id, label, click) {
+  button(t, id, label, click, mouseDown = null) {
     return div().id(id).flex_none().px(8).h(22).flex().items_center().border(1).border_color(alpha(t.border, "a0"))
       .font_family(uiFont("Galmuri11", label)).text_size(12).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); mouseDown?.(); })
       .on_click(() => click()).child(label);
   }
 
@@ -338,13 +345,14 @@ export default class UsagiChronicle extends View {
     const quests = count((e) => e.kind === "done");
     const asks = count((e) => e.kind === "question");
     const liveTerms = new Map(terminals().filter((x) => x?.address && x.state !== "exited").map((x) => [x.address, x]));
+    const settled = shared("usagi.settledHelp");
     const allAgents = agents();
     const dockedBlocked = (Array.isArray(shared("usagi.collapsedDocked")) ? shared("usagi.collapsedDocked") : [])
       .filter((dk) => dk?.terminal
-        && liveTerms.get(dk.terminal)?.status === "blocked"
+        && effectiveAgentStatus(dk.terminal, liveTerms.get(dk.terminal)?.status, null, settled) === "blocked"
         && !allAgents.some((a) => a.address === dk.terminal));
     const helpNow = [
-      ...allAgents.filter((a) => a.status === "blocked"),
+      ...allAgents.filter((a) => effectiveAgentStatus(a.address, a.status, a.seq, settled) === "blocked"),
       ...dockedBlocked,
     ];
     const trouble = count((e) => e.kind === "rage" || e.kind === "fail" || (e.kind === "tests" && !e.ok));
@@ -373,16 +381,25 @@ export default class UsagiChronicle extends View {
       .child(v_flex().id("report-list").flex_1().min_h(0).overflow_y_scrollbar().pb(6).children(this.list(t, ev, zh)));
     const foot = h_flex().flex_none().h(38).px(10).gap(8).items_center().border_t(2).border_color(alpha(t.border, "60"))
       .child(div().flex_1().font_family(uiFont("Galmuri9", clickHint)).text_size(10).line_height(1.15).text_color(t.dim).child(clickHint))
-      .when(helpNow.length > 0, (el) => el.child(this.button(t, "cw-help", zh ? `回复求助! (${helpNow.length})` : `Answer HELP! (${helpNow.length})`, () => {
-        closeOverlay(props().overlay);
-        const vp = globalThis.window?.viewport_size?.();
-        const z = Number(settings()?.zoom) || 1;
-        const vw = vp?.width ? vp.width / z : 1440;
-        const vh = vp?.height ? vp.height / z : 900;
-        const width = Math.max(660, Math.min(860, Math.round(vw * 0.86)));
-        const height = Math.max(520, Math.min(680, Math.round(vh * 0.86)));
-        openOverlay({ mod: "usagi-help", kind: "dialog", width, height, frame: "none", props: {} });
-      })))
+      .when(helpNow.length > 0, (el) => el.child(this.button(
+        t,
+        "cw-help",
+        zh ? `回复求助! (${helpNow.length})` : `Answer HELP! (${helpNow.length})`,
+        () => {
+          if (!checking()) setShared("usagi.helpOpen", mergeHelpOpenState(shared("usagi.helpOpen"), { open: true, terminal: null, at: Date.now() }));
+          closeOverlay(props().overlay);
+          const vp = globalThis.window?.viewport_size?.();
+          const z = Number(settings()?.zoom) || 1;
+          const vw = vp?.width ? vp.width / z : 1440;
+          const vh = vp?.height ? vp.height / z : 900;
+          const width = Math.max(660, Math.min(860, Math.round(vw * 0.86)));
+          const height = Math.max(520, Math.min(680, Math.round(vh * 0.86)));
+          openOverlay({ mod: "usagi-help", kind: "dialog", width, height, frame: "none", props: {} });
+        },
+        () => {
+          if (!checking()) setShared("usagi.helpOpen", mergeHelpOpenState(shared("usagi.helpOpen"), { armUntil: Date.now() + 800, terminal: null }));
+        },
+      )))
       .child(this.button(t, "cw-log", zh ? "冒险日志" : "Usagi log", () => {
         closeOverlay(props().overlay);
         openOverlay({ mod: "usagi-chronicle", kind: "window", key: "usagi-log", width: 700, height: 560, props: {} });

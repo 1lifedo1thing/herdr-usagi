@@ -11,7 +11,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { agents, panes, spaces, terminals, hc, exec, run, pickFiles, theme, shared, setShared, props, closeOverlay, checking, home, appHome, window } from "herdr";
-import { character, protagonistOf, facePath, isAgentPane, agentKey, alpha, mix } from "./party.js";
+import { character, protagonistOf, facePath, isAgentPane, agentKey, alpha, mix, hasPendingScreenConfirmation, mergeHelpOpenState } from "./party.js";
 import { readPrompt, sameAsk, askKey, keyFor, initialChoiceKeys, shouldWizardSubmit, resolveStillBlocked, nextChoiceFallback, reconcileHelpDialogTarget, tailLines, cut, formatHelpLog } from "./prompt.js";
 import { formatConversation, resolveInteractionMode, isHookOnlyHelp, formatSessionCopyText, composeReplyPayload, classifyFreeEntryState, classifyHcSendResult } from "./conversation.js";
 
@@ -217,7 +217,7 @@ function dockedList() {
       app: e.app ?? term.report?.app ?? null,
       program: term.program ?? e.program ?? null,
       title: term.title || e.title || "",
-      seq: 0,
+      seq: null,
       docked: true,
     });
   }
@@ -258,10 +258,22 @@ export default class UsagiHelp extends View {
     this.handle.focus();
     this.pinned = props()?.terminal ?? null;
     this.hookOnlyProp = Boolean(props()?.hookOnly);
+    this.helpOpenNonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    if (!checking()) {
+      setShared("usagi.helpOpen", mergeHelpOpenState(shared("usagi.helpOpen"), {
+        open: true,
+        nonce: this.helpOpenNonce,
+        armUntil: 0,
+        terminal: this.pinned,
+        at: Date.now(),
+      }));
+    }
     const initActs = shared("usagi.activity") ?? {};
+    const initSettled = shared("usagi.settledHelp") ?? null;
+    const isInitSettled = (addr, seq) => Boolean(addr && initSettled?.[addr] != null && (seq == null || initSettled[addr] === "*" || String(seq) === String(initSettled[addr])));
     this.pinnedBlocked = Boolean(this.pinned) && (
-      partyList().some((a) => a.address === this.pinned && a.status === "blocked")
-      || initActs[this.pinned]?.status === "blocked"
+      partyList().some((a) => a.address === this.pinned && a.status === "blocked" && !isInitSettled(a.address, a.seq))
+      || (initActs[this.pinned]?.status === "blocked" && !isInitSettled(this.pinned, null))
     );
     this.current = this.pinned ?? this.queue()[0] ?? null;
     this.dismissSyncQueued = false;
@@ -355,8 +367,38 @@ export default class UsagiHelp extends View {
     cx.timer.every(READ_MS, (cx2) => { if (this.alive) this.tick(cx2); });
   }
 
+  clearHelpOpen() {
+    if (checking()) return;
+    const cur = shared("usagi.helpOpen");
+    if (!cur || !cur.nonce || cur.nonce === this.helpOpenNonce) {
+      setShared("usagi.helpOpen", null);
+    }
+  }
+
+  findLiveOrDocked(address) {
+    if (!address) return null;
+    return agents().find((x) => x.address === address)
+      ?? dockedList().find((x) => x.address === address)
+      ?? null;
+  }
+
+  settleIfFinishedAtPrompt(address, screenText, expectedSeq = undefined) {
+    if (checking() || !address || screenText == null) return false;
+    const liveAg = this.findLiveOrDocked(address);
+    if (!liveAg || liveAg.status !== "blocked") return false;
+    if (expectedSeq !== undefined && liveAg.seq !== expectedSeq) return false;
+    if (hasPendingScreenConfirmation(screenText)) return false;
+    const tok = liveAg.seq != null ? String(liveAg.seq) : "*";
+    const prev = shared("usagi.settledHelp") ?? {};
+    if (prev[address] !== tok) {
+      setShared("usagi.settledHelp", { ...prev, [address]: tok });
+    }
+    return true;
+  }
+
   close() {
     this.alive = false;
+    this.clearHelpOpen();
     try { this.logEditor?.release(); } catch {}
     try { this.replyInput?.release(); } catch {}
     try { this.convScroll?.release(); } catch {}
@@ -366,6 +408,7 @@ export default class UsagiHelp extends View {
   }
 
   dismiss() {
+    this.clearHelpOpen();
     closeOverlay(props().overlay);
   }
 
@@ -471,14 +514,16 @@ export default class UsagiHelp extends View {
   }
 
   queue(includePinned = true) {
+    const settled = shared("usagi.settledHelp") ?? null;
+    const isSettled = (addr, seq) => Boolean(addr && settled?.[addr] != null && (seq == null || settled[addr] === "*" || String(seq) === String(settled[addr])));
     const recent = (addr, seq) => {
       const done = this.answered?.get(addr);
       return Boolean(done) && (seq == null ? Date.now() - done.at < 8000 : done.seq === seq);
     };
-    const blocked = agents().filter((a) => a.status === "blocked" && !recent(a.address, a.seq)).sort((a, b) => a.seq - b.seq).map((a) => a.address);
+    const blocked = agents().filter((a) => a.status === "blocked" && !isSettled(a.address, a.seq) && !recent(a.address, a.seq)).sort((a, b) => a.seq - b.seq).map((a) => a.address);
     const acts = shared("usagi.activity") ?? {};
-    const quiet = unreported().filter((a) => acts[a.address]?.status === "blocked" && !recent(a.address, null)).map((a) => a.address);
-    const dockedBlocked = dockedList().filter((a) => (a.status === "blocked" || acts[a.address]?.status === "blocked") && !recent(a.address, null)).map((a) => a.address);
+    const quiet = unreported().filter((a) => acts[a.address]?.status === "blocked" && !isSettled(a.address, null) && !recent(a.address, null)).map((a) => a.address);
+    const dockedBlocked = dockedList().filter((a) => (a.status === "blocked" || acts[a.address]?.status === "blocked") && !isSettled(a.address, null) && !recent(a.address, null)).map((a) => a.address);
     const list = [...new Set([...blocked, ...quiet, ...dockedBlocked])];
     return includePinned && this.pinned ? [this.pinned, ...list.filter((x) => x !== this.pinned)] : list;
   }
@@ -553,7 +598,9 @@ export default class UsagiHelp extends View {
     const checkAddr = this.pinned ?? this.current;
     const checkAg = checkAddr ? (agents().find((a) => a.address === checkAddr) ?? dockedList().find((a) => a.address === checkAddr) ?? null) : null;
     const checkTm = checkAddr ? (liveTerms.get(checkAddr) ?? null) : null;
-    const stillBlocked = Boolean(checkAddr) && (
+    const settled = shared("usagi.settledHelp") ?? null;
+    const isSettled = Boolean(checkAddr && settled?.[checkAddr] != null && (checkAg?.seq == null || settled[checkAddr] === "*" || String(checkAg.seq) === String(settled[checkAddr])));
+    const stillBlocked = Boolean(checkAddr) && !isSettled && (
       checkAg?.status === "blocked"
       || checkTm?.status === "blocked"
       || acts[checkAddr]?.status === "blocked"
@@ -591,6 +638,7 @@ export default class UsagiHelp extends View {
   }
 
   goTo(address) {
+    if (!checking()) setShared("usagi.helpOpen", null);
     const w = this.who(address);
     const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((e) => e?.terminal === address);
     const inlineMap = shared("usagi.collapsedInline");
@@ -949,11 +997,15 @@ export default class UsagiHelp extends View {
         // 5. Refresh screen shortly after delivery; if opened for a blocked prompt that is now unblocked, advance/close.
         await cx2.sleep(320);
         if (!this.alive) return;
+        const seqBeforeRead = this.findLiveOrDocked(address)?.seq ?? null;
         const got = await this.screen(address);
         if (!this.alive) return;
         if (this.store(address, got)) cx2.notify();
+        const settledNow = !got.error && !this.reads[address]?.ask
+          ? this.settleIfFinishedAtPrompt(address, got.text, seqBeforeRead)
+          : false;
         const aNow = partyList().find((x) => x.address === address);
-        const stillBlk = resolveStillBlocked(aNow, shared("usagi.activity")?.[address]?.status ?? null);
+        const stillBlk = settledNow ? false : resolveStillBlocked(aNow, shared("usagi.activity")?.[address]?.status ?? null);
         if (this.pinnedBlocked && stillBlk === false && !this.reads[address]?.ask) {
           this.advance(cx2, address);
           return;
@@ -1035,12 +1087,14 @@ export default class UsagiHelp extends View {
         for (const ms of [100, 140, 220]) {
           await cx2.sleep(ms);
           if (!this.alive) return;
+          const seqBeforeRead = this.findLiveOrDocked(address)?.seq ?? null;
           const fast = await this.screen(address);
           if (fast.error) continue;
           const nextAsk = fast.text != null ? readPrompt(fast.text) : null;
           const a = partyList().find((x) => x.address === address);
           const stillBlocked = resolveStillBlocked(a, shared("usagi.activity")?.[address]?.status ?? null);
           if (!nextAsk || stillBlocked === false) {
+            if (!nextAsk) this.settleIfFinishedAtPrompt(address, fast.text, seqBeforeRead);
             this.busy = null;
             this.advance(cx2, address);
             return;
@@ -1050,11 +1104,13 @@ export default class UsagiHelp extends View {
         await cx2.sleep(150);
       }
       if (!this.alive) return;
+      const seqBeforeRead = this.findLiveOrDocked(address)?.seq ?? null;
       const got = await this.screen(address);
       this.busy = null;
       if (this.alive) {
         this.store(address, got);
         if (action === "submit" && !got.error && !this.reads[address]?.ask) {
+          this.settleIfFinishedAtPrompt(address, got.text, seqBeforeRead);
           this.advance(cx2, address);
         } else {
           cx2.notify();
@@ -1106,7 +1162,7 @@ export default class UsagiHelp extends View {
         cx2.notify();
         return;
       }
-      const seq = agents().find((a) => a.address === address)?.seq ?? null;
+      const seq = this.findLiveOrDocked(address)?.seq ?? null;
       this.answered.set(address, { seq, at: Date.now() });
       this.busy = "waiting";
       this.setNote({ text: STR[currentLang()].sentKey(sentEnterFirst ? "Enter" : (key || initKeys[0]), label), tone: "info" });
@@ -1125,6 +1181,7 @@ export default class UsagiHelp extends View {
           this.advance(cx2, address);
           return;
         }
+        const seqBeforeRead = this.findLiveOrDocked(address)?.seq ?? null;
         const again = await this.screen(address);
         if (again.error) continue;
         const next = again.text != null ? readPrompt(again.text) : null;
@@ -1139,6 +1196,7 @@ export default class UsagiHelp extends View {
           return;
         }
         if (!next || stillBlocked === false) {
+          if (!next) this.settleIfFinishedAtPrompt(address, again.text, seqBeforeRead);
           this.busy = null;
           this.advance(cx2, address);
           return;

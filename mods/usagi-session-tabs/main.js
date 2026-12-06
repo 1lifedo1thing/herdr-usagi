@@ -85,7 +85,12 @@ function historyStack(root = layout()) {
 }
 
 function effectiveLiveAgents() {
-  return new Map(agents().map((a) => [a.address, a]));
+  const settled = shared("usagi.settledHelp");
+  return new Map(agents().map((a) => {
+    const tok = settled?.[a.address];
+    const st = a.status === "blocked" && tok != null && (a.seq == null || tok === "*" || String(a.seq) === String(tok)) ? "idle" : a.status;
+    return [a.address, st === a.status ? a : { ...a, status: st }];
+  }));
 }
 
 function countsForKind(kind, live, prefs = null) {

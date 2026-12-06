@@ -117,7 +117,12 @@ def render_manifest_data(man):
     )
 
 
-def render_help_party(man):
+def render_help_party(man, party_lib):
+    begin = "// --- BEGIN SHARED HELP SETTLE ---\n"
+    end = "// --- END SHARED HELP SETTLE ---"
+    s_idx = party_lib.index(begin) + len(begin)
+    e_idx = party_lib.index(end)
+    shared_settle = party_lib[s_idx:e_idx].strip()
     roster = [
         {
             "id": c["id"],
@@ -152,6 +157,10 @@ def render_help_party(man):
         + "  const ch = (c, i) => parseInt(String(c).slice(1 + i * 2, 3 + i * 2), 16) || 0;\n"
         + '  return `#${[0, 1, 2].map((i) => Math.round(ch(a, i) * (1 - k) + ch(b, i) * k).toString(16).padStart(2, "0")).join("")}`;\n'
         + "}\n"
+        + "const SPINNER = /^\\s*[^\\w\\s●⏺•⎿]\\s+\\S+…/;\n"
+        + 'const clean = (s) => s.replace(/\\x1b\\[[0-9;?]*[A-Za-z]/g, "").replace(/\\(ctrl\\+o to expand\\)/g, "").replace(/\\s+/g, " ").trim();\n'
+        + shared_settle
+        + "\n"
     )
 
 
@@ -328,7 +337,7 @@ def build_targets():
         "mods/usagi-pane/lib.js": party_lib,
         "mods/usagi-tabs/lib.js": party_lib,
         "mods/usagi-chronicle/lib.js": party_lib,
-        "mods/usagi-help/party.js": render_help_party(man),
+        "mods/usagi-help/party.js": render_help_party(man, party_lib),
         "mods/usagi-hooks/roster-data.js": render_hooks_roster(man),
         "mods/usagi-settings/prefs-schema.js": prefs_schema,
         "mods/usagi-hooks/prefs-schema.js": prefs_schema,

@@ -2,7 +2,7 @@
 // shrinks cleanly to one slim 76px row when there is exactly one space (fit.js) and supports the World Map "all" space chip.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, home, readTextFile, props, checking } from "herdr";
+import { agents, spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, home, readTextFile, props, checking } from "herdr";
 import { fitHeight, plan, H } from "./fit.js";
 
 let _plat = null;
@@ -508,12 +508,35 @@ export default class UsagiSpaces extends View {
     }
   }
 
+  spaceStatus(w, ctx = null) {
+    const raw = w?.status ?? null;
+    if (raw !== "blocked") return raw;
+    const settled = ctx ? ctx.settledHelp : shared("usagi.settledHelp");
+    if (!settled || !Object.keys(settled).length) return raw;
+    const allAg = ctx?.allAgents ?? agents();
+    const everyName = ctx ? ctx.everyName : allName();
+    const pool = w?.name === everyName ? allAg : allAg.filter((a) => a.space === w?.id);
+    let sawSettledBlocked = false;
+    let hasWorking = false;
+    let hasDone = false;
+    for (const a of pool) {
+      const tok = settled[a.address];
+      const st = a.status === "blocked" && tok != null && (a.seq == null || tok === "*" || String(a.seq) === String(tok)) ? "idle" : a.status;
+      if (st === "blocked") return "blocked";
+      if (a.status === "blocked" && st !== "blocked") sawSettledBlocked = true;
+      if (st === "working") hasWorking = true;
+      else if (st === "done") hasDone = true;
+    }
+    if (!sawSettledBlocked) return raw;
+    return hasWorking ? "working" : hasDone ? "done" : "idle";
+  }
+
   compact({ w, tree }, t, ctx = null) {
     if (tree) return div();
     const zh = ctx ? ctx.zh : isZh();
     const everyName = ctx ? ctx.everyName : allName();
     const pId = placeOf(w.name, this.places, everyName);
-    const st = w.status;
+    const st = this.spaceStatus(w, ctx);
     return div().id(`space-${w.id}`).relative().size(34).flex_none().mx_auto().border(2)
       .border_color(w.active ? t.accent : alpha(t.border, "80")).hover((s) => s.border_color(t.accent))
       .tooltip(`${w.name} · ${placeLabel(pId, zh)}`)
@@ -529,7 +552,7 @@ export default class UsagiSpaces extends View {
     const name = w?.name ?? everyName;
     const on = Boolean(w?.active);
     const mapName = placeLabel("map", zh);
-    const st = w?.status ?? null;
+    const st = this.spaceStatus(w, ctx);
     return h_flex().id(w ? `space-${w.id}` : "space-all-closed").h(22).flex_none().px(4).gap(5).items_center().border(1)
       .border_color(on ? t.accent : alpha(t.border, w ? "80" : "40"))
       .when(on, (el) => el.bg(alpha(t.accent, "14")))
@@ -572,7 +595,9 @@ export default class UsagiSpaces extends View {
     const width = this.width ?? ((sideW ?? 292) - 4);
     const hasAll = Boolean(everyName);
     const showAll = !collapsed && hasAll && width >= 200;
-    const ctx = { zh, nf, sp, everyName };
+    const settledHelp = shared("usagi.settledHelp");
+    const allAgents = settledHelp && Object.keys(settledHelp).length ? agents() : null;
+    const ctx = { zh, nf, sp, everyName, settledHelp, allAgents };
     const items = [...(collapsed && every ? [{ el: this.compact({ w: every, tree: null }, t, ctx), h: 36 }] : []), ...this.grouped(t, collapsed, single, width, ctx)];
     this.fit(items, real.length, root);
     const spacesTitle = zh ? "空间" : "SPACES";

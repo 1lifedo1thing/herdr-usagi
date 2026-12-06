@@ -19,7 +19,7 @@
   - 自适应 `SQUAD` 小队列表：工作/求助/Hook 触发/提问中的伙伴展开为原生高清动画卡片，空闲休息中的伙伴自动收拢为清爽单行。
   - **未发送草稿识别与多窗格旋转高亮（`×N` 乌萨奇徽章 & 行内 `Draft` 标签）**：自动检测 Antigravity、Claude Code、Codex、OpenCode、Pi、Gemini、Kimi、Copilot 输入框中已打字但未发送的内容；点击顶栏 `×N` 徽章或对应行直接跳转并给全部未发送窗格闪动旋转高亮边框。
   - **后台完成与提问提醒（`★ Done` / `? 向你提问`）**：未激活、折叠或窗口后台期间完成的 Agent 以流光翡翠边框 + 跳动小头像展示 `★ Done`（或展开 `? 向你提问` 卡片，小队标题栏同步显示 `★ N done` 快捷跳转），切入查看后立即消除，且当前正盯看的激活窗格绝不残留多余提醒。
-  - **精准 0 延迟确认驱动 `HELP!`**：处于权限授权或选项确认中的终端在切过去查看但尚未选择确认前始终保留 `HELP!` 提醒；一旦在终端完成确认或在 `usagi-help` 弹窗发送回复，0ms 同步清除 `HELP!` 并自动关闭/切换到下一个求助窗口。
+  - **精准 0 延迟 `HELP!` 分流**：点开 `HELP!` 弹窗再直接关闭不会误清提醒；切进终端窗口时，若屏幕仍有待确认选项/授权提示则保留 `HELP!` 直至完成确认（OSC 7501 0ms 消除并自动关窗/切换），若 CLI 已输出完回答停在普通 `>` 输入框（如 Antigravity 回答完毕滞留 `blocked`）则进入窗口查看后立即消除。
 - **交互式 `HELP!` 讨伐任务板（`usagi-help`, `Ctrl+Shift+H`）**：无需离开当前终端即可跨空间查看并直接回复等待中的 Agent——支持清洗后的 Markdown 对话视图与 Raw 原始屏幕切换、多行回复（`Enter` 换行、`Cmd/Ctrl+Enter` 发送）、剪贴板粘贴图片（`Cmd/Ctrl+V`）与选图上传（`hc put`）、交互式单选/多选向导、一键 **`Copy Session ID`**、`Copy Log`、`Copy JSON` 与 `[Go to terminal]`。
 - **左下角统一标签栈（`[Quota %] [History ▾] [Hooks]` + 折叠收起按钮）**：
   - **多厂商额度堆叠面板（`usagi-quota`，默认开启）**：按厂商堆叠展示官方 CLI/本地只读缓存的真实配额卡片（支持 Antigravity、Claude、Codex、OpenCode、Pi、Gemini、Kimi、Copilot 自由勾选），支持 **剩余（Left）/ 已用（Used）** 显示模式切换；Antigravity / Claude / Codex / OpenCode Go 展示 5 小时与周百分比进度条及精确重置倒计时，本地型 CLI 自动回退为 5h/7d 本地活跃卡片（`Local` 标签）。
