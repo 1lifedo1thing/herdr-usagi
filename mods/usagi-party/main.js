@@ -20,6 +20,7 @@ const platform = () => {
   return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
 };
 const PY = () => (platform() === "windows" ? "python" : "python3");
+const usesSpriteLayers = () => ["macos", "linux"].includes(platform());
 const NORMAL_FONT = () => {
   if (_normFont) return _normFont;
   const p = platform();
@@ -134,7 +135,7 @@ function fxOverlay(spec, key, layers) {
         return l.list.length > 1 ? d.frames(l.list, spec.ms) : d.child(l.list[0] ?? "");
       }));
   }
-  if (platform() === "macos") return null;
+  if (usesSpriteLayers()) return null;
   return div().id(key).absolute().left(spec.x).top(spec.y).w(w).h(SPR_H).overflow_hidden()
     .font_family(FX_FAMILY).text_size(SPR_H).line_height(1).whitespace_nowrap()
     .frames(list, spec.ms);
@@ -321,7 +322,7 @@ export function sprite(ch, anim, solo, key, layers = null, tick = 0) {
         .font_family(fam).text_size(SPR_H).line_height(1).whitespace_nowrap()
         .text_color(l.color).child(l.list[0] ?? "")));
   }
-  if (platform() === "macos") return div().id(key).flex_none().h(SPR_H).w(w).overflow_hidden();
+  if (usesSpriteLayers()) return div().id(key).flex_none().h(SPR_H).w(w).overflow_hidden();
   return div().id(key).flex_none().h(SPR_H).w(w).overflow_hidden()
     .font_family(fam).text_size(SPR_H).line_height(1).whitespace_nowrap()
     .child(glyph);
@@ -526,7 +527,7 @@ export default class UsagiParty extends View {
   }
 
   ensureFamily(fam, cx) {
-    if (platform() !== "macos") return;
+    if (!usesSpriteLayers()) return;
     if (this.layers[fam] || this.loadingLayers.has(fam)) return;
     this.loadingLayers.add(fam);
     cx.spawn(async (cx) => {
