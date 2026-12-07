@@ -186,7 +186,9 @@ export default class UsagiChrome extends View {
       try {
         const script = `${appHome()}/mods/usagi-settings/updater.py`;
         if (!(await fs.exists(script))) return;
-        const res = await exec(PY(), ["-X", "utf8", script, "--check", "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout: 12000 });
+        const res = settings()?.wsl
+          ? await exec("python3", ["-X", "utf8", "./mods/usagi-settings/updater.py", "--check", "--app-home", ".", "--current-version", THEME_VERSION], { cwd: appHome(), timeout: 12000 })
+          : await exec(PY(), ["-X", "utf8", script, "--check", "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout: 12000 });
         const out = JSON.parse((res.stdout || "").trim() || "{}");
         if (out?.ok) {
           setShared("usagi.update", out);

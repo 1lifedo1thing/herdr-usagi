@@ -575,8 +575,8 @@ export default class UsagiParty extends View {
               this.focusedScreenText[addr] = r.stdout;
               anyScreenChanged = true;
             }
-            // Re-verify live window, overlay, focus, collapse, and agent status/seq after async `hc read`
-            // so switching away, collapsing, opening `usagi-help`, or advancing to a new turn mid-read never settles stale state.
+            // Re-verify live window, overlay, focus, and agent status/seq after async `hc read`
+            // so switching away, opening `usagi-help`, or advancing to a new turn mid-read never settles stale state.
             const liveWin = window();
             const liveRep = agents();
             const livePs = panes();

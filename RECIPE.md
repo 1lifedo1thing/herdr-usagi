@@ -4,7 +4,7 @@ A macOS, Linux, and Windows 16-bit pixel-art layout for people who use Herdr tog
 
 ![Herdr Usagi](preview.png)
 
-Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`, Apache-2.0) and [CHO-kr/frieren#1](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH` macOS/POSIX support), running natively on **both macOS and Windows** (COLRv0 on Windows; deduplicated layered fonts + POSIX helpers on macOS). All `usagi-*` mods use an independent namespace so `usagi-pixel` coexists cleanly alongside `frieren-pixel` or built-in layouts.
+Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`, Apache-2.0) and [CHO-kr/frieren#1](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH` macOS/POSIX support), running natively on **macOS, Linux, and Windows** (COLRv0 on Windows; deduplicated layered fonts + POSIX helpers on macOS & Linux). All `usagi-*` mods use an independent namespace so `usagi-pixel` coexists cleanly alongside `frieren-pixel` or built-in layouts.
 
 ## Files to install into `~/.config/herdr-app/`
 
@@ -26,7 +26,7 @@ Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`, Apache
   - `mods/usagi-usage-drawer` (non-squeezing right-edge overlay drawer with `cc-switch`-style UsageHero KPIs, expandable 4-column token breakdown `▾`, header Area/Bar trend charts for `24h–30d`, 53-week interactive heatmap with 24h day drilldown on `All`, and tabbed Request Logs / Providers / Models tables across mainstream AIs)
   - `mods/usagi-hooks` (hook log watcher, zero-config screen hook detector, `[Hooks]` list & copyable Hook Log popup)
   - `mods/usagi-settings` (`Ctrl+Shift+U` `960×680` two-column theme settings: version pill & atomic hot updater `updater.py`, live `English` / `简体中文` language switch, protagonist picker, cast & org, 13 scenes & 0%–100% background blur slider, normal-font mode, selectable quota providers & history sources, hook effects)
-- **9 cross-platform (macOS + Windows) tool mods**:
+- **9 cross-platform (macOS, Linux + Windows) tool mods**:
   - `mods/herdr-sessions`, `mods/claude-sessions`, `mods/codex-sessions`, `mods/usage-gauge`, `mods/results-panel`, `mods/session-menu`, `mods/session-search`, `mods/pane-account`, `mods/smart-paste`
 
 ## Safe installation order
@@ -42,4 +42,4 @@ Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`, Apache
 - Root: `row`, `padding: 8`, `gap: 8`, `resizable: true`, `titlebar: "none"`, `ui_font: "Galmuri11"` (switches live to system font when `normalFont` is enabled), `terminal_opacity: 0.55`.
 - Left `sidebar` (`292px`, resizable `64–480px`; collapses to `108px` on macOS with visible unfold button / `64px` on Windows): `brand` (`52px`) → `spaces` (`weight 1.05`, min `64`) → `agents` (`weight 1.85`, min `140`) → `sessions` tabbed stack (`header 28px`, `weight 1.85`, min `32`, active `sessions-quota` + nested `sessions-history` sub-stack + `sessions-hooks`) → `sidebar-footer` (`28px` single-row 3-icon toolbar aligned flush with the right `status` bar).
 - Right `work` column: `topbar` (`52px`, full-width `usagi-tabs`, plus zero-width `smart-paste`, `usagi-chronicle`, `usagi-hooks` watch, and headless `usage-gauge` publishing `usage.accounts` / `usage.roomiest`) → `stage` (`76px`, `usagi-pane` `{ stage: true }`) → `work-body` (`main` panes with `28px` `usagi-pane` headers, hidden `panel` & `results`) → `status` (`28px`, `workspace-status`).
-- Every `UsagiDot4-*.ttf` has a paired `.ttf.layers.json` (`colrfont.mac_layers()`); macOS renders layered sprites via a single sparse `StageCanvas` step renderer (mounting only active non-blank sprites at the current step and auto-pausing when backgrounded) so CPU and memory stay low. Single source of truth: `tools/chiikawa-manifest.json` + `tools/sync_theme.py`.
+- Every `UsagiDot4-*.ttf` has a paired `.ttf.layers.json` (`colrfont.mac_layers()`); macOS and Linux render layered sprites via a single sparse `StageCanvas` step renderer (mounting only active non-blank sprites at the current step and auto-pausing when backgrounded) so CPU and memory stay low. Single source of truth: `tools/chiikawa-manifest.json` + `tools/sync_theme.py`.

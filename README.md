@@ -49,7 +49,7 @@ Click the **Usage Chart** button in the top-right corner of the tab bar to slide
 
 | Dimension | `CHO-kr/frieren` (`main`) | `herdr-usagi` |
 |---|---|---|
-| Platforms | Windows only | **macOS & Windows** (COLRv0 + sparse macOS layered renderer & POSIX scripts) |
+| Platforms | Windows only | **macOS, Linux & Windows** (COLRv0 + sparse macOS/Linux layered renderer & cross-platform scripts) |
 | Language & Typography | English only, pixel font | **Live `English` / `简体中文` UI switch** + optional Normal-Font (`normalFont`) mode |
 | Characters & Protagonist | 16 (Frieren party) | **18** (16 distinct canonical Chiikawa cast + 2 Usagi variants, native `H=64` HD, selectable lead) |
 | Signature Specials | 16 | **18** unique specials with custom banners & FX |
@@ -178,7 +178,7 @@ Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **
 
 | What | Why |
 |---|---|
-| [Herdr](https://herdr.dev) desktop app with `hc` on PATH | the app itself (macOS or Windows) |
+| [Herdr](https://herdr.dev) desktop app with `hc` on PATH | the app itself (macOS, Linux or Windows) |
 | Python 3.10+ (`python3` on macOS/Linux, `python` on Windows) + [Pillow](https://pypi.org/project/pillow/) | usage gauges, session lists, Chronicle, background blur (`blur.py`), clipboard image paste, thumbnails, smart paste |
 | Node.js 18+ (`node` on PATH) | multi-provider quota (`usagi-quota`), Usage Chronicle collector (`usagi-usage-drawer`), and extra CLI session scanners (`usagi-agent-sessions`) |
 | SQLite CLI (`sqlite3` on PATH; install separately on Windows if missing) | Hermes and OpenCode saved history; SQLite-backed usage sources. In WSL mode install the CLI in the selected distribution. |

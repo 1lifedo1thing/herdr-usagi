@@ -8,7 +8,7 @@
 //       character/window, with a right-side pixel log button opening the Hook Log Detail Popup.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
-import { agents, panes, spaces, terminals, appHome, home, readTextFile, watchFolder, run, theme, shared, setShared, props, layout, openOverlay, closeOverlay, checking, window } from "herdr";
+import { agents, panes, spaces, appHome, home, readTextFile, watchFolder, run, theme, shared, setShared, props, layout, openOverlay, closeOverlay, checking, window } from "herdr";
 import { MAX_RECENT, parseHookLines, reduceHooks, formatHookLog, formatTimestamp, normalizePrefs, hasBottomPanel, DEFAULT_PREFS } from "./logic.js";
 import { charMetaFor } from "./roster-data.js";
 
@@ -296,15 +296,6 @@ export default class UsagiHooks extends View {
       const sp = spaces().find((s) => (s.tabs ?? []).some((tb) => tb.id === pn.tab));
       const tb = sp?.tabs?.find((x) => x.id === pn.tab);
       const where = [sp?.name, tb?.name].filter(Boolean).join(" › ") || pn.title || terminal;
-      return { live: true, charId: meta.id, name: meta.name, zh: meta.zh, color: meta.color, where };
-    }
-    const dk = this.dockedEntry(terminal);
-    if (dk) {
-      const picks = shared("usagi.party") ?? {};
-      const meta = charMetaFor(dk.charId ?? picks[`agent:${dk.terminal}`] ?? picks[`tab:${dk.tab}`], leadId());
-      const sp = spaces().find((s) => (s.tabs ?? []).some((tb) => tb.id === dk.tab));
-      const tb = sp?.tabs?.find((x) => x.id === dk.tab);
-      const where = [sp?.name || dk.spaceName, tb?.name || dk.tabName].filter(Boolean).join(" › ") || dk.title || terminal;
       return { live: true, charId: meta.id, name: meta.name, zh: meta.zh, color: meta.color, where };
     }
     return { live: false, charId: null, name: null, zh: null, color: "#a5a8ce", where: terminal };

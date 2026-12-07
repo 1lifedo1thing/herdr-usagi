@@ -36,6 +36,22 @@
     "cmd-w": "overlay.close",
     "cmd-shift-w": "overlay.close"
   },
+  "mod:usagi-hooks": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
+  "mod:usagi-usage-drawer": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
+  "mod:usagi-tabs": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
+  "mod:results-panel": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
   "terminal": {
     "ctrl-v": "smart-paste.paste"
   }

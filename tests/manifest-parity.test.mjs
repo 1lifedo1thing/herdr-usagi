@@ -86,4 +86,28 @@ test("lib.js is byte-identical across all four party mods", () => {
   }
 });
 
+test("every this.<method>(...) call in mods/*/main.js resolves to a defined method or assigned field", () => {
+  const missing = [];
+  for (const modDir of readdirSync(join(ROOT, "mods")).sort()) {
+    const mainFile = join(ROOT, "mods", modDir, "main.js");
+    if (!existsSync(mainFile)) continue;
+    const src = readFileSync(mainFile, "utf8");
+    const defined = new Set();
+    for (const m of src.matchAll(/^[ \t]{2}(?:async[ \t]+)?([A-Za-z_$][\w$]*)[ \t]*\(/gm)) {
+      defined.add(m[1]);
+    }
+    for (const m of src.matchAll(/\bthis\.([A-Za-z_$][\w$]*)\s*(?:\?\?=|\|\|=|=)/g)) {
+      defined.add(m[1]);
+    }
+    for (const line of src.split(/\r?\n/)) {
+      if (/^[ \t]*\/\//.test(line)) continue;
+      for (const m of line.matchAll(/\bthis\.([A-Za-z_$][\w$]*)\s*\(/g)) {
+        const name = m[1];
+        if (!defined.has(name)) missing.push(`${modDir}/main.js:this.${name}()`);
+      }
+    }
+  }
+  assert.deepEqual([...new Set(missing)], []);
+});
+
 console.log(`all passed (${ok})`);

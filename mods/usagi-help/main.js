@@ -971,7 +971,7 @@ export default class UsagiHelp extends View {
         // 5. Refresh screen shortly after delivery; if opened for a blocked prompt that is now unblocked, advance/close.
         await cx2.sleep(320);
         if (!this.alive) return;
-        const seqBeforeRead = this.findLiveOrDocked(address)?.seq ?? null;
+        const seqBeforeRead = agents().find((x) => x.address === address)?.seq ?? null;
         const got = await this.screen(address);
         if (!this.alive) return;
         if (this.store(address, got)) cx2.notify();
@@ -1061,7 +1061,7 @@ export default class UsagiHelp extends View {
         for (const ms of [100, 140, 220]) {
           await cx2.sleep(ms);
           if (!this.alive) return;
-          const seqBeforeRead = this.findLiveOrDocked(address)?.seq ?? null;
+          const seqBeforeRead = agents().find((x) => x.address === address)?.seq ?? null;
           const fast = await this.screen(address);
           if (fast.error) continue;
           const nextAsk = fast.text != null ? readPrompt(fast.text) : null;
@@ -1078,7 +1078,7 @@ export default class UsagiHelp extends View {
         await cx2.sleep(150);
       }
       if (!this.alive) return;
-      const seqBeforeRead = this.findLiveOrDocked(address)?.seq ?? null;
+      const seqBeforeRead = agents().find((x) => x.address === address)?.seq ?? null;
       const got = await this.screen(address);
       this.busy = null;
       if (this.alive) {
@@ -1136,7 +1136,7 @@ export default class UsagiHelp extends View {
         cx2.notify();
         return;
       }
-      const seq = this.findLiveOrDocked(address)?.seq ?? null;
+      const seq = agents().find((x) => x.address === address)?.seq ?? null;
       this.answered.set(address, { seq, at: Date.now() });
       this.busy = "waiting";
       this.setNote({ text: STR[currentLang()].sentKey(sentEnterFirst ? "Enter" : (key || initKeys[0]), label), tone: "info" });
@@ -1155,7 +1155,7 @@ export default class UsagiHelp extends View {
           this.advance(cx2, address);
           return;
         }
-        const seqBeforeRead = this.findLiveOrDocked(address)?.seq ?? null;
+        const seqBeforeRead = agents().find((x) => x.address === address)?.seq ?? null;
         const again = await this.screen(address);
         if (again.error) continue;
         const next = again.text != null ? readPrompt(again.text) : null;

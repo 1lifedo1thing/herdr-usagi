@@ -178,7 +178,7 @@
 
 | 依赖 | 用途 |
 |---|---|
-| [Herdr](https://herdr.dev) 桌面端且 `hc` 在 PATH 中 | 宿主应用（macOS 或 Windows） |
+| [Herdr](https://herdr.dev) 桌面端且 `hc` 在 PATH 中 | 宿主应用（macOS、Linux 或 Windows） |
 | Python 3.10+（macOS/Linux 用 `python3`，Windows 用 `python`）+ [Pillow](https://pypi.org/project/pillow/) | 额度读取、会话扫描、冒险日志 Chronicle、背景模糊引擎（`blur.py`）、剪贴板贴图、缩略图、智能粘贴 |
 | Node.js 18+（`node` 在 PATH 中） | 多厂商额度（`usagi-quota`）、USAGE CHRONICLE 采集器（`usagi-usage-drawer`）、多 CLI 历史会话（`usagi-agent-sessions`） |
 | SQLite CLI（`sqlite3` 在 PATH 中；Windows 若未预装需单独安装） | Hermes 与 OpenCode 历史会话读取，以及基于 SQLite 的本地用量缓存（WSL 模式下需安装在当前发行版内） |

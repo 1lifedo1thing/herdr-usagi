@@ -3,7 +3,7 @@
 // Usagi RPG frame, portrait, and emblem header. Supports English (default) & Simplified Chinese live switch.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, spaces, layout, run, theme, shared, setShared, props, openOverlay, closeOverlay, appHome, home, exec, readTextFile, writeTextFile, checking, window } from "herdr";
+import { agents, spaces, layout, run, theme, settings, shared, setShared, props, openOverlay, closeOverlay, appHome, home, exec, readTextFile, writeTextFile, checking, window } from "herdr";
 import { THEME_VERSION, DEFAULT_PREFS, BG_BLUR_RANGE, QUOTA_PROVIDER_KEYS, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, normalizeBgBlur, normalizeQuotaDisplayMode, normalizeQuotaProviders, blurFromRatio, promoteProtagonist, canToggleTab, hasBottomPanel, readPrefsFromSettingsText, mergeSettingsText, hasThemeUpdate } from "./prefs.js";
 import { SETTINGS_STR } from "./i18n.js";
 
@@ -66,6 +66,11 @@ const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 const SETTINGS_FILE = () => `${appHome()}/settings.json`;
 const TAP_PATH = () => `${appHome().replace(/\\/g, "/")}/mods/usagi-hooks/hook-tap.py`;
 const UPDATER_PATH = () => `${appHome()}/mods/usagi-settings/updater.py`;
+const runUpdater = (mode, timeout) => (
+  settings()?.wsl
+    ? exec("python3", ["-X", "utf8", "./mods/usagi-settings/updater.py", mode, "--app-home", ".", "--current-version", THEME_VERSION], { cwd: appHome(), timeout })
+    : exec(PY(), ["-X", "utf8", UPDATER_PATH(), mode, "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout })
+);
 
 function loadLocalPrefs() {
   if (shared("usagi.prefs")) return normalizePrefs(shared("usagi.prefs"));
@@ -272,7 +277,7 @@ export default class UsagiSettings extends View {
     cx.notify();
     cx.spawn(async (asyncCx) => {
       try {
-        const res = await exec(PY(), ["-X", "utf8", UPDATER_PATH(), "--check", "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout: 15000 });
+        const res = await runUpdater("--check", 15000);
         const out = JSON.parse((res.stdout || "").trim() || "{}");
         if (out?.ok) {
           setShared("usagi.update", out);
@@ -303,7 +308,7 @@ export default class UsagiSettings extends View {
     cx.notify();
     const runTask = async (asyncCx) => {
       try {
-        const res = await exec(PY(), ["-X", "utf8", UPDATER_PATH(), "--apply", "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout: 90000 });
+        const res = await runUpdater("--apply", 90000);
         const out = JSON.parse((res.stdout || "").trim() || "{}");
         if (out?.ok) {
           const installed = out.installedVersion || THEME_VERSION;

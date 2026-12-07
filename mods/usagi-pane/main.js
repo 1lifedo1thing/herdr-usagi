@@ -574,7 +574,10 @@ export default class UsagiPane extends View {
       this.canvas = cx.new(StageCanvas, { sid: this.sid });
       this.loadedFams = new Set();
       this.size = null;
-      // One-shot cleanup for any orphaned pre-v1.2.0 spacer panes on hot-upgrade.
+      // One-shot cleanup for any orphaned pre-v1.2.0 spacer panes or shared keys on hot-upgrade.
+      for (const k of ["usagi.collapsedInline", "usagi.collapsedDocked", "usagi.expandRequest"]) {
+        if (shared(k) != null) setShared(k, null);
+      }
       for (const q of panes()) {
         if (isLegacySpacerPane(q)) safeClosePane(q.pane);
       }
