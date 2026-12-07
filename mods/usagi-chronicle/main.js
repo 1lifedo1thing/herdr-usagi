@@ -234,28 +234,6 @@ export default class UsagiChronicle extends View {
       out[q.terminal] = { st: shared("usagi.activity")?.[q.terminal]?.status ?? "idle", space: at?.s.name ?? "", tab: at?.t.name ?? "",
         ch: character(picks[`tab:${q.tab}`])?.name ?? null };
     }
-    const dockedRaw = shared("usagi.collapsedDocked");
-    if (Array.isArray(dockedRaw) && dockedRaw.length) {
-      const liveTerms = new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
-      for (const dk of dockedRaw) {
-        const addr = dk?.terminal;
-        if (!addr || known.has(addr) || addr.includes("/")) continue;
-        const term = liveTerms.get(addr);
-        if (!term) continue;
-        const info = { app: dk.app ?? term.report?.app ?? null, program: term.program ?? dk.program ?? null };
-        if (!isAgentLike(info) && !isAgentPane(info)) continue;
-        const at = dk.tab ? where.get(dk.tab) : null;
-        const rawSt = term.status && term.status !== "unknown" ? term.status : (shared("usagi.activity")?.[addr]?.status ?? "idle");
-        const st = effectiveAgentStatus(addr, rawSt, null, settled);
-        known.add(addr);
-        out[addr] = {
-          st,
-          space: at?.s.name ?? dk.spaceName ?? "",
-          tab: at?.t.name ?? dk.tabName ?? "",
-          ch: character(dk.charId ?? picks[`agent:${addr}`] ?? picks[`tab:${dk.tab}`])?.name ?? null,
-        };
-      }
-    }
     return out;
   }
 
@@ -328,13 +306,6 @@ export default class UsagiChronicle extends View {
   go(e) {
     if (e.kind === "loot" && e.path) return openFile(e.path);
     if (!e.t) return;
-    const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((x) => x?.terminal === e.t);
-    const inlineMap = shared("usagi.collapsedInline");
-    const isInline = Boolean(inlineMap && typeof inlineMap === "object" && Object.values(inlineMap).some((x) => x?.terminal === e.t));
-    if ((docked || isInline) && !checking()) {
-      setShared("usagi.expandRequest", { terminal: e.t, pane: null, nonce: Date.now() });
-      return;
-    }
     if (agents().some((a) => a.address === e.t)) run("agent.focus", { terminal: e.t });
     else {
       const pane = panes().find((q) => q.terminal === e.t);
@@ -355,8 +326,7 @@ export default class UsagiChronicle extends View {
       : (zh ? (k.labelZh ?? k.label) : k.label);
     const ch = resolveChar(e.ch);
     const chDisp = ch ? charName(ch, lang) : (e.ch ?? "—");
-    const dockedLive = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((x) => x?.terminal === e.t);
-    const live = e.t && (dockedLive || agents().some((a) => a.address === e.t) || panes().some((q) => q.terminal === e.t));
+    const live = e.t && (agents().some((a) => a.address === e.t) || panes().some((q) => q.terminal === e.t));
     const where = [e.space, e.tab].filter(Boolean).join(" · ") || (e.source === "hermes" ? e.t : "");
     const textDisp = localizeEventText(e.text, zh);
     const actionTip = live
@@ -431,17 +401,8 @@ export default class UsagiChronicle extends View {
     const count = (f) => ev.filter(f).length;
     const quests = count((e) => e.kind === "done");
     const asks = count((e) => e.kind === "question");
-    const liveTerms = new Map(terminals().filter((x) => x?.address && x.state !== "exited").map((x) => [x.address, x]));
     const settled = shared("usagi.settledHelp");
-    const allAgents = agents();
-    const dockedBlocked = (Array.isArray(shared("usagi.collapsedDocked")) ? shared("usagi.collapsedDocked") : [])
-      .filter((dk) => dk?.terminal
-        && effectiveAgentStatus(dk.terminal, liveTerms.get(dk.terminal)?.status, null, settled) === "blocked"
-        && !allAgents.some((a) => a.address === dk.terminal));
-    const helpNow = [
-      ...allAgents.filter((a) => effectiveAgentStatus(a.address, a.status, a.seq, settled) === "blocked"),
-      ...dockedBlocked,
-    ];
+    const helpNow = agents().filter((a) => effectiveAgentStatus(a.address, a.status, a.seq, settled) === "blocked");
     const trouble = count((e) => e.kind === "rage" || e.kind === "fail" || (e.kind === "tests" && !e.ok));
     const loot = count((e) => e.kind === "loot");
     const parts = zh

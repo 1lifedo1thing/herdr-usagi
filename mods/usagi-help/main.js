@@ -195,40 +195,9 @@ function unreported() {
   });
 }
 
-function dockedList() {
-  const raw = shared("usagi.collapsedDocked");
-  if (!Array.isArray(raw) || !raw.length) return [];
-  const known = new Set([...agents().map((a) => a.address), ...panes().filter((q) => q.terminal).map((q) => q.terminal)]);
-  const liveTerms = new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
-  const where = new Map(spaces().flatMap((s) => (s.tabs ?? []).map((t) => [t.id, { t, s }])));
-  const out = [];
-  for (const e of raw) {
-    if (!e?.terminal || known.has(e.terminal)) continue;
-    const term = liveTerms.get(e.terminal);
-    if (!term) continue;
-    const at = e.tab ? where.get(e.tab) : null;
-    out.push({
-      address: e.terminal,
-      pane: e.pane ?? null,
-      space: at?.s.id ?? e.space ?? null,
-      space_name: at?.s.name ?? e.spaceName ?? "",
-      tab: at?.t.id ?? e.tab ?? null,
-      tab_index: at?.t.index ?? e.tabIndex ?? 0,
-      tab_name: at?.t.name ?? e.tabName ?? "",
-      status: term.status && term.status !== "unknown" ? term.status : (shared("usagi.activity")?.[e.terminal]?.status ?? "idle"),
-      app: e.app ?? term.report?.app ?? null,
-      program: term.program ?? e.program ?? null,
-      title: term.title || e.title || "",
-      seq: null,
-      docked: true,
-    });
-  }
-  return out;
-}
-
 function partyList() {
   const spaceAt = new Map(spaces().map((s, i) => [s.id, i]));
-  return [...agents(), ...unreported(), ...dockedList()].map((a, i) => [a, i])
+  return [...agents(), ...unreported()].map((a, i) => [a, i])
     .sort(([a, i], [b, j]) => (spaceAt.get(a.space) ?? 0) - (spaceAt.get(b.space) ?? 0) || a.tab_index - b.tab_index || i - j)
     .map(([a]) => a);
 }
@@ -377,16 +346,9 @@ export default class UsagiHelp extends View {
     }
   }
 
-  findLiveOrDocked(address) {
-    if (!address) return null;
-    return agents().find((x) => x.address === address)
-      ?? dockedList().find((x) => x.address === address)
-      ?? null;
-  }
-
   settleIfFinishedAtPrompt(address, screenText, expectedSeq = undefined) {
     if (checking() || !address || screenText == null) return false;
-    const liveAg = this.findLiveOrDocked(address);
+    const liveAg = agents().find((x) => x.address === address) ?? null;
     if (!liveAg || liveAg.status !== "blocked") return false;
     if (expectedSeq !== undefined && liveAg.seq !== expectedSeq) return false;
     if (hasPendingScreenConfirmation(screenText)) return false;
@@ -530,8 +492,7 @@ export default class UsagiHelp extends View {
     const blocked = agents().filter((a) => a.status === "blocked" && !isSettled(a.address, a.seq) && !recent(a.address, a.seq)).sort((a, b) => a.seq - b.seq).map((a) => a.address);
     const acts = shared("usagi.activity") ?? {};
     const quiet = unreported().filter((a) => acts[a.address]?.status === "blocked" && !isSettled(a.address, null) && !recent(a.address, null)).map((a) => a.address);
-    const dockedBlocked = dockedList().filter((a) => (a.status === "blocked" || acts[a.address]?.status === "blocked") && !isSettled(a.address, null) && !recent(a.address, null)).map((a) => a.address);
-    const list = [...new Set([...blocked, ...quiet, ...dockedBlocked])];
+    const list = [...new Set([...blocked, ...quiet])];
     return includePinned && this.pinned ? [this.pinned, ...list.filter((x) => x !== this.pinned)] : list;
   }
 
@@ -553,8 +514,7 @@ export default class UsagiHelp extends View {
   isHermes(address = this.current) {
     if (!address) return false;
     const target = agents().find((entry) => entry.address === address)
-      ?? panes().find((entry) => entry.terminal === address)
-      ?? dockedList().find((entry) => entry.address === address);
+      ?? panes().find((entry) => entry.terminal === address);
     return target?.app === "hermes" || (!target?.app && target?.program?.key === "hermes");
   }
 
@@ -614,7 +574,7 @@ export default class UsagiHelp extends View {
     const acts = shared("usagi.activity") ?? {};
     const liveTerms = new Map(terminals().filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
     const checkAddr = this.pinned ?? this.current;
-    const checkAg = checkAddr ? (agents().find((a) => a.address === checkAddr) ?? dockedList().find((a) => a.address === checkAddr) ?? null) : null;
+    const checkAg = checkAddr ? (agents().find((a) => a.address === checkAddr) ?? null) : null;
     const checkTm = checkAddr ? (liveTerms.get(checkAddr) ?? null) : null;
     const settled = shared("usagi.settledHelp") ?? null;
     const isSettled = Boolean(checkAddr && settled?.[checkAddr] != null && (checkAg?.seq == null || settled[checkAddr] === "*" || String(checkAg.seq) === String(settled[checkAddr])));
@@ -658,12 +618,7 @@ export default class UsagiHelp extends View {
   goTo(address) {
     if (!checking()) setShared("usagi.helpOpen", null);
     const w = this.who(address);
-    const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((e) => e?.terminal === address);
-    const inlineMap = shared("usagi.collapsedInline");
-    const isInline = Boolean(inlineMap && typeof inlineMap === "object" && ((w.pane?.pane && w.pane.pane in inlineMap) || Object.values(inlineMap).some((e) => e?.terminal === address)));
-    if ((docked || isInline) && !checking()) {
-      setShared("usagi.expandRequest", { terminal: address, pane: w.pane?.pane ?? null, nonce: Date.now() });
-    } else if (w.agent) {
+    if (w.agent) {
       run("agent.focus", { terminal: address });
     } else if (w.pane) {
       run("pane.focus", { pane: w.pane.pane });

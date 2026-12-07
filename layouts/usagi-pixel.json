@@ -222,13 +222,6 @@
                       "lone": true
                     }
                   }
-                },
-                {
-                  "id": "collapsed-panes",
-                  "type": "block",
-                  "content": { "mod": "usagi-pane", "props": { "collapsedDock": true } },
-                  "size": { "px": 0 },
-                  "hidden": true
                 }
               ]
             },

@@ -1,7 +1,7 @@
 // Usagi Agent Sessions: pixel-art session history list for mainstream AI CLIs inside the collapsible History sub-bar.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, terminals, agents, spaces, layout, run, theme, appHome, home, settings, shared, setShared, props, checking, window } from "herdr";
+import { exec, terminals, agents, spaces, layout, run, theme, appHome, home, settings, shared, props, checking, window } from "herdr";
 import { FILTERS, formatShortAge, folderName, resumeArgv, filterAndGroup, shouldAutoRefreshOnRender, resolveSessionsAfterAttempt } from "./logic.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -201,14 +201,7 @@ export default class UsagiAgentSessions extends View {
   }
 
   focusSessionTerminal({ address }) {
-    const docked = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((e) => e?.terminal === address);
-    const inlineMap = shared("usagi.collapsedInline");
-    const inlined = inlineMap && typeof inlineMap === "object" && Object.values(inlineMap).some((e) => e?.terminal === address);
-    if (docked || inlined) {
-      setShared("usagi.expandRequest", { terminal: address, pane: null, nonce: Date.now() });
-    } else {
-      run("agent.focus", { terminal: address });
-    }
+    run("agent.focus", { terminal: address });
   }
 
   async openSession(s, allTerms) {

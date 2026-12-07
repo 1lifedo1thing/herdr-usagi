@@ -225,69 +225,6 @@ function unreported(reportedList = null, spacesList = null, panesList = null) {
   });
 }
 
-function dockedAgents(excludeAddrs, activityMap = {}, rawDocked = undefined, liveTermsList = null, spacesList = null, sharedActs = undefined) {
-  const raw = rawDocked !== undefined ? rawDocked : shared("usagi.collapsedDocked");
-  if (!Array.isArray(raw) || !raw.length) return [];
-  const terms = liveTermsList ?? terminals();
-  const sp = spacesList ?? spaces();
-  const fallbackActs = sharedActs !== undefined ? sharedActs : shared("usagi.activity");
-  const liveTerms = new Map(terms.filter((t) => t?.address && t.state !== "exited").map((t) => [t.address, t]));
-  const where = new Map(sp.flatMap((s) => (s.tabs ?? []).map((t) => [t.id, { t, s }])));
-  const out = [];
-  for (const entry of raw) {
-    const addr = entry?.terminal;
-    if (!addr || excludeAddrs?.has(addr)) continue;
-    const term = liveTerms.get(addr);
-    if (!term) continue;
-    const hasStatus = Boolean(term.status && term.status !== "unknown");
-    if (!entry.isAgent && !term.program?.agent && !hasStatus) continue;
-    const at = entry.tab ? where.get(entry.tab) : null;
-    const st = hasStatus ? term.status : (activityMap?.[addr]?.status ?? fallbackActs?.[addr]?.status ?? "idle");
-    out.push({
-      address: addr,
-      pane: entry.pane ?? null,
-      space: at?.s.id ?? entry.space ?? null,
-      space_name: at?.s.name ?? entry.spaceName ?? "",
-      tab: at?.t.id ?? entry.tab ?? null,
-      tab_index: at?.t.index ?? entry.tabIndex ?? 0,
-      tab_name: at?.t.name ?? entry.tabName ?? "",
-      status: st,
-      app: entry.app ?? term.report?.app ?? null,
-      program: term.program ?? entry.program ?? null,
-      title: term.title || entry.title || "",
-      pane_name: entry.name ?? null,
-      seq: null,
-      pinned: false,
-      focused: false,
-      unreported: !hasStatus,
-      docked: true,
-      dockEntry: entry,
-    });
-  }
-  return out;
-}
-
-function isCollapsedAgent(a, pane = null, ctx = null) {
-  if (!a) return false;
-  if (a.collapsed !== undefined) return Boolean(a.collapsed);
-  if (a.docked) return true;
-  if (ctx) {
-    if (a.address && ctx.collapsedDockedSet.has(a.address)) return true;
-    const inlineMap = ctx.collapsedInlineMap;
-    if (!inlineMap || typeof inlineMap !== "object") return false;
-    const pid = pane?.pane ?? a.pane;
-    if (pid && pid in inlineMap) return true;
-    return Boolean(a.address && ctx.collapsedInlineTerms.has(a.address));
-  }
-  const docked = shared("usagi.collapsedDocked");
-  if (Array.isArray(docked) && docked.some((e) => e?.terminal === a.address)) return true;
-  const inlineMap = shared("usagi.collapsedInline");
-  if (!inlineMap || typeof inlineMap !== "object") return false;
-  const pid = pane?.pane ?? a.pane;
-  if (pid && pid in inlineMap) return true;
-  return Boolean(a.address && Object.values(inlineMap).some((e) => e?.terminal === a.address));
-}
-
 const SOLO_W = ART.solo * ART.scale;
 const SPR_H = ART.height * ART.scale;
 
@@ -414,9 +351,7 @@ export default class UsagiParty extends View {
           const sp = spaces();
           const ps = panes();
           const unrep = unreported(rep, sp, ps);
-          const docked = dockedAgents(new Set([...rep, ...unrep].map((a) => a.address)), this.activity, undefined, null, sp);
-          const all = [...rep, ...unrep, ...docked];
-          this.jumpDraft(all);
+          this.jumpDraft([...rep, ...unrep]);
         }
       }
     });
@@ -607,8 +542,7 @@ export default class UsagiParty extends View {
     const helpOverlayOpen = isHelpDialogOpenOrArmed(shared("usagi.helpOpen"));
     const curFocusAddr = fNow?.terminal ?? (fNow?.pane ? ps.find((q) => q.pane === fNow.pane)?.terminal : null) ?? rep.find((a) => a.focused)?.address ?? null;
     const unrep = unreported(rep, sp, ps);
-    const docked = dockedAgents(new Set([...rep, ...unrep].map((a) => a.address)), this.activity, undefined, null, sp);
-    const byAddr = new Map([...rep, ...unrep, ...docked].map((a) => [a.address, a]));
+    const byAddr = new Map([...rep, ...unrep].map((a) => [a.address, a]));
     const seq = ++this.draftSeqCounter;
     this.fastReading = true;
     cx.spawn(async (cx) => {
@@ -627,8 +561,7 @@ export default class UsagiParty extends View {
             updates.set(addr, null);
             continue;
           }
-          const targetPane = target ? (ps.find((q) => q.pane === target.pane || q.terminal === addr) ?? null) : null;
-          const canSettleHere = Boolean(winActive && !helpOverlayOpen && addr === curFocusAddr && !isCollapsedAgent(target, targetPane));
+          const canSettleHere = Boolean(winActive && !helpOverlayOpen && addr === curFocusAddr);
           const rawBlocked = Boolean(target && !target.unreported && target.status === "blocked");
           const curSettledMap = { ...(this.settledHelp ?? {}), ...(shared("usagi.settledHelp") ?? {}) };
           if (!target || (rawBlocked && !canSettleHere && curSettledMap[addr] == null)) {
@@ -650,7 +583,6 @@ export default class UsagiParty extends View {
             const liveF = focused();
             const liveFocusAddr = liveF?.terminal ?? (liveF?.pane ? livePs.find((q) => q.pane === liveF.pane)?.terminal : null) ?? liveRep.find((a) => a.focused)?.address ?? null;
             const liveAg = liveRep.find((a) => a.address === addr) ?? null;
-            const livePane = livePs.find((q) => (liveAg?.pane && q.pane === liveAg.pane) || q.terminal === addr) ?? null;
             const liveRawBlocked = Boolean(liveAg && liveAg.status === "blocked");
             const liveTok = liveAg ? (liveAg.seq != null ? String(liveAg.seq) : "*") : null;
             const preTok = target.seq != null ? String(target.seq) : "*";
@@ -662,8 +594,7 @@ export default class UsagiParty extends View {
               && liveWin?.active !== false
               && liveWin?.visible !== false
               && !isHelpDialogOpenOrArmed(shared("usagi.helpOpen"))
-              && addr === liveFocusAddr
-              && !isCollapsedAgent(liveAg, livePane),
+              && addr === liveFocusAddr,
             );
             const liveSettledNow = { ...(this.settledHelp ?? {}), ...(shared("usagi.settledHelp") ?? {}) };
             if (stillViewingOpen && !isHermes(liveAg)) {
@@ -720,15 +651,7 @@ export default class UsagiParty extends View {
           ...a,
           status: nextActivity[a.address]?.status ?? liveActs?.[a.address]?.status ?? "idle",
         }));
-        const liveDocked = dockedAgents(
-          new Set([...liveRepAll, ...liveUnrep].map((a) => a.address)),
-          nextActivity,
-          shared("usagi.collapsedDocked"),
-          terminals(),
-          liveSpAll,
-          liveActs,
-        );
-        const sRec = reconcileSettledHelp(this.settledHelp, shared("usagi.settledHelp"), [...liveRepAll, ...liveUnrep, ...liveDocked], settledPatch);
+        const sRec = reconcileSettledHelp(this.settledHelp, shared("usagi.settledHelp"), [...liveRepAll, ...liveUnrep], settledPatch);
         this.settledHelp = sRec.settled;
         for (const pruned of sRec.prunedAddrs) delete this.probedBlockedSig[pruned];
         if (!checking() && sRec.sharedChanged) {
@@ -778,14 +701,11 @@ export default class UsagiParty extends View {
     const sp = spaces();
     const ps = panes();
     const unrep = unreported(allReported, sp, ps);
-    const docked = dockedAgents(new Set([...allReported, ...unrep].map((a) => a.address)), this.activity, undefined, null, sp);
-    const dockedReported = docked.filter((a) => !a.unreported);
-    const dockedQuiet = docked.filter((a) => a.unreported);
-    const allVisibleReported = [...allReported, ...dockedReported].map((a) => ({
+    const allVisibleReported = allReported.map((a) => ({
       ...a,
       status: effectiveAgentStatus(a.address, a.status, a.seq ?? null, this.settledHelp),
     }));
-    const allQuiet = [...unrep, ...dockedQuiet];
+    const allQuiet = unrep;
     const busy = allVisibleReported.filter((a) => a.status === "working" && !isHermes(a));
     const blockedReported = allVisibleReported.filter((a) => a.status === "blocked");
     const idleReported = winActive
@@ -942,9 +862,8 @@ export default class UsagiParty extends View {
       }
     }
     const repList = agents();
-    const dockedList = dockedAgents(new Set(repList.map((a) => a.address)), this.activity, undefined, all);
     const due = [];
-    for (const a of [...repList, ...dockedList]) {
+    for (const a of repList) {
       if (!isAgent(a) || a.address.includes("/")) continue;
       if (launched(termByAddr.get(a.address)?.argv)) continue;
       const key = `${a.address}|${a.app ?? a.program?.key}`;
@@ -1139,25 +1058,19 @@ export default class UsagiParty extends View {
     const draftLine = draft
       ? `${otherSpace && a.space_name ? `[${a.space_name}] ` : ""}${zh ? "✎ 有未发送消息" : "✎ Unsent draft"}`
       : "";
-    const isCollapsedHere = isCollapsedAgent(a, pane, ctx);
-    const collapsedSuffix = isCollapsedHere ? (zh ? " · 已收起" : " · Collapsed") : "";
-    const subBase = hfx ? hfx.line(hk, zh) : draft ? draftLine : (who || (isAgent(a) ? "" : shortAction));
-    const subLine = isCollapsedHere && !hfx && !draft ? `${subBase}${subBase ? collapsedSuffix : (zh ? "已收起 · 点击展开" : "Collapsed · click to expand")}` : subBase;
+    const subLine = hfx ? hfx.line(hk, zh) : draft ? draftLine : (who || (isAgent(a) ? "" : shortAction));
     const innBtn = !tiny && d?.context ? this.inn(a, d, t, ctx) : null;
     const cellW = this.barCellW(textW, Boolean(innBtn));
     const showTag = !hfx && !draft && isAgent(a) && textW >= 200 && !/claude|codex/i.test(label);
     const grp = groupOf(ch);
     const roleText = charRole(ch, lang);
     const grpText = grp ? ` · ${zh ? grp.zh : grp.en}` : "";
-    const collapsedCardTip = isCollapsedHere
-      ? (zh ? "\n▼ 该窗口已收起 · 点击卡片自动展开并跳转" : "\n▼ Window collapsed · click card to auto-expand & focus")
-      : "";
     const draftTip = draft
       ? (zh
         ? `\n✎ 未发送消息 (${tabDraftCount} 个窗口待发送)\n点击跳转到该窗口并旋转高亮全部未发送窗格`
         : `\n✎ Unsent draft (${tabDraftCount} pane${tabDraftCount > 1 ? "s" : ""} in tab)\nClick to jump and highlight all unsent panes`)
       : "";
-    const tip = `${label} · ${cName} (${roleText}${grpText}) "${ch.cry}"\n${hfx ? hookTip(hk, zh) : q ? `${zh ? "向你提问" : "Asks you"}: ${d.question.text}` : line.detail ? `${line.text}  ${line.detail}` : line.text}${collapsedCardTip}${draftTip}`;
+    const tip = `${label} · ${cName} (${roleText}${grpText}) "${ch.cry}"\n${hfx ? hookTip(hk, zh) : q ? `${zh ? "向你提问" : "Asks you"}: ${d.question.text}` : line.detail ? `${line.text}  ${line.detail}` : line.text}${draftTip}`;
     const helpLabel = zh ? "求助!" : "HELP!";
     const helpTip = zh ? "在此快捷回复 (求助!, Ctrl+Shift+H)" : "Answer it here (HELP!, Ctrl+Shift+H)";
     const sceneId = ctx ? ctx.sceneId : shared("usagi.scene");
@@ -1281,11 +1194,7 @@ export default class UsagiParty extends View {
     if (a?.address) delete this.probedBlockedSig[a.address];
     this.clearDoneAlert(a.address, cx);
     const liveP = panes().find((q) => (a.pane && q.pane === a.pane) || (a.address && q.terminal === a.address)) ?? null;
-    if (isCollapsedAgent(a, liveP)) {
-      if (!checking()) {
-        setShared("usagi.expandRequest", { terminal: a.address, pane: liveP?.pane ?? a.pane ?? null, nonce: Date.now() });
-      }
-    } else if (a.unreported) {
+    if (a.unreported) {
       run("pane.focus", { pane: liveP?.pane ?? a.pane });
     } else {
       run("agent.focus", { terminal: a.address });
@@ -1357,22 +1266,16 @@ export default class UsagiParty extends View {
     const grpText = grp ? ` · ${zh ? grp.zh : grp.en}` : "";
     const draftLabel = zh ? "未发送" : "Draft";
     const doneLabel = zh ? "已完成" : "Done";
-    const isRowCollapsed = isCollapsedAgent(a, pane, ctx);
-    const statusLabel = isRowCollapsed && a.status === "idle" ? (zh ? "已收起" : "Collapsed") : statusTextFor(a.status, zh);
+    const statusLabel = statusTextFor(a.status, zh);
     const doneTip = doneAlert
       ? (zh ? "\n★ 任务已完成 · 点击查看后提醒消失" : "\n★ Task completed · click to view and dismiss")
       : "";
-    const dockTip = a.docked
-      ? (zh ? "\n▼ 已收起至底部标题栏 · 点击展开并聚焦" : "\n▼ Collapsed in bottom bar · click to expand & focus")
-      : isRowCollapsed
-        ? (zh ? "\n▼ 已收起为标题栏 · 点击展开并聚焦" : "\n▼ Collapsed to title bar · click to expand & focus")
-        : "";
     const draftTip = draft
       ? (zh
         ? `\n✎ 未发送消息 (${tabDraftCount} 个窗口待发送)\n点击跳转到该窗口并旋转高亮全部未发送窗格`
         : `\n✎ Unsent draft (${tabDraftCount} pane${tabDraftCount > 1 ? "s" : ""} in tab)\nClick to jump and highlight all unsent panes`)
       : "";
-    const tip = `${label} · ${cName} (${roleText}${grpText})\n${[f.account, f.model].filter(Boolean).join(" · ") || battleLine(ch, a.status, null, lang).text}${g.hp?.tip ? `\n${g.hp.tip}` : ""}${m ? `\n${m.tip}` : ""}${doneTip}${dockTip}${draftTip}`;
+    const tip = `${label} · ${cName} (${roleText}${grpText})\n${[f.account, f.model].filter(Boolean).join(" · ") || battleLine(ch, a.status, null, lang).text}${g.hp?.tip ? `\n${g.hp.tip}` : ""}${m ? `\n${m.tip}` : ""}${doneTip}${draftTip}`;
     const hopY = doneAlert ? completionHopOffset(this.doneFlowPhase) : 0;
     const avatarEl = doneAlert
       ? div().id(`dn-av-${a.address}`).relative().size(20).flex_none()
@@ -1476,23 +1379,8 @@ export default class UsagiParty extends View {
     const spaceAt = new Map(sp.map((s, i) => [s.id, i]));
     const focusedPaneId = fNow?.pane ?? null;
     const sharedActs = shared("usagi.activity") ?? null;
-    const rawDocked = shared("usagi.collapsedDocked");
-    const collapsedInlineMap = shared("usagi.collapsedInline");
-    const collapsedDockedSet = new Set(Array.isArray(rawDocked) ? rawDocked.map((e) => e?.terminal).filter(Boolean) : []);
-    const collapsedInlineTerms = new Set(
-      collapsedInlineMap && typeof collapsedInlineMap === "object"
-        ? Object.values(collapsedInlineMap).map((e) => e?.terminal).filter(Boolean)
-        : [],
-    );
-    const isCollapsedQuick = (a) => {
-      if (a.docked || (a.address && collapsedDockedSet.has(a.address))) return true;
-      if (!collapsedInlineMap || typeof collapsedInlineMap !== "object") return false;
-      const pid = paneOf(a)?.pane ?? a.pane;
-      return Boolean((pid && pid in collapsedInlineMap) || (a.address && collapsedInlineTerms.has(a.address)));
-    };
     const unrep = unreported(reported, sp, ps).map((a) => ({ ...a, status: this.activity[a.address]?.status ?? sharedActs?.[a.address]?.status ?? "idle" }));
-    const docked = dockedAgents(new Set([...reported, ...unrep].map((a) => a.address)), this.activity, rawDocked, liveTerms, sp, sharedActs);
-    const rawItems = [...reported, ...unrep, ...docked];
+    const rawItems = [...reported, ...unrep];
     const sRec = reconcileSettledHelp(this.settledHelp, shared("usagi.settledHelp"), rawItems);
     this.settledHelp = sRec.settled;
     for (const pruned of sRec.prunedAddrs) delete this.probedBlockedSig[pruned];
@@ -1505,7 +1393,6 @@ export default class UsagiParty extends View {
         rawStatus: a.status,
         status: effectiveAgentStatus(a.address, a.status, a.seq ?? null, this.settledHelp),
         focused: Boolean(a.focused || (focusedPaneId && a.pane === focusedPaneId)),
-        collapsed: isCollapsedQuick(a),
       }, i])
       .sort(([a, i], [b, j]) => (spaceAt.get(a.space) ?? 0) - (spaceAt.get(b.space) ?? 0) || a.tab_index - b.tab_index || i - j).map(([a]) => a);
     const orderList = reported.map((a) => a.address);
@@ -1518,7 +1405,7 @@ export default class UsagiParty extends View {
     const winActive = winNow?.active !== false && winNow?.visible !== false;
     const curFocusedTerm = fNow?.terminal
       ?? (fNow?.pane ? paneByPane.get(fNow.pane)?.terminal : null)
-      ?? list.find((a) => a.focused && !a.collapsed)?.address
+      ?? list.find((a) => a.focused)?.address
       ?? null;
     const wasReconcileReady = this.reconcileReady;
     const prevFocusBefore = this.prevFocusedAddr;
@@ -1608,7 +1495,6 @@ export default class UsagiParty extends View {
           focItem
           && !isHermes(focItem)
           && !focItem.unreported
-          && !focItem.docked
           && focItem.rawStatus === "blocked"
           && this.settledHelp[rec.focusedAddr] !== tok
           && this.probedBlockedSig[rec.focusedAddr] !== tok
@@ -1631,7 +1517,7 @@ export default class UsagiParty extends View {
         const listByAddr = new Map(list.map((a) => [a.address, a]));
         const nextDraftSig = draftAddrs.map((addr) => {
           const a = listByAddr.get(addr);
-          return `${addr}:${a?.status ?? ""}:${a?.seq ?? ""}:${a?.docked ? "d" : ""}`;
+          return `${addr}:${a?.status ?? ""}:${a?.seq ?? ""}`;
         }).join("|");
         if (this.reactiveDraftSig !== null && nextDraftSig !== this.reactiveDraftSig) {
           for (const addr of draftAddrs) reactiveTargets.push(addr);
@@ -1660,9 +1546,6 @@ export default class UsagiParty extends View {
       seenQuestions: this.seenQuestions,
       hookEffectsOff,
       hooksActive: hookEffectsOff ? null : (shared("usagi.hooks")?.active ?? null),
-      collapsedDockedSet,
-      collapsedInlineMap,
-      collapsedInlineTerms,
     };
     const chOf = (a) => character(picks[agentKey(a, list)]) ?? lead;
     const rootLayout = layout();

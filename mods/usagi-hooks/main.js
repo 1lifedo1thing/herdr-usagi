@@ -257,30 +257,13 @@ export default class UsagiHooks extends View {
     }
   }
 
-  dockedEntry(terminal) {
-    if (!terminal) return null;
-    const list = shared("usagi.collapsedDocked");
-    if (!Array.isArray(list) || !list.length) return null;
-    const entry = list.find((e) => e?.terminal === terminal);
-    if (!entry) return null;
-    const alive = terminals().some((k) => k?.address === terminal && k.state !== "exited");
-    return alive ? entry : null;
-  }
-
   isLive(terminal) {
     if (!terminal) return false;
-    return Boolean(this.dockedEntry(terminal)) || agents().some((a) => a.address === terminal) || panes().some((p) => p.terminal === terminal);
+    return agents().some((a) => a.address === terminal) || panes().some((p) => p.terminal === terminal);
   }
 
   go(terminal) {
     if (!terminal) return;
-    const docked = Boolean(this.dockedEntry(terminal));
-    const inlineMap = shared("usagi.collapsedInline");
-    const isInline = Boolean(inlineMap && typeof inlineMap === "object" && Object.values(inlineMap).some((e) => e?.terminal === terminal));
-    if ((docked || isInline) && !checking()) {
-      setShared("usagi.expandRequest", { terminal, pane: null, nonce: Date.now() });
-      return;
-    }
     if (agents().some((a) => a.address === terminal)) run("agent.focus", { terminal });
     else if (panes().some((p) => p.terminal === terminal)) run("pane.focus", { terminal });
   }
