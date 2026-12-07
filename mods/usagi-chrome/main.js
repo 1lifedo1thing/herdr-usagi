@@ -5,7 +5,9 @@ import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, settings, shared, setShared, updates, layout, appHome, home, exec, readTextFile, writeTextFile, checking, nextCommand, openOverlay } from "herdr";
 import { THEME_VERSION, SCENES, LEGACY_SCENES, DEFAULT_PROTAGONIST, protagonistOf } from "./scenes.js";
-import { SCENE_RE, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
+import { SCENE_RE, TIMEOUT, raceTimeout, isApplyLocked, retiredSceneIds, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
+
+const BG_CACHE_REV = "2";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const alpha = (c, a) => `${String(c ?? "#000000").slice(0, 7)}${a}`;
@@ -153,15 +155,26 @@ export default class UsagiChrome extends View {
     }
     this.start = start;
     this.width = null;
+    this.alive = true;
     if (checking()) return;
-    cx.timer.every(600000, (cx) => cx.notify());
+    cx.timer.every(600000, (cx) => { if (this.alive) cx.notify(); });
     if (_props?.footer || props()?.footer) return;
     this.applied = null;
     this.applying = false;
+    this.applyingUntil = 0;
+    this.applyGen = 0;
+    this.readyAt = Date.now() + 150;
+    this.bgCachePurged = false;
+    this.bgCacheMigrated = false;
     this.checkingThemeUpdate = false;
-    cx.spawn(async (cx) => this.applyScene(cx));
+    // Wait 150ms past layout-switch mount burst so host readTextFile() never collides with view teardown/setup.
+    cx.timer.after(150, (c2) => {
+      if (this.alive && !isApplyLocked(this.applying, this.applyingUntil)) {
+        c2.spawn(async (c3) => this.applyScene(c3));
+      }
+    });
     cx.timer.every(60000, (cx) => {
-      if (window()?.visible !== false && !this.applying && desiredSceneKey() !== this.applied) {
+      if (this.alive && window()?.visible !== false && !isApplyLocked(this.applying, this.applyingUntil) && desiredSceneKey() !== this.applied) {
         cx.spawn(async (cx) => this.applyScene(cx));
       }
     });
@@ -169,8 +182,16 @@ export default class UsagiChrome extends View {
     cx.timer.after(25000, (c2) => this.maybeCheckThemeUpdate(c2));
     cx.timer.every(3600000, (c2) => this.maybeCheckThemeUpdate(c2));
     cx.spawn(async (cx) => {
-      for (;;) if (String(await nextCommand()).endsWith("next-scene")) this.nextScene(cx);
+      for (;;) {
+        const cmd = await nextCommand();
+        if (!this.alive) break;
+        if (String(cmd).endsWith("next-scene")) this.nextScene(cx);
+      }
     });
+  }
+
+  close() {
+    this.alive = false;
   }
 
   maybeCheckThemeUpdate(cx) {
@@ -202,26 +223,84 @@ export default class UsagiChrome extends View {
     });
   }
 
-  async ensureBlurredFile(sc, blurPct) {
+  async readLayoutText(file, cx) {
+    const sleep = (ms) => cx.sleep(ms);
+    try {
+      const res = await raceTimeout(readTextFile(file), 1500, sleep);
+      if (res !== TIMEOUT && typeof res === "string") return res;
+    } catch {}
+    try {
+      const res = await raceTimeout(fs.readFile(file, "utf8"), 1500, sleep);
+      if (res !== TIMEOUT && typeof res === "string") return res;
+    } catch {}
+    return null;
+  }
+
+  needsBgCacheMigration() {
+    try { return localStorage.getItem("usagi.bgCacheRev") !== BG_CACHE_REV; } catch { return false; }
+  }
+
+  async purgeStaleBlurOnce(cx) {
+    if (this.bgCachePurged) return;
+    this.bgCachePurged = true;
+    if (!this.needsBgCacheMigration()) {
+      this.bgCacheMigrated = true;
+      return;
+    }
+    const sleep = (ms) => cx.sleep(ms);
+    const blurDir = `${appHome()}/backgrounds/.usagi-blur`;
+    try {
+      const entries = await raceTimeout(fs.readdir(blurDir), 1500, sleep);
+      if (Array.isArray(entries)) {
+        for (const name of entries) {
+          if (typeof name === "string" && name.endsWith(".png")) {
+            await raceTimeout(fs.unlink(`${blurDir}/${name}`), 1000, sleep).catch(() => {});
+          }
+        }
+      }
+    } catch {}
+  }
+
+  async pruneRetiredBgsOnce(cx) {
+    if (this.bgCacheMigrated) return;
+    this.bgCacheMigrated = true;
+    if (!this.needsBgCacheMigration()) return;
+    const sleep = (ms) => cx.sleep(ms);
+    for (const oldId of retiredSceneIds(LEGACY_SCENES, SCENES)) {
+      const p = `${appHome()}/backgrounds/usagi-pixel-${oldId}.png`;
+      try {
+        const exists = await raceTimeout(fs.exists(p), 1000, sleep);
+        if (exists === true) await raceTimeout(fs.unlink(p), 1000, sleep).catch(() => {});
+      } catch {}
+    }
+    try { localStorage.setItem("usagi.bgCacheRev", BG_CACHE_REV); } catch {}
+  }
+
+  async ensureBlurredFile(sc, blurPct, cx) {
     if (blurPct <= 0) return 0;
+    const sleep = (ms) => cx.sleep(ms);
     const dst = `${appHome()}/${scenePath(sc, blurPct)}`;
     try {
-      if (await fs.exists(dst)) return blurPct;
+      if ((await raceTimeout(fs.exists(dst), 1500, sleep)) === true) return blurPct;
     } catch {}
     const src = `${appHome()}/${crispScenePath(sc)}`;
     const script = `${appHome()}/mods/usagi-chrome/blur.py`;
     try {
-      const res = await exec(PY(), [script, src, dst, String(blurPct)], { timeout: 15000 });
-      if (res.code === 0 && await fs.exists(dst)) return blurPct;
+      const res = await raceTimeout(exec(PY(), [script, src, dst, String(blurPct)], { timeout: 15000 }), 16500, sleep);
+      if (res !== TIMEOUT && res?.code === 0 && (await raceTimeout(fs.exists(dst), 1500, sleep)) === true) return blurPct;
     } catch {}
     return 0;
   }
 
   async applyScene(cx) {
-    if (this.applying) return;
+    if (!this.alive || isApplyLocked(this.applying, this.applyingUntil)) return;
+    const gen = ++this.applyGen;
+    const sleep = (ms) => cx.sleep(ms);
     this.applying = true;
+    this.applyingUntil = Date.now() + 6000;
     try {
-      while (true) {
+      for (let iter = 0; iter < 8; iter++) {
+        if (!this.alive || this.applyGen !== gen) break;
         const sc = SCENES[sceneIndex()];
         const blur = bgBlurMode();
         const normalFont = normalFontEnabled();
@@ -229,26 +308,40 @@ export default class UsagiChrome extends View {
         if (this.applied === key) break;
         const name = shared("layout");
         if (!name) break;
-        const effectiveBlur = await this.ensureBlurredFile(sc, blur);
+        this.applyingUntil = Date.now() + (blur > 0 ? 20000 : 6000);
+        if (!this.bgCachePurged) await this.purgeStaleBlurOnce(cx);
+        const effectiveBlur = await this.ensureBlurredFile(sc, blur, cx);
+        if (!this.alive || this.applyGen !== gen) break;
         // If user dragged the slider or toggled font while blur.py was running, jump straight to the latest target.
         if (desiredSceneKey() !== key) continue;
         const file = `${appHome()}/layouts/${name}.json`;
-        const text = await readTextFile(file);
+        const text = await this.readLayoutText(file, cx);
+        if (!this.alive || this.applyGen !== gen) break;
         if (text && SCENE_RE.test(text)) {
           const next = paintLayout(text, sc, SCENES, effectiveBlur, normalFont, platform());
-          if (next !== text) await writeTextFile(file, next, text);
+          if (next !== text) {
+            const wr = await raceTimeout(writeTextFile(file, next, text), 2500, sleep);
+            if (wr === TIMEOUT) break;
+          }
           this.applied = key;
           if (shared("usagi.scene") !== sc.id) setShared("usagi.scene", sc.id);
+          if (!this.bgCacheMigrated) await this.pruneRetiredBgsOnce(cx);
           cx.notify();
         } else {
           break;
         }
       }
     } catch {}
-    this.applying = false;
+    finally {
+      if (this.applyGen === gen) {
+        this.applying = false;
+        this.applyingUntil = 0;
+      }
+    }
   }
 
   nextScene(cx) {
+    this.readyAt = 0;
     setShared("usagi.scene.offset", (Number(shared("usagi.scene.offset")) || 0) + 1);
     cx.spawn(async (cx) => this.applyScene(cx));
   }
@@ -272,7 +365,7 @@ export default class UsagiChrome extends View {
     const macos = platform() === "macos";
     const prefs = readUsagiPrefsObj();
     const nf = Boolean(prefs?.normalFont);
-    if (!checking() && !props()?.footer && !this.applying && desiredSceneKey(prefs) !== this.applied) {
+    if (!checking() && !props()?.footer && Date.now() >= (this.readyAt ?? 0) && !isApplyLocked(this.applying, this.applyingUntil) && desiredSceneKey(prefs) !== this.applied) {
       cx.spawn(async (cx) => this.applyScene(cx));
     }
     if (!checking() && !collapsed && wasCollapsedByToggle() && !props()?.footer) {

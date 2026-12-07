@@ -2,8 +2,25 @@
 import { BG_BLUR_RANGE } from "./scenes.js";
 
 export const BLUR_RANGE = BG_BLUR_RANGE;
+export const TIMEOUT = Symbol("timeout");
 const LEGACY_BLUR_PCT = Object.freeze({ off: 0, soft: 35, strong: 80 });
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function raceTimeout(promise, ms, sleepFn) {
+  return Promise.race([
+    Promise.resolve(promise),
+    Promise.resolve(sleepFn(ms)).then(() => TIMEOUT),
+  ]);
+}
+
+export function isApplyLocked(applying, applyingUntil, now = Date.now()) {
+  return Boolean(applying && now < applyingUntil);
+}
+
+export function retiredSceneIds(legacyScenes, scenes) {
+  const active = new Set((scenes ?? []).map((s) => s.id));
+  return Object.keys(legacyScenes ?? {}).filter((id) => !active.has(id));
+}
 
 // Matches crisp 2560x1440 PNGs, dynamic on-demand blurred cache PNGs under backgrounds/.usagi-blur/,
 // and any legacy backgrounds/blur/*-soft|strong.jpg so toggling blur or stepping scenes never locks out updates.

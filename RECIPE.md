@@ -10,7 +10,7 @@ Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`, Apache
 
 - `layouts/usagi-pixel.json` & `layouts/usagi-pixel.png`
 - `themes/usagi-pixel.json`
-- `backgrounds/usagi-pixel-{starry-meadow,rou-ramen,pudding-hill,pajama-stage,magical-forest,festival-fireworks,starlight-onsen,omurice-dawn,hachiware-cave,yoroi-bureau,furuhonya-stall,rice-fountain,siren-cove}.png`
+- `backgrounds/usagi-pixel-{starry-meadow,autumn-camp,pudding-hill,pajama-stage,magical-forest,festival-fireworks,starlight-onsen,sakura-parade,hachiware-cave,yoroi-bureau,furuhonya-stall,grand-banquet,siren-cove}.png`
 - **14 Usagi core mods** (independent `usagi-*` namespace — never conflicts with `pixel-*` / `frieren-pixel`):
   - `mods/usagi-chrome` (brand header, day counter, 13-scene hourly rotator + on-demand 0%–100% background blur engine `blur.py`, Galmuri fonts, pixel UI icons, 21 pixel agent logos including official `pi` & `opencode` pixel marks)
   - `mods/usagi-spaces` (compact `SPACES` panel with pixel-house header, landmark tiles, git status, and dynamic 1-space compact height)

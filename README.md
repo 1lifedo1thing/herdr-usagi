@@ -15,7 +15,7 @@ A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macO
 - **18 native-HD (`H=64`) canonical Chiikawa & Usagi squad members** (16 distinct canonical characters across 4 worldbuilding groups + 2 classic Usagi variants at slots #17–18, with selectable protagonist defaulting to **Chiikawa** — e.g. **Hachiware** shown above), each with 10+ animated motions, custom portraits, Chinese/Japanese/English tab-name aliases, and a unique signature special move.
 - **USAGE CHRONICLE — Multi-Agent Local Usage & Trend Analytics (`usagi-usage-drawer`)**: click the top-right bar-chart icon in the tab bar to open a non-squeezing right-edge floating analytics drawer covering local usage across Claude Code, Codex, Antigravity, OpenCode, Pi, Gemini, Kimi, and Copilot — complete with `Today / 24h / 7d / 14d / 30d / All` ranges, per-app & Provider/Model filters, **Total Cost / Requests / Real Total Tokens / Cache Hit Rate** Hero KPIs (click any KPI card to switch the plotted metric, and toggle `▾` for the 4-column **Fresh Input / Output / Cache Write / Cache Read** breakdown), header **Area / Bar** trend charts for `24h–30d`, a **53-week interactive activity heatmap** on `All` (click any day for 24h hourly drilldown), and tabbed **Request Logs / Providers / Models** tables.
 - **Refreshed `SPACES` & Smart `SQUAD` Sidebar**:
-  - Compact `SPACES` panel with pixel-house header, 8 Chiikawa landmark tiles, live git uncommitted status, and dynamic 1-space compact height.
+  - Compact `SPACES` panel with pixel-house header, 20 Chiikawa landmark tiles, live git uncommitted status, and dynamic 1-space compact height.
   - Adaptive `SQUAD` list showing animated native-HD cards for active/blocked/hooked/asking agents and sleek single-line rows for resting pals.
   - **Unsent Draft Detection & Multi-Pane Highlight (`×N` Usagi badge & inline `Draft` chip)**: automatically detects typed-but-unsent messages in agent prompt boxes across Antigravity, Claude Code, Codex, OpenCode, Pi, Gemini, Kimi, and Copilot; click the header `×N` badge or row to jump straight to that space/tab and flash a rotating border on all unsent panes.
   - **Completed-Task & Question Alerts (`★ Done` / `? Asks you`)**: background or unfocused agents that finish work or ask a follow-up question highlight with a flowing emerald `★ Done` row (plus header `★ N done` jump pill) or `? Asks you` card, and clear immediately once you view that pane (never hanging sticky badges on the open pane you are already watching).
@@ -151,17 +151,17 @@ Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **
 ![Pixel scenes and dynamic palettes](docs/scenes.gif)
 
 1. **Starry Weeding Meadow** (`starry-meadow`) — Pink Chimera
-2. **Ramen Rou Lantern Alley** (`rou-ramen`) — Prison Goblin
+2. **Golden Maple Autumn Camp** (`autumn-camp`) — Prison Goblin
 3. **Giant Pudding Twilight** (`pudding-hill`) — Giant Beetle
 4. **Pajama Party Night Stage** (`pajama-stage`) — Mushroom Fiend
 5. **Magical Starlight Forest** (`magical-forest`) — Doll Witch
 6. **Yaha Fireworks Festival** (`festival-fireworks`) — Dekatsuyo
 7. **Kurimanju Starlight Onsen** (`starlight-onsen`) — Island Siren
-8. **Giant Omurice Dawn Meadow** (`omurice-dawn`) — Mimic Pudding
+8. **Sakura Moonlit Parade** (`sakura-parade`) — Mimic Pudding
 9. **Hachiware's Starry Cave** (`hachiware-cave`) — Starlight cobalt & Hachiware sky-blue — Dekatsuyo
 10. **Yoroi Labor & Quest Plaza** (`yoroi-bureau`) — Twilight indigo, warm lantern gold & mint — Pink Chimera
 11. **Furuhonya's Moonlit Bookshop** (`furuhonya-stall`) — Plum velvet night & crab-blossom rose — Doll Witch
-12. **Infinite White Rice Spring** (`rice-fountain`) — Jade starlight spring, warm butter cream & terracotta — Mimic Pudding
+12. **Starlit Garden Banquet** (`grand-banquet`) — Emerald garden twilight, warm starlight gold & blossom pink — Mimic Pudding
 13. **Siren Island Moonlit Cove** (`siren-cove`) — Deep sapphire cove, seafoam aqua & shell coral — Island Siren
 *(Wave 3 Boss across all scenes: **Anoko**)*
 

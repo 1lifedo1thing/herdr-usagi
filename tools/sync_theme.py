@@ -31,6 +31,20 @@ def one_line_obj(d):
     return "{ " + ", ".join(f'{js_str(k)}: {js_str(v)}' for k, v in d.items()) + " }"
 
 
+def collect_legacy_scenes(man):
+    out = {}
+    for sc in man["scenes"]:
+        ids = []
+        if sc.get("legacyId"):
+            ids.append(sc["legacyId"])
+        for extra in sc.get("legacyIds") or []:
+            if extra not in ids:
+                ids.append(extra)
+        for old_id in ids:
+            out[old_id] = sc["id"]
+    return out
+
+
 def render_chrome_scenes(man, pals):
     rows = []
     for sc in man["scenes"]:
@@ -42,7 +56,7 @@ def render_chrome_scenes(man, pals):
             f'    colors: {one_line_obj(p["colors"])},\n'
             f'  }},'
         )
-    legacy_scenes = {sc["legacyId"]: sc["id"] for sc in man["scenes"] if sc.get("legacyId")}
+    legacy_scenes = collect_legacy_scenes(man)
     default_lead = man["prefsSchema"]["defaults"]["protagonist"]
     leads = {
         c["id"]: {
@@ -104,7 +118,7 @@ def render_manifest_data(man):
     melee = {c["id"]: c["melee"] for c in man["characters"] if c.get("melee")}
     scene_ids = [sc["id"] for sc in man["scenes"]]
     water_scenes = [sc["id"] for sc in man["scenes"] if sc.get("water")]
-    legacy_scenes = {sc["legacyId"]: sc["id"] for sc in man["scenes"] if sc.get("legacyId")}
+    legacy_scenes = collect_legacy_scenes(man)
     legacy_chars = man.get("legacyCharacters", {})
     default_lead = man["prefsSchema"]["defaults"]["protagonist"]
     return (
@@ -142,15 +156,25 @@ def render_help_party(man, party_lib):
     ]
     legacy_chars = man.get("legacyCharacters", {})
     default_lead = man["prefsSchema"]["defaults"]["protagonist"]
+    scene_ids = [sc["id"] for sc in man["scenes"]]
+    legacy_scenes = collect_legacy_scenes(man)
     return (
         HEADER
         + f"export const DEFAULT_PROTAGONIST = {js_str(default_lead)};\n"
         + f"export const ROSTER = Object.freeze({json.dumps(roster, ensure_ascii=False, indent=2)});\n"
         + f"export const LEGACY_CHARACTERS = Object.freeze({json.dumps(legacy_chars, ensure_ascii=False)});\n"
+        + f"export const SCENE_IDS = Object.freeze({json.dumps(scene_ids, ensure_ascii=False)});\n"
+        + f"export const LEGACY_SCENES = Object.freeze({json.dumps(legacy_scenes, ensure_ascii=False)});\n"
         + "const BY_ID = new Map(ROSTER.map((c) => [c.id, c]));\n"
         + "export const character = (id) => BY_ID.get(LEGACY_CHARACTERS[id] ?? id) ?? null;\n"
         + "export const protagonistOf = (id) => character(id) ?? character(DEFAULT_PROTAGONIST) ?? ROSTER[0];\n"
         + "export const facePath = (c) => (c ? `mods/usagi-party/faces/${c.id}.png` : null);\n"
+        + "export function backdrop(scene, solo = true) {\n"
+        + "  const id = LEGACY_SCENES[scene] ?? scene;\n"
+        + "  return SCENE_IDS.includes(id)\n"
+        + '    ? `mods/usagi-party/backdrops/${id}-${solo ? "solo" : "stage"}.png`\n'
+        + '    : `mods/usagi-party/backdrop-${solo ? "solo" : "stage"}.png`;\n'
+        + "}\n"
         + 'export const isAgentPane = (q) => /claude|codex/i.test(`${q?.app ?? ""} ${q?.program?.key ?? ""}`);\n'
         + "export function agentKey(a, agents) {\n"
         + "  const first = (agents ?? []).find((x) => x.tab === a.tab);\n"
@@ -207,7 +231,7 @@ def render_prefs_schema(man, pals):
         }
         for sc in man["scenes"]
     ]
-    legacy_scenes = {sc["legacyId"]: sc["id"] for sc in man["scenes"] if sc.get("legacyId")}
+    legacy_scenes = collect_legacy_scenes(man)
     groups = [
         {
             "id": g["id"],

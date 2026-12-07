@@ -10,13 +10,24 @@
 
 ---
 
-## [1.2.1] - 2026-12-07
+## [1.2.1] - 2026-12-08
 
-彻底解决在 `usagi-pixel` 主题下启动或输入 **Pi**、**oh-my-pi**、**OpenCode** 等全屏 Alt-Screen TUI Agent 时出现的 12～20 秒按键卡顿与自动滚屏抢占问题。
+彻底解决全屏 Alt-Screen TUI Agent（**Pi**、**oh-my-pi**、**OpenCode**）的 12～20 秒输入卡顿与滚屏抢占问题，修复切换 Herdr 布局后主题场景切换锁死 Bug，全面升级 **13 套像素主题场景**并扩充 **20 款 `SPACES` 地标头像**，同时完善面向 `v1.2.0` 老用户的无感热更新缓存清理与旧场景迁移机制。
+
+### 新增（Added）
+
+- **12 款全新 `SPACES` 像素地标头像（`usagi-spaces`，8 → 20 款）**：新增 `cave`（小八洞穴）、`bookshop`（古本屋书摊）、`omurice`（巨型蛋包饭）、`rice`（无限白米泉）、`fireworks`（烟火祭河岸）、`cove`（人鱼星海湾）、`pouch`（铠甲手工铺）、`bureau`（讨伐任务板）、`reward`（报酬兑换屋）、`greenhouse`（星光花房）、`camp`（金秋营火）、`sakura`（樱花月桥），与原有 8 款地标及世界地图共组成 21 张 `64×64` 图标，配齐中英双语名称与自动化一致性校验。
+
+### 变更（Changed）
+
+- **13 套像素主题背景全面升级（`backgrounds/`、`usagi-party`、`usagi-pane`、`usagi-chrome`）**：9 套保留场景全部替换为 96 色像素管线压制新图，另 4 套接入高完成度新图（`pudding-hill` 原地升级；`rou-ramen` → **金秋枫叶全员露营祭** `autumn-camp`、`omurice-dawn` → **樱花月夜灯会大巡游** `sakura-parade`、`rice-fountain` → **全员星光花园茶会** `grand-banquet`），同步重建全部 13 张底部舞台条与 26 张小队卡片背景，并完整保留 `rou-ramen`、`omurice-dawn`、`rice-fountain` 与 `amber-cafe` 的 `LEGACY_SCENES` 无缝迁移。
 
 ### 修复（Fixed）
 
 - **全屏 TUI Agent（如 `pi`）启动后输入卡顿 12～20 秒与滚屏抢占（`usagi-party`, `usagi-help`）**：在 `herdr-core` 中，`hc read --lines N`（`N > 0`）表示“除当前屏幕外额外向上翻页抓取 N 行历史滚屏”，对处于 `idle` 状态的全屏 Alt-Screen 应用会向终端自动发送模拟上滚与恢复视图输入，与 `pi` 产生长达 12～20 秒的输入抢占。现将 `UsagiParty` 的 2.5s 焦点草稿探测与 3.5s 后台状态轮询统一改为默认 `--lines 0`（仅读取当前可见屏幕，单次耗时 `5~9ms`，零滚屏注入，未发送草稿检测、待确认提示识别与战斗动作分类均保持完整）；同时 `UsagiHelp`（`Ctrl+Shift+H`）仅在目标处于 `working` / `blocked` / `error`（`herdr-core` 保证不发送滚屏输入）时请求 `--lines 160` 上下文，在 `idle` / `done` 终端下只读当前可见屏幕——实测在已打开终端内启动 `pi` 至可交互耗时由 `~3.1s` 降至 `~0.86s`，启动后立即打字回显由 `~20.4s` 恢复为即时响应。
+- **切换 Herdr 布局后点击左上角无法切主题的锁死问题（`usagi-chrome`）**：此前切回 `usagi-pixel` 布局时，`init()` 在挂载第 0ms 立刻发起的 `readTextFile()` 会偶发永久悬空，导致裸布尔锁 `this.applying` 永久停留在 `true`，阻塞左上角切场景、乌萨奇设置里的场景/字体/模糊切换以及每小时自动轮换。现将挂载初始同步延后 `150ms` 避开挂载高峰，为 `readTextFile` / `writeTextFile` / 模糊 I/O 加上 `raceTimeout` 超时保护与 `fs.readFile` 兜底，在 `close()` 中清理生命周期状态，并改用带超时自愈与 `try...finally` 保护的代次锁（`applyGen` + TTL 截止时间）。
+- **老版本 `v1.2.0` → `v1.2.1` 无感热更新与旧缓存清理（`usagi-settings/updater.py`、`usagi-chrome`、`usagi-help`）**：`updater.py` 现会自动清理已退休的 `usagi-pixel-*.png` 背景（不碰 `frieren-pixel-*` 或其他主题图）、在背景更新时清空 `backgrounds/.usagi-blur/` 过期模糊缓存、通过 `LEGACY_SCENES` 自动修正布局文件中指向旧场景或已清空缓存的路径、将 `mods/usagi-spaces/places.json` 加入用户数据白名单，并在仅子模块变动时触发 `main.js` 写事件确保热重载；同时 `usagi-chrome` 内置一次性升级缓存迁移（`usagi.bgCacheRev`），确保经旧版 `v1.2.0` 热更新脚本升级的用户也能自动清空过期模糊图与退休背景；`usagi-help` 弹窗底图也已接入 `LEGACY_SCENES` 映射。
+- **舞台条切片脚本依赖解耦（`tools/art/stage_art.py`、`tools/art/anim.py`）**：将 `colrfont`（`fontTools`）改为仅在字体构建函数内延迟导入，并新增 `--strips-only` 参数，仅重切舞台条时不再依赖 `fontTools`。
 
 ---
 

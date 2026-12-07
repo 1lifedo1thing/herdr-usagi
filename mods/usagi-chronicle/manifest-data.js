@@ -352,6 +352,6 @@ export const ROSTER = Object.freeze([
 ]);
 export const LEGACY_CHARACTERS = Object.freeze({"yoroi": "yoroi-pochette"});
 export const MELEE = Object.freeze({"chiikawa": "pink sasumata", "hachiware": "blue sasumata", "rakko": "hunter sword", "shisa": "ramen ladle", "chiikabu": "tiny horn", "ode": "giant fist", "yoroi-pochette": "craft shears", "yoroi-ramen": "ramen strainer"});
-export const SCENE_IDS = Object.freeze(["starry-meadow", "rou-ramen", "pudding-hill", "pajama-stage", "magical-forest", "festival-fireworks", "starlight-onsen", "omurice-dawn", "hachiware-cave", "yoroi-bureau", "furuhonya-stall", "rice-fountain", "siren-cove"]);
-export const WATER_SCENES = Object.freeze(["starry-meadow", "starlight-onsen", "omurice-dawn", "rice-fountain", "siren-cove"]);
-export const LEGACY_SCENES = Object.freeze({"nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "amber-cafe": "rice-fountain", "sakura-mist": "siren-cove"});
+export const SCENE_IDS = Object.freeze(["starry-meadow", "autumn-camp", "pudding-hill", "pajama-stage", "magical-forest", "festival-fireworks", "starlight-onsen", "sakura-parade", "hachiware-cave", "yoroi-bureau", "furuhonya-stall", "grand-banquet", "siren-cove"]);
+export const WATER_SCENES = Object.freeze(["starry-meadow", "starlight-onsen", "sakura-parade", "siren-cove"]);
+export const LEGACY_SCENES = Object.freeze({"rou-ramen": "autumn-camp", "omurice-dawn": "sakura-parade", "nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "rice-fountain": "grand-banquet", "amber-cafe": "grand-banquet", "sakura-mist": "siren-cove"});

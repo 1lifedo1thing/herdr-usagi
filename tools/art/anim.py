@@ -12,7 +12,6 @@ from PIL import Image
 from multiprocessing import Pool
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import colrfont
 from manifest_loader import load_manifest
 
 _MAN = load_manifest()
@@ -649,6 +648,7 @@ def build_one(args):
             d.setdefault(lut[key], set()).add((int(x), int(y)))
         return d
 
+    import colrfont
     path = f'{fonts_dir}/UsagiDot{FONT_VERSION}-{name}.ttf'
     build_font(path, FAMILY[name], [(cp, w, cells(f)) for cp, w, f in glyphs], [tuple(int(v) for v in c) for c in pal], grid_h=CH)
     colrfont.mac_layers(path)
@@ -665,6 +665,7 @@ def build_one(args):
 
 
 def build_font(path, family, glyph_frames, palette, grid_h=CH):
+    import colrfont
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.ttGlyphPen import TTGlyphPen
     from fontTools.colorLib.builder import buildCOLR, buildCPAL

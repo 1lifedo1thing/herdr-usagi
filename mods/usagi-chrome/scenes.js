@@ -8,9 +8,9 @@ export const SCENES = [
     colors: { "background": "#0d142ec4", "foreground": "#f8f1d8", "muted": "#dccfa2", "dim": "#a5a8ce", "accent": "#ffe066", "accent_foreground": "#161e3a", "selection": "#3e4786", "selected": "#ffe0662e", "working": "#8ec5ff", "idle": "#8b95b9", "chrome": "#152049f0", "surface": "#1e2b5ee6", "popover": "#18234dfa", "raised": "#2c3a7a", "hover": "#fff6d41c", "border": "#7c88c4", "input": "#404f92", "ring": "#ffe066", "ansi0": "#0d142e", "ansi8": "#717aa5" },
   },
   {
-    id: "rou-ramen", name: "Ramen Rou Lantern Alley", zh: "郎拉面灯笼巷",
-    layout: { "frame": "#fae5c6", "paneBorder": "#fae5c6a8", "focus": "#ffbe55", "headTop": "#6e4130f2", "headBottom": "#3d2317f2", "bodyTop": "#663a2af0", "bodyBottom": "#371f14f0" },
-    colors: { "background": "#2a1811c4", "foreground": "#faecd6", "muted": "#e1c59d", "dim": "#c9b7aa", "accent": "#ffbe55", "accent_foreground": "#36221a", "selection": "#7d5b47", "selected": "#ffbe552e", "working": "#86e0c8", "idle": "#b49a90", "chrome": "#43271bf0", "surface": "#563426e6", "popover": "#472a1efa", "raised": "#704836", "hover": "#ffeed41c", "border": "#bb9785", "input": "#885e4a", "ring": "#ffbe55", "ansi0": "#2a1811", "ansi8": "#9f8477" },
+    id: "autumn-camp", name: "Golden Maple Autumn Camp", zh: "金秋枫叶全员露营祭",
+    layout: { "frame": "#fff0d2", "paneBorder": "#fff0d2a8", "focus": "#ffd45e", "headTop": "#70522ef2", "headBottom": "#3f2d15f2", "bodyTop": "#694b27f0", "bodyBottom": "#382913f0" },
+    colors: { "background": "#2b1f10c4", "foreground": "#feefd2", "muted": "#e7cc97", "dim": "#cac0a9", "accent": "#ffd45e", "accent_foreground": "#372919", "selection": "#806a44", "selected": "#ffd45e2e", "working": "#7ce8e0", "idle": "#b5a48f", "chrome": "#44321af0", "surface": "#594123e6", "popover": "#48351dfa", "raised": "#735833", "hover": "#fff1d41c", "border": "#bea682", "input": "#8a6f48", "ring": "#ffd45e", "ansi0": "#2b1f10", "ansi8": "#a08f76" },
   },
   {
     id: "pudding-hill", name: "Giant Pudding Twilight", zh: "巨型布丁黄昏",
@@ -38,9 +38,9 @@ export const SCENES = [
     colors: { "background": "#0f232cc4", "foreground": "#dbedf5", "muted": "#a7c8d7", "dim": "#a8bccb", "accent": "#ffd478", "accent_foreground": "#182f38", "selection": "#436a81", "selected": "#ffd4782e", "working": "#8ce8f0", "idle": "#8eabb6", "chrome": "#183846f0", "surface": "#224a5ae6", "popover": "#1b3c4afa", "raised": "#315f75", "hover": "#d4f2ff1c", "border": "#81aabf", "input": "#46758c", "ring": "#ffd478", "ansi0": "#0f232c", "ansi8": "#7493a2" },
   },
   {
-    id: "omurice-dawn", name: "Giant Omurice Dawn Meadow", zh: "巨型蛋包饭晨曦",
-    layout: { "frame": "#fce8dc", "paneBorder": "#fce8dca8", "focus": "#ffd86a", "headTop": "#6b334bf2", "headBottom": "#3b1926f2", "bodyTop": "#632d44f0", "bodyBottom": "#351622f0" },
-    colors: { "background": "#29121bc4", "foreground": "#fae3d6", "muted": "#e1b79d", "dim": "#c7acb3", "accent": "#ffd86a", "accent_foreground": "#341c26", "selection": "#7b495a", "selected": "#ffd86a2e", "working": "#96c4ff", "idle": "#b2929f", "chrome": "#411d2cf0", "surface": "#54283ae6", "popover": "#45202ffa", "raised": "#6e384d", "hover": "#ffe4d41c", "border": "#b98799", "input": "#854d62", "ring": "#ffd86a", "ansi0": "#29121b", "ansi8": "#9d7986" },
+    id: "sakura-parade", name: "Sakura Moonlit Parade", zh: "樱花月夜灯会大巡游",
+    layout: { "frame": "#fde8ec", "paneBorder": "#fde8eca8", "focus": "#ffbe7a", "headTop": "#6e303ef2", "headBottom": "#3d171ef2", "bodyTop": "#662a38f0", "bodyBottom": "#37141bf0" },
+    colors: { "background": "#2a1116c4", "foreground": "#fad6dd", "muted": "#e19daa", "dim": "#c9aaac", "accent": "#ffbe7a", "accent_foreground": "#361a20", "selection": "#7d474e", "selected": "#ffbe7a2e", "working": "#96c8ff", "idle": "#b49098", "chrome": "#431b23f0", "surface": "#562630e6", "popover": "#471e27fa", "raised": "#703640", "hover": "#ffd4dc1c", "border": "#bb858e", "input": "#884a55", "ring": "#ffbe7a", "ansi0": "#2a1116", "ansi8": "#9f777e" },
   },
   {
     id: "hachiware-cave", name: "Hachiware's Starry Cave", zh: "小八的星空洞穴之家",
@@ -58,9 +58,9 @@ export const SCENES = [
     colors: { "background": "#291220c4", "foreground": "#f9d7e5", "muted": "#df9fba", "dim": "#c8abb9", "accent": "#ff94b8", "accent_foreground": "#351b2b", "selection": "#7c4863", "selected": "#ff94b82e", "working": "#ffe49e", "idle": "#b391a6", "chrome": "#421c33f0", "surface": "#552743e6", "popover": "#452036fa", "raised": "#6f3758", "hover": "#ffd4e61c", "border": "#ba86a3", "input": "#864c6d", "ring": "#ff94b8", "ansi0": "#291220", "ansi8": "#9e788e" },
   },
   {
-    id: "rice-fountain", name: "Infinite White Rice Spring", zh: "无限白米涌泉广场",
-    layout: { "frame": "#eef6e0", "paneBorder": "#eef6e0a8", "focus": "#ffe68a", "headTop": "#2f6f61f2", "headBottom": "#163e36f2", "bodyTop": "#286859f0", "bodyBottom": "#133831f0" },
-    colors: { "background": "#102b25c4", "foreground": "#ebf4dc", "muted": "#c5d5a9", "dim": "#a9cac8", "accent": "#ffe68a", "accent_foreground": "#1a3630", "selection": "#457f77", "selected": "#ffe68a2e", "working": "#ff9e74", "idle": "#8fb5ac", "chrome": "#1a443bf0", "surface": "#24584de6", "popover": "#1d483ffa", "raised": "#347267", "hover": "#efffd41c", "border": "#83bdb3", "input": "#49897e", "ring": "#ffe68a", "ansi0": "#102b25", "ansi8": "#76a099" },
+    id: "grand-banquet", name: "Starlit Garden Banquet", zh: "全员星光花园茶会",
+    layout: { "frame": "#ebf7de", "paneBorder": "#ebf7dea8", "focus": "#ffe17d", "headTop": "#2f6f47f2", "headBottom": "#163e26f2", "bodyTop": "#286840f0", "bodyBottom": "#133822f0" },
+    colors: { "background": "#102b1bc4", "foreground": "#e9f5db", "muted": "#c0d7a7", "dim": "#a9cabb", "accent": "#ffe17d", "accent_foreground": "#1a3625", "selection": "#457f60", "selected": "#ffe17d2e", "working": "#ff9ec4", "idle": "#8fb59d", "chrome": "#1a442bf0", "surface": "#245839e6", "popover": "#1d482efa", "raised": "#34724e", "hover": "#eaffd41c", "border": "#83bd9c", "input": "#498964", "ring": "#ffe17d", "ansi0": "#102b1b", "ansi8": "#76a088" },
   },
   {
     id: "siren-cove", name: "Siren Island Moonlit Cove", zh: "人鱼岛星海港湾",
@@ -68,7 +68,7 @@ export const SCENES = [
     colors: { "background": "#0f222cc4", "foreground": "#daf3f6", "muted": "#a5d4d9", "dim": "#a7b9cc", "accent": "#7ef0dc", "accent_foreground": "#182d38", "selection": "#426682", "selected": "#7ef0dc2e", "working": "#ffb0cc", "idle": "#8da8b7", "chrome": "#183546f0", "surface": "#21465be6", "popover": "#1b394afa", "raised": "#315b75", "hover": "#d4faff1c", "border": "#80a6c0", "input": "#45718d", "ring": "#7ef0dc", "ansi0": "#0f222c", "ansi8": "#7490a2" },
   },
 ];
-export const LEGACY_SCENES = Object.freeze({"nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "amber-cafe": "rice-fountain", "sakura-mist": "siren-cove"});
+export const LEGACY_SCENES = Object.freeze({"rou-ramen": "autumn-camp", "omurice-dawn": "sakura-parade", "nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "rice-fountain": "grand-banquet", "amber-cafe": "grand-banquet", "sakura-mist": "siren-cove"});
 export const BG_BLUR_RANGE = Object.freeze({"min": 0, "max": 100, "step": 5});
 export const DEFAULT_PROTAGONIST = "chiikawa";
 export const PROTAGONISTS = Object.freeze({

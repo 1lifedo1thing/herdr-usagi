@@ -36,6 +36,18 @@ const PLACES = {
   house: "Chiikawa House",
   market: "Yoroi Market",
   onsen: "Kurimanju Onsen",
+  cave: "Hachiware Cave",
+  bookshop: "Furuhonya Books",
+  omurice: "Giant Omurice",
+  rice: "White Rice Spring",
+  fireworks: "Fireworks Pier",
+  cove: "Siren Cove",
+  pouch: "Pochette Stall",
+  bureau: "Quest Notice",
+  reward: "Reward Booth",
+  greenhouse: "Starlit Glasshouse",
+  camp: "Autumn Campfire",
+  sakura: "Sakura Moon Bridge",
   map: "Chiikawa World Map",
 };
 const PLACES_ZH = {
@@ -47,10 +59,26 @@ const PLACES_ZH = {
   house: "吉伊小屋",
   market: "铠甲集市",
   onsen: "栗子温泉",
+  cave: "小八洞穴",
+  bookshop: "古本屋书摊",
+  omurice: "巨型蛋包饭",
+  rice: "无限白米泉",
+  fireworks: "烟火祭河岸",
+  cove: "人鱼星海湾",
+  pouch: "铠甲手工铺",
+  bureau: "讨伐任务板",
+  reward: "报酬兑换屋",
+  greenhouse: "星光花房",
+  camp: "金秋营火",
+  sakura: "樱花月桥",
   map: "吉伊世界地图",
 };
 const placeLabel = (id, zh) => (zh ? (PLACES_ZH[id] ?? PLACES[id] ?? id) : (PLACES[id] ?? id));
-const PLACE_IDS = ["meadow", "ramen", "pudding", "stage", "forest", "house", "market", "onsen"];
+const PLACE_IDS = [
+  "meadow", "ramen", "pudding", "stage", "forest", "house", "market", "onsen",
+  "cave", "bookshop", "omurice", "rice", "fireworks", "cove", "pouch", "bureau",
+  "reward", "greenhouse", "camp", "sakura",
+];
 const PLACES_FILE = `${appHome()}/mods/usagi-spaces/places.json`;
 const allName = () => shared("sessions.spaces")?.all ?? null;
 const placeOf = (name, places, everyName = allName()) => (name === everyName ? "map"

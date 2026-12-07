@@ -84,7 +84,7 @@ test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') 
   assert.equal(normalizeProtagonist("yoroi"), "yoroi-pochette");
   assert.equal(normalizeProtagonist("invalid-char"), "chiikawa");
   assert.deepEqual(
-    normalizePrefs({ lang: "zh-CN", protagonist: "hachiware", historyMenu: false, hookEffects: "no", hooksTab: false, claudeTab: false, hookStageCutin: false, scene: "rou-ramen" }),
+    normalizePrefs({ lang: "zh-CN", protagonist: "hachiware", historyMenu: false, hookEffects: "no", hooksTab: false, claudeTab: false, hookStageCutin: false, scene: "autumn-camp" }),
     {
       ...DEFAULT_PREFS,
       lang: "zh-CN",
@@ -93,7 +93,7 @@ test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') 
       hooksTab: false,
       claudeTab: false,
       hookStageCutin: false,
-      scene: "rou-ramen",
+      scene: "autumn-camp",
     },
   );
   assert.equal(normalizePrefs({ scene: "nonexistent-scene", lang: "ja", protagonist: "usagi-devil" }).scene, null);

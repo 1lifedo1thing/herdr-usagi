@@ -4,19 +4,19 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SCENES, BG_BLUR_RANGE } from "./scenes.js";
-import { BLUR_RANGE, SCENE_RE, UI_FONT_RE, uiFontValue, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
+import { SCENES, LEGACY_SCENES, BG_BLUR_RANGE } from "./scenes.js";
+import { BLUR_RANGE, SCENE_RE, UI_FONT_RE, TIMEOUT, raceTimeout, isApplyLocked, retiredSceneIds, uiFontValue, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 let ok = 0;
-function test(name, fn) {
-  fn();
+async function test(name, fn) {
+  await fn();
   console.log(`ok   ${name}`);
   ok++;
 }
 
-test("normalizeBlur validates 0..100 numeric blur, clamps out-of-range, and migrates legacy string values", () => {
+await test("normalizeBlur validates 0..100 numeric blur, clamps out-of-range, and migrates legacy string values", () => {
   assert.deepEqual(BLUR_RANGE, BG_BLUR_RANGE);
   assert.deepEqual(BLUR_RANGE, { min: 0, max: 100, step: 5 });
   assert.equal(normalizeBlur(0), 0);
@@ -34,7 +34,7 @@ test("normalizeBlur validates 0..100 numeric blur, clamps out-of-range, and migr
   assert.equal(normalizeBlur(undefined), 0);
 });
 
-test("scenePath and SCENE_RE round-trip across crisp PNG, cached .usagi-blur PNGs, and legacy blur JPGs", () => {
+await test("scenePath and SCENE_RE round-trip across crisp PNG, cached .usagi-blur PNGs, and legacy blur JPGs", () => {
   for (const sc of SCENES) {
     for (const pct of [0, 5, 35, 70, 100]) {
       const p = scenePath(sc, pct);
@@ -47,7 +47,7 @@ test("scenePath and SCENE_RE round-trip across crisp PNG, cached .usagi-blur PNG
   }
 });
 
-test("paintLayout switches 0% -> 35% -> 85% -> another scene -> 0% cleanly on real layouts/usagi-pixel.json", () => {
+await test("paintLayout switches 0% -> 35% -> 85% -> another scene -> 0% cleanly on real layouts/usagi-pixel.json", () => {
   const raw = readFileSync(resolve(ROOT, "layouts", "usagi-pixel.json"), "utf8");
   const meadow = SCENES.find((s) => s.id === "starry-meadow");
   const cove = SCENES.find((s) => s.id === "siren-cove");
@@ -79,7 +79,7 @@ test("paintLayout switches 0% -> 35% -> 85% -> another scene -> 0% cleanly on re
   assert.ok(backPixel.includes('"ui_font": "Galmuri11"'));
 });
 
-test("blur.py generates valid PNGs via both fast backend and zero-dependency --stdlib fallback", () => {
+await test("blur.py generates valid PNGs via both fast backend and zero-dependency --stdlib fallback", () => {
   const tmp = mkdtempSync(join(tmpdir(), "usagi-blur-test-"));
   try {
     const src = resolve(ROOT, "backgrounds", "usagi-pixel-hachiware-cave.png");
@@ -98,6 +98,24 @@ test("blur.py generates valid PNGs via both fast backend and zero-dependency --s
     }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+await test("raceTimeout, isApplyLocked, and retiredSceneIds prevent permanent applyScene wedges and clean only retired scene IDs", async () => {
+  const never = new Promise(() => {});
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  assert.equal(await raceTimeout(never, 15, sleep), TIMEOUT);
+  assert.equal(await raceTimeout(Promise.resolve("ok"), 100, sleep), "ok");
+  assert.equal(isApplyLocked(false, 9999, 1000), false);
+  assert.equal(isApplyLocked(true, 5000, 1000), true);
+  assert.equal(isApplyLocked(true, 5000, 5000), false);
+  assert.equal(isApplyLocked(true, 5000, 6000), false);
+  const retired = retiredSceneIds(LEGACY_SCENES, SCENES);
+  for (const id of ["rou-ramen", "omurice-dawn", "rice-fountain"]) {
+    assert.ok(retired.includes(id), `expected retired scene ${id}`);
+  }
+  for (const sc of SCENES) {
+    assert.ok(!retired.includes(sc.id), `active scene ${sc.id} must never be marked retired`);
   }
 });
 

@@ -137,7 +137,7 @@ test("all 8 camp pastimes, 4 victory scenes, and question mode plan cleanly", ()
   const m = [{ ch: ROSTER[0], st: "idle", anim: "rest", own: true, key: "p0" }, { ch: ROSTER[10], st: "idle", anim: "rest", own: false, key: "p1" }];
   const seenCamp = new Set();
   for (let pick = 0; pick < 16; pick++) {
-    for (const sc of ["starry-meadow", "rou-ramen", "starlight-onsen", "siren-cove", "rice-fountain"]) {
+    for (const sc of ["starry-meadow", "autumn-camp", "starlight-onsen", "siren-cove", "grand-banquet", "sakura-parade"]) {
       for (const night of [false, true]) {
         const res = plan(m, sc, night, 512, pick);
         assert.equal(res.mode, "camp");

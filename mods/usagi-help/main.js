@@ -11,7 +11,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { agents, panes, spaces, terminals, hc, exec, run, pickFiles, theme, shared, setShared, props, closeOverlay, checking, home, appHome, window } from "herdr";
-import { character, protagonistOf, facePath, isAgentPane, agentKey, alpha, mix, hasPendingScreenConfirmation, mergeHelpOpenState } from "./party.js";
+import { character, protagonistOf, facePath, backdrop, isAgentPane, agentKey, alpha, mix, hasPendingScreenConfirmation, mergeHelpOpenState } from "./party.js";
 import { readPrompt, sameAsk, askKey, keyFor, initialChoiceKeys, shouldWizardSubmit, resolveStillBlocked, nextChoiceFallback, reconcileHelpDialogTarget, tailLines, cut, formatHelpLog } from "./prompt.js";
 import { formatConversation, resolveInteractionMode, isHookOnlyHelp, formatSessionCopyText, composeReplyPayload, classifyFreeEntryState, classifyHcSendResult } from "./conversation.js";
 
@@ -43,7 +43,7 @@ const AFTER_MS = [25, 90, 140, 220, 380, 650, 1000];
 const BODY_LINES = 4;
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
 const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-const sceneBackdrop = (sceneId) => `mods/usagi-party/backdrops/${sceneId || "starry-meadow"}-solo.png`;
+const sceneBackdrop = (sceneId) => (typeof backdrop === "function" ? backdrop(sceneId, true) : `mods/usagi-party/backdrops/${sceneId || "starry-meadow"}-solo.png`);
 
 const POKE_LINES = {
   en: [

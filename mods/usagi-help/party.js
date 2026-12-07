@@ -183,10 +183,18 @@ export const ROSTER = Object.freeze([
   }
 ]);
 export const LEGACY_CHARACTERS = Object.freeze({"yoroi": "yoroi-pochette"});
+export const SCENE_IDS = Object.freeze(["starry-meadow", "autumn-camp", "pudding-hill", "pajama-stage", "magical-forest", "festival-fireworks", "starlight-onsen", "sakura-parade", "hachiware-cave", "yoroi-bureau", "furuhonya-stall", "grand-banquet", "siren-cove"]);
+export const LEGACY_SCENES = Object.freeze({"rou-ramen": "autumn-camp", "omurice-dawn": "sakura-parade", "nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "rice-fountain": "grand-banquet", "amber-cafe": "grand-banquet", "sakura-mist": "siren-cove"});
 const BY_ID = new Map(ROSTER.map((c) => [c.id, c]));
 export const character = (id) => BY_ID.get(LEGACY_CHARACTERS[id] ?? id) ?? null;
 export const protagonistOf = (id) => character(id) ?? character(DEFAULT_PROTAGONIST) ?? ROSTER[0];
 export const facePath = (c) => (c ? `mods/usagi-party/faces/${c.id}.png` : null);
+export function backdrop(scene, solo = true) {
+  const id = LEGACY_SCENES[scene] ?? scene;
+  return SCENE_IDS.includes(id)
+    ? `mods/usagi-party/backdrops/${id}-${solo ? "solo" : "stage"}.png`
+    : `mods/usagi-party/backdrop-${solo ? "solo" : "stage"}.png`;
+}
 export const isAgentPane = (q) => /claude|codex/i.test(`${q?.app ?? ""} ${q?.program?.key ?? ""}`);
 export function agentKey(a, agents) {
   const first = (agents ?? []).find((x) => x.tab === a.tab);

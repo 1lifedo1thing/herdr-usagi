@@ -10,13 +10,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [1.2.1] - 2026-12-07
+## [1.2.1] - 2026-12-08
 
-Eliminates the 12–20 second input freeze and synthetic scroll-capture hijack when launching or typing inside full-screen alt-screen TUI agents (such as **Pi**, **oh-my-pi**, and **OpenCode**) under the `usagi-pixel` layout.
+Eliminates the 12–20 second input freeze and synthetic scroll-capture hijack on full-screen alt-screen TUI agents (**Pi**, **oh-my-pi**, **OpenCode**), fixes the scene-switcher deadlock after switching between Herdr layouts, upgrades all **13 pixel scenes** and expands **SPACES** landmark icons from **8 to 20**, and hardens hot-update background/blur-cache migration for existing `v1.2.0` users.
+
+### Added
+
+- **12 New `SPACES` Pixel Landmark Avatars (`usagi-spaces`, 8 → 20)**: Added `cave` (*Hachiware Cave*), `bookshop` (*Furuhonya Books*), `omurice` (*Giant Omurice*), `rice` (*White Rice Spring*), `fireworks` (*Fireworks Pier*), `cove` (*Siren Cove*), `pouch` (*Pochette Stall*), `bureau` (*Quest Notice*), `reward` (*Reward Booth*), `greenhouse` (*Starlit Glasshouse*), `camp` (*Autumn Campfire*), and `sakura` (*Sakura Moon Bridge*) alongside the existing 8 landmarks and World Map (`21` `64×64` icons total), backed by full EN/zh-CN labels and automated manifest-parity coverage.
+
+### Changed
+
+- **All 13 Pixel Scenes Upgraded (`backgrounds/`, `usagi-party`, `usagi-pane`, `usagi-chrome`)**: Replaced 9 backgrounds with freshly quantized 96-color `2560×1440` pixel scenes and upgraded the remaining 4 (`pudding-hill` refreshed in place; `rou-ramen` → **Golden Maple Autumn Camp** `autumn-camp`, `omurice-dawn` → **Sakura Moonlit Parade** `sakura-parade`, `rice-fountain` → **Starlit Garden Banquet** `grand-banquet`), regenerating all 13 stage strips and 26 party card backdrops while preserving seamless `LEGACY_SCENES` migration for `rou-ramen`, `omurice-dawn`, `rice-fountain`, and `amber-cafe`.
 
 ### Fixed
 
 - **Full-Screen TUI Input Freeze & Scroll Hijack (`usagi-party`, `usagi-help`)**: In `herdr-core`, `hc read --lines N` (`N > 0`) means *N lines of scrollback history above the visible screen* and injects synthetic scroll-up / restore input into idle full-screen alt-screen apps. `UsagiParty`'s 2.5s focused draft probe and 3.5s background watcher now use default `--lines 0` (visible screen only, ~5–9ms, zero scroll input) while keeping unsent draft detection, confirmation checks, and battle action classification intact. `UsagiHelp` (`Ctrl+Shift+H`) now requests `--lines 160` only while a terminal is `working`, `blocked`, or `error` (where `herdr-core` suppresses scroll input) and reads the visible screen on `idle` / `done` terminals — cutting warm-shell `pi` startup in `usagi-pixel` from ~3.1s to ~0.86s and immediate keystroke echo from ~20.4s to instantaneous.
+- **Scene-Switcher Deadlock After Switching Herdr Layouts (`usagi-chrome`)**: When switching back to `usagi-pixel` from another Herdr layout, an immediate tick-0 `readTextFile()` call during view mount could stall indefinitely, leaving `this.applying` permanently `true` and blocking clicks on the brand day line, Usagi Settings scene/font/blur controls, and hourly rotation. `UsagiChrome` now defers initial mount apply by `150ms`, guards `readTextFile` / `writeTextFile` / blur I/O with explicit timeouts (`raceTimeout`) and an `fs.readFile` fallback, cleans up lifecycle timers in `close()`, and uses a self-healing generation lock (`applyGen` + TTL deadline in `try...finally`).
+- **Seamless `v1.2.0` → `v1.2.1` Hot-Update Asset & Blur Cache Migration (`usagi-settings/updater.py`, `usagi-chrome`, `usagi-help`)**: `updater.py` now prunes retired `usagi-pixel-*.png` wallpapers (without touching `frieren-pixel-*` or other themes), clears stale `backgrounds/.usagi-blur/` caches whenever backgrounds update, remaps retired or cleared layout background paths via `LEGACY_SCENES`, preserves user `mods/usagi-spaces/places.json`, and touches `main.js` when helper/data submodules change so Herdr always hot-reloads updated mods. `usagi-chrome` also runs a one-shot upgrade cache cleanup (`usagi.bgCacheRev`) so existing `v1.2.0` users updating via the older `v1.2.0` updater automatically purge stale blur caches and retired wallpapers; `usagi-help` now resolves portrait backdrops through `LEGACY_SCENES`.
+- **Stage Strip Generator Dependency Isolation (`tools/art/stage_art.py`, `tools/art/anim.py`)**: Lazy-imported `colrfont` (`fontTools`) only inside font-building functions and added `--strips-only` so regenerating stage strips works without `fontTools`.
 
 ---
 

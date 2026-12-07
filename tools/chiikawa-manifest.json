@@ -3,8 +3,8 @@
   "themeVersion": "1.2.1",
   "repo": "cainevoss/herdr-usagi",
   "releaseNotes": {
-    "en": "v1.2.1: Fix 12–20s input freeze & synthetic scroll hijack when launching full-screen TUI agents (Pi, OpenCode, etc.) by switching background screen probes to zero-scroll visible-screen reads (--lines 0), plus all v1.2.0 features & PRs #1–#4.",
-    "zh": "v1.2.1：修复启动 Pi、OpenCode 等全屏 TUI Agent 后出现的 12～20 秒输入卡顿与滚屏抢占问题（将后台屏幕探测切换为 5ms 零滚屏可见屏读取），并包含 v1.2.0 一键热更新与社区 PR #1–#4 全部特性。"
+    "en": "v1.2.1: Fix 12–20s input freeze & scroll hijack on full-screen TUI agents (Pi, OpenCode, etc.), fix scene-switcher deadlock after switching Herdr layouts, upgrade all 13 pixel scenes & expand SPACES landmark icons (8 → 20) with seamless legacy/blur-cache migration, plus all v1.2.0 features & PRs #1–#4.",
+    "zh": "v1.2.1：修复启动 Pi、OpenCode 等全屏 TUI Agent 后的 12～20 秒输入卡顿与滚屏抢占问题，修复切换 Herdr 布局后主题场景切换锁死问题，全面升级 13 套像素主题场景并扩充 SPACES 地标头像（8 → 20 款，支持旧场景与模糊缓存无缝迁移），并包含 v1.2.0 一键热更新与社区 PR #1–#4 全部特性。"
   },
   "groups": [
     {
@@ -340,15 +340,16 @@
       }
     },
     {
-      "id": "rou-ramen",
-      "en": "Ramen Rou Lantern Alley",
-      "zh": "郎拉面灯笼巷",
-      "hue": 18, "sat": 0.68,
-      "frame": "#fae5c6", "accent": "#ffbe55", "working": "#86e0c8",
-      "monster": "goblin", "anchor": 0.6, "bandStart": 240, "bandBright": 1.15,
+      "id": "autumn-camp",
+      "en": "Golden Maple Autumn Camp",
+      "zh": "金秋枫叶全员露营祭",
+      "legacyId": "rou-ramen",
+      "hue": 34, "sat": 0.74,
+      "frame": "#fff0d2", "accent": "#ffd45e", "working": "#7ce8e0",
+      "monster": "goblin", "anchor": 0.6, "bandStart": 242, "bandBright": 1.12,
       "stage": {
-        "sky": ["#4a221c", "#6c3424", "#985030"], "glow": "#ffc468", "ridge": "#542c24", "hill": "#3c1e1a",
-        "ground": ["#6e4230", "#7e4e36"], "tuft": "#b87644", "star": "#ffe08a", "flowers": ["#ffbe55", "#ff7854", "#fff0c8"]
+        "sky": ["#4a2a16", "#6c3e20", "#985e2c"], "glow": "#ffd468", "ridge": "#54341e", "hill": "#3c2414",
+        "ground": ["#6e4a28", "#7e5832"], "tuft": "#c48844", "star": "#ffe89a", "flowers": ["#ffd45e", "#ff8448", "#fff0c8"]
       }
     },
     {
@@ -414,15 +415,16 @@
       }
     },
     {
-      "id": "omurice-dawn",
-      "en": "Giant Omurice Dawn Meadow",
-      "zh": "巨型蛋包饭晨曦",
-      "hue": 336, "sat": 0.62,
-      "frame": "#fce8dc", "accent": "#ffd86a", "working": "#96c4ff",
-      "monster": "pudding_slime", "anchor": 0.5, "bandStart": 244, "bandBright": 1.05, "water": true,
+      "id": "sakura-parade",
+      "en": "Sakura Moonlit Parade",
+      "zh": "樱花月夜灯会大巡游",
+      "legacyId": "omurice-dawn",
+      "hue": 348, "sat": 0.68,
+      "frame": "#fde8ec", "accent": "#ffbe7a", "working": "#96c8ff",
+      "monster": "pudding_slime", "anchor": 0.5, "bandStart": 248, "bandBright": 1.08, "water": true,
       "stage": {
-        "sky": ["#301e4a", "#5c345c", "#a4586a"], "glow": "#ffc484", "ridge": "#4e624e", "hill": "#34483a",
-        "ground": ["#446c44", "#588250"], "tuft": "#8ec074", "star": "#fff0cc", "flowers": ["#ffffff", "#ffe066", "#ff9eb8"]
+        "sky": ["#3a1624", "#5c2438", "#98445c"], "glow": "#ffc494", "ridge": "#4e2838", "hill": "#341a26",
+        "ground": ["#5e3844", "#724652"], "tuft": "#c8869a", "star": "#fff0e0", "flowers": ["#ffb0cc", "#ffbe7a", "#ffffff"]
       }
     },
     {
@@ -465,16 +467,17 @@
       }
     },
     {
-      "id": "rice-fountain",
-      "en": "Infinite White Rice Spring",
-      "zh": "无限白米涌泉广场",
-      "legacyId": "amber-cafe",
-      "hue": 168, "sat": 0.72,
-      "frame": "#eef6e0", "accent": "#ffe68a", "working": "#ff9e74",
-      "monster": "pudding_slime", "anchor": 0.5, "bandStart": 244, "bandBright": 1.08, "water": true,
+      "id": "grand-banquet",
+      "en": "Starlit Garden Banquet",
+      "zh": "全员星光花园茶会",
+      "legacyId": "rice-fountain",
+      "legacyIds": ["rice-fountain", "amber-cafe"],
+      "hue": 144, "sat": 0.72,
+      "frame": "#ebf7de", "accent": "#ffe17d", "working": "#ff9ec4",
+      "monster": "pudding_slime", "anchor": 0.5, "bandStart": 244, "bandBright": 1.08,
       "stage": {
-        "sky": ["#14383a", "#1e5252", "#34726a"], "glow": "#fff2c2", "ridge": "#224e44", "hill": "#163832",
-        "ground": ["#2c6444", "#3a7c52"], "tuft": "#78c27a", "star": "#fffbe0", "flowers": ["#ffe68a", "#ffffff", "#ff9e74"]
+        "sky": ["#143828", "#1e523a", "#347252"], "glow": "#ffe8a4", "ridge": "#224e38", "hill": "#163828",
+        "ground": ["#2c643e", "#3a7c4c"], "tuft": "#78c27a", "star": "#fffbe0", "flowers": ["#ffe17d", "#ffffff", "#ff9ec4"]
       }
     },
     {

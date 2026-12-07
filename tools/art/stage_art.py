@@ -956,15 +956,20 @@ class Glyphs:
         return cps
 
 
-def main(spr_dir, scene_dir, atlas=None):
+def build_strips():
     bg_dir = os.path.join(REPO_ROOT, 'backgrounds')
     out_scenes = os.path.join(REPO_ROOT, 'mods', 'usagi-party', 'scenes')
-    out_fonts = os.path.join(REPO_ROOT, 'mods', 'usagi-party', 'fonts')
-    stage_js_path = os.path.join(REPO_ROOT, 'mods', 'usagi-pane', 'stage.js')
     os.makedirs(out_scenes, exist_ok=True)
-    os.makedirs(out_fonts, exist_ok=True)
     for sc in SCENES:
         band(bg_dir, sc).resize((STRIP_W * 2, SH * 2), Image.Resampling.NEAREST).save(f'{out_scenes}/{sc}.png', optimize=True)
+    return len(SCENES)
+
+
+def main(spr_dir, scene_dir, atlas=None):
+    out_fonts = os.path.join(REPO_ROOT, 'mods', 'usagi-party', 'fonts')
+    stage_js_path = os.path.join(REPO_ROOT, 'mods', 'usagi-pane', 'stage.js')
+    os.makedirs(out_fonts, exist_ok=True)
+    build_strips()
     mon_npz = os.path.join(scene_dir, 'monsters_v4.npz')
     if not os.path.exists(mon_npz):
         mon_npz = os.path.join(scene_dir, 'monsters.npz')
@@ -1004,10 +1009,11 @@ def main(spr_dir, scene_dir, atlas=None):
     sps['moves'] = {cid: {'name': n, 'how': how} for cid, (n, how) in special_art.SPECIAL.items()}
     fonts['special'] = g.list
 
+    import colrfont
     for key, gl in fonts.items():
         path = f'{out_fonts}/UsagiDot{V}-{key}.ttf'
         build_font(path + '.new', f'UsagiDot{V} {key.capitalize()}', gl)
-        anim.colrfont.mac_layers(path + '.new')
+        colrfont.mac_layers(path + '.new')
         os.replace(path + '.new', path)
         print('wrote', os.path.basename(path))
         if atlas:
@@ -1034,4 +1040,7 @@ def main(spr_dir, scene_dir, atlas=None):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
+    if len(sys.argv) == 2 and sys.argv[1] == '--strips-only':
+        print('strips', build_strips(), 'OK')
+    else:
+        main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)

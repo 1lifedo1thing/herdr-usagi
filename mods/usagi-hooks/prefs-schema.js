@@ -11,12 +11,12 @@ export const SCENE_LIST = Object.freeze([
     "frame": "#f6ebc4"
   },
   {
-    "id": "rou-ramen",
-    "name": "郎拉面灯笼巷",
-    "en": "Ramen Rou Lantern Alley",
-    "bg": "#43271b",
-    "accent": "#ffbe55",
-    "frame": "#fae5c6"
+    "id": "autumn-camp",
+    "name": "金秋枫叶全员露营祭",
+    "en": "Golden Maple Autumn Camp",
+    "bg": "#44321a",
+    "accent": "#ffd45e",
+    "frame": "#fff0d2"
   },
   {
     "id": "pudding-hill",
@@ -59,12 +59,12 @@ export const SCENE_LIST = Object.freeze([
     "frame": "#e4f2f8"
   },
   {
-    "id": "omurice-dawn",
-    "name": "巨型蛋包饭晨曦",
-    "en": "Giant Omurice Dawn Meadow",
-    "bg": "#411d2c",
-    "accent": "#ffd86a",
-    "frame": "#fce8dc"
+    "id": "sakura-parade",
+    "name": "樱花月夜灯会大巡游",
+    "en": "Sakura Moonlit Parade",
+    "bg": "#431b23",
+    "accent": "#ffbe7a",
+    "frame": "#fde8ec"
   },
   {
     "id": "hachiware-cave",
@@ -91,12 +91,12 @@ export const SCENE_LIST = Object.freeze([
     "frame": "#fce4ee"
   },
   {
-    "id": "rice-fountain",
-    "name": "无限白米涌泉广场",
-    "en": "Infinite White Rice Spring",
-    "bg": "#1a443b",
-    "accent": "#ffe68a",
-    "frame": "#eef6e0"
+    "id": "grand-banquet",
+    "name": "全员星光花园茶会",
+    "en": "Starlit Garden Banquet",
+    "bg": "#1a442b",
+    "accent": "#ffe17d",
+    "frame": "#ebf7de"
   },
   {
     "id": "siren-cove",
@@ -107,7 +107,7 @@ export const SCENE_LIST = Object.freeze([
     "frame": "#ddf5f8"
   }
 ]);
-export const LEGACY_SCENES = Object.freeze({"nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "amber-cafe": "rice-fountain", "sakura-mist": "siren-cove"});
+export const LEGACY_SCENES = Object.freeze({"rou-ramen": "autumn-camp", "omurice-dawn": "sakura-parade", "nordic-snow": "hachiware-cave", "obsidian-gold": "yoroi-bureau", "matcha-library": "furuhonya-stall", "rice-fountain": "grand-banquet", "amber-cafe": "grand-banquet", "sakura-mist": "siren-cove"});
 export const VALID_LANGS = Object.freeze(["en", "zh-CN"]);
 export const VALID_QUOTA_DISPLAY_MODES = Object.freeze(["remaining", "used"]);
 export const BG_BLUR_RANGE = Object.freeze({"min": 0, "max": 100, "step": 5});

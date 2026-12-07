@@ -31,7 +31,7 @@ DEFAULT_ARCHIVE_URLS = (
     f"https://github.com/{DEFAULT_REPO}/archive/refs/heads/main.zip",
 )
 USER_AGENT = "herdr-usagi-updater/1.2"
-PRESERVED_MOD_FILES = frozenset({"gpui-kit.d.ts", "herdr.d.ts", "jobs.json", ".DS_Store"})
+PRESERVED_MOD_FILES = frozenset({"gpui-kit.d.ts", "herdr.d.ts", "jobs.json", "places.json", ".DS_Store"})
 LEGACY_KEY_UPGRADES = {
     ("layout:usagi-pixel", "cmd-w"): frozenset({"mod.open:close-session", "tab.close"}),
 }
@@ -170,8 +170,39 @@ def atomic_write_bytes(dst: Path, data: bytes) -> bool:
         raise
 
 
-def atomic_copy_file(src: Path, dst: Path) -> None:
-    atomic_write_bytes(dst, src.read_bytes())
+def atomic_copy_file(src: Path, dst: Path) -> bool:
+    return atomic_write_bytes(dst, src.read_bytes())
+
+
+def touch_watched_file(dst: Path) -> None:
+    if not dst.is_file():
+        return
+    try:
+        data = dst.read_bytes()
+        with open(dst, "r+b") as fh:
+            fh.seek(0)
+            fh.write(data)
+            fh.truncate()
+            fh.flush()
+    except OSError:
+        pass
+
+
+def load_legacy_scenes_from_pkg(pkg_root: Path) -> dict[str, str]:
+    for rel in ("mods/usagi-chrome/scenes.js", "mods/usagi-settings/prefs-schema.js"):
+        p = pkg_root / rel
+        if not p.is_file():
+            continue
+        try:
+            text = p.read_text(encoding="utf-8")
+            m = re.search(r"export const LEGACY_SCENES = Object\.freeze\((\{.*?\})\);", text)
+            if m:
+                parsed = json.loads(m.group(1))
+                if isinstance(parsed, dict):
+                    return {str(k): str(v) for k, v in parsed.items()}
+        except Exception:  # noqa: BLE001
+            pass
+    return {}
 
 
 def safe_extract_zip(zip_bytes: bytes, dest_dir: Path) -> Path:
@@ -225,7 +256,13 @@ def validate_release_tree(pkg_root: Path) -> dict:
     return {"version": "1.0.0", "notes": {}}
 
 
-def merge_layout_preserving_look(src_layout_path: Path, dst_layout_path: Path) -> bytes:
+def merge_layout_preserving_look(
+    src_layout_path: Path,
+    dst_layout_path: Path,
+    valid_bg_names: set[str] | None = None,
+    legacy_scenes: dict[str, str] | None = None,
+    app_home: Path | None = None,
+) -> bytes:
     incoming = json.loads(src_layout_path.read_text(encoding="utf-8"))
     if dst_layout_path.is_file():
         try:
@@ -233,7 +270,24 @@ def merge_layout_preserving_look(src_layout_path: Path, dst_layout_path: Path) -
             if isinstance(existing, dict):
                 bg = existing.get("background")
                 if isinstance(bg, dict) and isinstance(bg.get("image"), str) and "usagi-pixel-" in bg["image"]:
-                    incoming["background"] = bg
+                    img = bg["image"]
+                    rewritten = None
+                    if valid_bg_names:
+                        m = re.match(
+                            r"^backgrounds/(?:(\.usagi-blur|blur)/)?usagi-pixel-([a-z-]+?)(?:-b\d{1,3}|-(?:soft|strong))?\.(?:png|jpg)$",
+                            img,
+                        )
+                        if m:
+                            subdir, sid = m.group(1), m.group(2)
+                            mapped = (legacy_scenes or {}).get(sid, sid)
+                            crisp_name = f"usagi-pixel-{mapped}.png"
+                            missing_on_disk = app_home is not None and not (app_home / img).is_file()
+                            if mapped != sid or (subdir is not None and missing_on_disk) or f"usagi-pixel-{sid}.png" not in valid_bg_names:
+                                if crisp_name in valid_bg_names:
+                                    rewritten = {**bg, "image": f"backgrounds/{crisp_name}"}
+                                else:
+                                    rewritten = incoming.get("background")
+                    incoming["background"] = rewritten if rewritten is not None else bg
                 cols = existing.get("colors")
                 if isinstance(cols, dict) and cols.get("accent") and cols.get("background"):
                     incoming["colors"] = cols
@@ -277,10 +331,11 @@ def merge_keys_preserving_user(pkg_keys_path: Path, dst_keys_path: Path) -> byte
 
 def sync_mod_dir(src_mod: Path, dst_mod: Path) -> None:
     dst_mod.mkdir(parents=True, exist_ok=True)
+    changed = False
     # CRITICAL Herdr rule: write `mod.json` FIRST so `"place": "none"` is registered before any main.js watch triggers!
     mod_json = src_mod / "mod.json"
     if mod_json.is_file():
-        atomic_copy_file(mod_json, dst_mod / "mod.json")
+        changed = atomic_copy_file(mod_json, dst_mod / "mod.json") or changed
 
     expected_rel: set[str] = set()
     main_js: Path | None = None
@@ -296,11 +351,9 @@ def sync_mod_dir(src_mod: Path, dst_mod: Path) -> None:
         if rel == "main.js":
             main_js = item
             continue
-        atomic_copy_file(item, dst_mod / rel)
-    if main_js is not None:
-        atomic_copy_file(main_js, dst_mod / "main.js")
+        changed = atomic_copy_file(item, dst_mod / rel) or changed
 
-    # Prune deleted files ONLY inside `usagi-*` mods while preserving runtime state (`jobs.json`, `.d.ts`).
+    # Prune deleted files ONLY inside `usagi-*` mods while preserving runtime state (`jobs.json`, `places.json`, `.d.ts`).
     if src_mod.name.startswith("usagi-"):
         for existing in sorted(dst_mod.rglob("*"), reverse=True):
             if existing.is_file():
@@ -310,6 +363,7 @@ def sync_mod_dir(src_mod: Path, dst_mod: Path) -> None:
                 if rel not in expected_rel:
                     try:
                         existing.unlink()
+                        changed = True
                     except OSError:
                         pass
             elif existing.is_dir():
@@ -318,6 +372,13 @@ def sync_mod_dir(src_mod: Path, dst_mod: Path) -> None:
                         existing.rmdir()
                 except OSError:
                     pass
+
+    if main_js is not None:
+        main_changed = atomic_copy_file(main_js, dst_mod / "main.js")
+        # If only helper/data/art submodules changed (e.g. scenes.js, manifest-data.js, stage.js),
+        # touch main.js with a non-hidden Modify(Data) write so Herdr always hot-reloads the mod.
+        if changed and not main_changed:
+            touch_watched_file(dst_mod / "main.js")
 
 
 def run_check(app_home: Path, current_version: str, version_url: str | None) -> dict:
@@ -347,24 +408,57 @@ def run_apply(app_home: Path, current_version: str, archive_url: str | None) -> 
         ver_meta = validate_release_tree(pkg_root)
         new_ver = clean_version_str(ver_meta.get("version") or current_version)
 
-        # 1. Themes & crisp backgrounds (preserving `.usagi-blur-*.png` and other themes)
+        # 1. Themes & crisp backgrounds (prune retired usagi-pixel-*.png and clear stale .usagi-blur/ on bg update)
         if (pkg_root / "themes").is_dir():
             for f in (pkg_root / "themes").iterdir():
                 if f.is_file():
                     atomic_copy_file(f, app_home / "themes" / f.name)
+        valid_bg_names: set[str] = set()
+        bg_changed = False
+        bg_dst = app_home / "backgrounds"
         if (pkg_root / "backgrounds").is_dir():
             for f in (pkg_root / "backgrounds").iterdir():
                 if f.is_file():
-                    atomic_copy_file(f, app_home / "backgrounds" / f.name)
+                    valid_bg_names.add(f.name)
+                    bg_changed = atomic_copy_file(f, bg_dst / f.name) or bg_changed
+        if valid_bg_names and bg_dst.is_dir():
+            for existing_bg in bg_dst.glob("usagi-pixel-*.png"):
+                if existing_bg.is_file() and existing_bg.name not in valid_bg_names:
+                    try:
+                        existing_bg.unlink()
+                        bg_changed = True
+                    except OSError:
+                        pass
+            if bg_changed:
+                blur_dir = bg_dst / ".usagi-blur"
+                if blur_dir.is_dir():
+                    for cached in blur_dir.glob("*.png"):
+                        try:
+                            cached.unlink()
+                        except OSError:
+                            pass
+                legacy_blur = bg_dst / "blur"
+                if legacy_blur.is_dir():
+                    shutil.rmtree(legacy_blur, ignore_errors=True)
 
-        # 2. Layouts (preserving active scene/blur/ui_font in `usagi-pixel.json`)
+        # 2. Layouts (preserving active scene/blur/ui_font in `usagi-pixel.json`, remapping retired/purged scenes)
+        legacy_scenes = load_legacy_scenes_from_pkg(pkg_root)
         if (pkg_root / "layouts").is_dir():
             for f in (pkg_root / "layouts").iterdir():
                 if not f.is_file():
                     continue
                 dst_l = app_home / "layouts" / f.name
                 if f.name == "usagi-pixel.json":
-                    atomic_write_bytes(dst_l, merge_layout_preserving_look(f, dst_l))
+                    atomic_write_bytes(
+                        dst_l,
+                        merge_layout_preserving_look(
+                            f,
+                            dst_l,
+                            valid_bg_names=valid_bg_names,
+                            legacy_scenes=legacy_scenes,
+                            app_home=app_home,
+                        ),
+                    )
                 else:
                     atomic_copy_file(f, dst_l)
 

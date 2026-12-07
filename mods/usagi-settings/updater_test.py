@@ -229,6 +229,85 @@ class UpdaterTests(unittest.TestCase):
             self.assertFalse(out_slip["ok"])
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "// untouched\n")
 
+    def test_apply_prunes_retired_backgrounds_clears_blur_subdir_remaps_layout_preserves_places_and_touches_main_js(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            app_home = tdir / "herdr-app"
+            (app_home / "layouts").mkdir(parents=True)
+            (app_home / "themes").mkdir(parents=True)
+            (app_home / "backgrounds" / ".usagi-blur").mkdir(parents=True)
+            (app_home / "backgrounds" / "blur").mkdir(parents=True)
+            (app_home / "mods" / "usagi-chrome").mkdir(parents=True)
+            (app_home / "mods" / "usagi-pane").mkdir(parents=True)
+            (app_home / "mods" / "usagi-spaces").mkdir(parents=True)
+            (app_home / "mods" / "usagi-settings").mkdir(parents=True)
+
+            # Existing user files from v1.2.0:
+            (app_home / "backgrounds" / "frieren-pixel-night.png").write_bytes(b"KEEP_FRIEREN")
+            (app_home / "backgrounds" / "usagi-pixel-rou-ramen.png").write_bytes(b"RETIRED_BG")
+            (app_home / "backgrounds" / "usagi-pixel-starry-meadow.png").write_bytes(b"OLD_STARRY")
+            (app_home / "backgrounds" / ".usagi-blur" / "usagi-pixel-starry-meadow-b35.png").write_bytes(b"OLD_BLUR")
+            (app_home / "backgrounds" / "blur" / "usagi-pixel-rou-ramen-soft.jpg").write_bytes(b"LEGACY_BLUR")
+            (app_home / "mods" / "usagi-spaces" / "places.json").write_text('{"my-space":"cave"}\n', encoding="utf-8")
+            (app_home / "mods" / "usagi-chrome" / "main.js").write_text("// unchanged main\n", encoding="utf-8")
+            (app_home / "mods" / "usagi-chrome" / "scenes.js").write_text("// old scenes\n", encoding="utf-8")
+            os.utime(app_home / "mods" / "usagi-chrome" / "main.js", (1_700_000_000, 1_700_000_000))
+            (app_home / "layouts" / "usagi-pixel.json").write_text(json.dumps({
+                "id": "root",
+                "type": "row",
+                "children": [],
+                "background": {"image": "backgrounds/.usagi-blur/usagi-pixel-rou-ramen-b35.png", "fit": "cover"},
+                "theme": "usagi-pixel",
+                "colors": {"accent": "#ffbe55", "background": "#43271bc4"},
+                "ui_font": "Galmuri11",
+            }), encoding="utf-8")
+
+            zip_path = tdir / "release-1.2.1.zip"
+            root = "herdr-usagi-1.2.1"
+            files = {
+                f"{root}/version.json": json.dumps({"version": "1.2.1", "repo": "cainevoss/herdr-usagi", "branch": "main", "notes": {}}),
+                f"{root}/layouts/usagi-pixel.json": json.dumps({
+                    "id": "root", "type": "row", "children": [],
+                    "background": {"image": "backgrounds/usagi-pixel-starry-meadow.png", "fit": "cover"},
+                    "theme": "usagi-pixel", "colors": {"accent": "#ffe066", "background": "#0d142ec4"}, "ui_font": "Galmuri11",
+                }),
+                f"{root}/themes/usagi-pixel.json": json.dumps({"colors": {"accent": "#ffe066"}}),
+                f"{root}/backgrounds/usagi-pixel-starry-meadow.png": b"NEW_STARRY_V2",
+                f"{root}/backgrounds/usagi-pixel-autumn-camp.png": b"NEW_AUTUMN_CAMP",
+                f"{root}/mods/usagi-chrome/mod.json": json.dumps({"place": "none"}),
+                f"{root}/mods/usagi-chrome/main.js": "// unchanged main\n",
+                f"{root}/mods/usagi-chrome/scenes.js": 'export const LEGACY_SCENES = Object.freeze({"rou-ramen": "autumn-camp"});\n',
+                f"{root}/mods/usagi-pane/mod.json": json.dumps({"place": "none"}),
+                f"{root}/mods/usagi-pane/main.js": "// pane\n",
+                f"{root}/mods/usagi-spaces/mod.json": json.dumps({"place": "none"}),
+                f"{root}/mods/usagi-spaces/main.js": "// spaces\n",
+                f"{root}/mods/usagi-settings/mod.json": json.dumps({"place": "none"}),
+                f"{root}/mods/usagi-settings/main.js": "// settings\n",
+            }
+            with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for rel, content in files.items():
+                    zf.writestr(rel, content.encode("utf-8") if isinstance(content, str) else content)
+
+            proc = subprocess.run(
+                [sys.executable, str(HERE / "updater.py"), "--apply", "--app-home", str(app_home), "--current-version", "1.2.0", "--archive-url", zip_path.as_uri()],
+                capture_output=True, text=True, check=True,
+            )
+            out = json.loads(proc.stdout)
+            self.assertTrue(out["ok"], out)
+            # Retired usagi-pixel-rou-ramen deleted, frieren-pixel-night untouched, blur caches cleared:
+            self.assertFalse((app_home / "backgrounds" / "usagi-pixel-rou-ramen.png").exists())
+            self.assertTrue((app_home / "backgrounds" / "usagi-pixel-autumn-camp.png").exists())
+            self.assertEqual((app_home / "backgrounds" / "frieren-pixel-night.png").read_bytes(), b"KEEP_FRIEREN")
+            self.assertEqual(list((app_home / "backgrounds" / ".usagi-blur").glob("*.png")), [])
+            self.assertFalse((app_home / "backgrounds" / "blur").exists())
+            # Layout remapped retired blur path -> crisp autumn-camp:
+            updated_layout = json.loads((app_home / "layouts" / "usagi-pixel.json").read_text(encoding="utf-8"))
+            self.assertEqual(updated_layout["background"]["image"], "backgrounds/usagi-pixel-autumn-camp.png")
+            # places.json preserved:
+            self.assertEqual((app_home / "mods" / "usagi-spaces" / "places.json").read_text(encoding="utf-8"), '{"my-space":"cave"}\n')
+            # main.js touched even though its bytes did not change (because scenes.js changed):
+            self.assertGreater((app_home / "mods" / "usagi-chrome" / "main.js").stat().st_mtime, 1_700_000_000)
+
 
 if __name__ == "__main__":
     unittest.main()
