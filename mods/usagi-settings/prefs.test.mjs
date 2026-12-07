@@ -49,6 +49,8 @@ test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') 
   assert.equal(DEFAULT_PREFS.lang, "en");
   assert.equal(DEFAULT_PREFS.protagonist, "chiikawa");
   assert.equal(DEFAULT_PREFS.quotaPanel, true);
+  assert.equal(DEFAULT_PREFS.hermesLogPreviews, true);
+  assert.equal(readPrefsFromSettingsText('{"usagi":{"hermesLogPreviews":false}}').hermesLogPreviews, false);
   const previousHermesPrefs = readPrefsFromSettingsText('{"usagi":{"hermesLog":false,"hermesTab":false}}');
   assert.ok(!Object.hasOwn(previousHermesPrefs, "hermesLog"));
   assert.equal(previousHermesPrefs.hermesTab, false);

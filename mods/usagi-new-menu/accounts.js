@@ -9,6 +9,15 @@
 
 export const MOST_LEFT = "most left";
 
+export function launchArgv(row, { appHome, platform, machine, wsl, previews }) {
+  const argv = row.run;
+  // Only replace the stock local launch. A custom command may set a profile,
+  // or run somewhere the local spool cannot safely identify.
+  if (row.key !== "hermes" || machine || wsl || !appHome || argv?.length !== 1 || argv[0] !== "hermes") return argv;
+  return [platform === "windows" ? "python" : "python3", `${appHome}/mods/usagi-chronicle/hermes_log_launch.py`,
+    ...(previews === false ? ["--no-previews"] : ["--previews", "--menu-settings", `${appHome}/settings.json`])];
+}
+
 // How an account starts. The main one as the menu starts the agent ("codex --no-daemon"); another by its own command
 // alone: its wrapper (codex2.cmd, claude2.cmd) sets its login folder and already adds --no-daemon for Codex, which
 // refuses the flag twice. The main Claude account is the one the Claude desktop app signs in with, so its sessions

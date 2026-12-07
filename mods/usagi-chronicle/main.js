@@ -59,9 +59,9 @@ const KINDS = {
 const FILTERS = [
   { id: "all", label: "All", labelZh: "全部", has: () => true },
   { id: "quests", label: "Quests", labelZh: "任务", has: (e) => e.kind === "done" || e.kind === "question" || e.kind === "start" },
-  { id: "trouble", label: "Trouble", labelZh: "异常", has: (e) => e.kind === "help" || e.kind === "rage" || e.kind === "fail" || (e.kind === "tests" && !e.ok) },
+  { id: "trouble", label: "Trouble", labelZh: "异常", has: (e) => e.kind === "help" || e.kind === "rage" || e.kind === "fail"
+    || (e.kind === "tests" && !e.ok) || Boolean(e.outcomes?.tests_failed || e.outcomes?.builds_failed || e.outcomes?.edit_errors) },
   { id: "loot", label: "Loot", labelZh: "战利品", has: (e) => e.kind === "loot" },
-  { id: "hermes", label: "Hermes", labelZh: "Hermes", has: (e) => e.source === "hermes" },
 ];
 const byName = new Map(ROSTER.map((c) => [c.name, c]));
 function resolveChar(name) {
@@ -89,8 +89,60 @@ const span = (ms, zh = false) => {
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 };
 const parseLines = (text) => String(text ?? "").split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+
+function withHermesStartPreviews(events) {
+  const starts = new Map(), prompts = new Map();
+  const key = (t, at) => `${t}:${at}`;
+  for (const e of events) {
+    if (e.source !== "hermes" || typeof e.t !== "string" || !Number.isSafeInteger(e.at)) continue;
+    if (e.kind === "start") {
+      const id = key(e.t, e.at);
+      starts.set(id, starts.has(id) ? null : e);
+    } else if ((e.kind === "done" || e.kind === "fail") && Number.isSafeInteger(e.duration_ms)
+        && e.duration_ms >= 0 && e.duration_ms < e.at) {
+      const id = key(e.t, e.at - e.duration_ms);
+      prompts.set(id, prompts.has(id) ? null : e.prompt);
+    }
+  }
+  // The hook publishes on settlement. Fill the already-visible start row in
+  // memory using the same terminal and observed start, without rewriting history.
+  return events.map((e) => {
+    const id = key(e.t, e.at);
+    const prompt = prompts.get(id);
+    return starts.get(id) === e && typeof prompt === "string" && prompt ? { ...e, prompt } : e;
+  });
+}
+
 const isAgentLike = (a) => /claude|codex/i.test(`${a.app ?? ""} ${a.program?.key ?? ""}`);
 const isHermes = (a) => a?.app === "hermes" || (!a?.app && a?.program?.key === "hermes");
+
+function linkHermesTurns(turns, rows) {
+  const visible = [];
+  for (const row of rows) {
+    const { t, at, kind, seq = 0, from_status: from, state, detail, ...rest } = row;
+    const last = turns.get(t);
+    // Readers overlap. Don't let an older copy resurrect a completed turn.
+    if (last && (at < last.at || (at === last.at && seq <= last.seq))) continue;
+    const active = kind === "start" || kind === "active" || kind === "help";
+    // Match the exact preceding status, not just a terminal or a recent timestamp.
+    // A seeded reader cannot tell whether a working snapshot is a start or a resume.
+    const linked = last && from?.[0] === last.state && from?.[1] === last.at;
+    const started = kind === "start" ? at : linked ? last.started : null;
+    const binding = kind === "start" || (linked && detail === last.binding) ? detail : undefined;
+    turns.delete(t);
+    turns.set(t, { at, seq, state: kind === "help" ? "blocked" : kind === "start" ? "working" : state,
+      started: active ? started : null, binding: active ? binding : undefined });
+    if (turns.size > 4096) turns.delete(turns.keys().next().value);
+    if (kind === "active" || kind === "reset") continue;
+    const entry = { t, at, kind, seq, from_status: from, state, ...rest };
+    if ((kind === "done" || kind === "fail") && started != null) {
+      entry.duration_ms = at - started;
+      if (binding) entry.detail = binding;
+    }
+    visible.push(entry);
+  }
+  return visible;
+}
 const openFile = (path) => platform() === "windows"
   ? exec("powershell", ["-NoProfile", "-Command", "& { param($p) Invoke-Item -LiteralPath $p }", path])
   : platform() === "macos" ? exec("open", [path]) : exec("xdg-open", [path]);
@@ -107,8 +159,6 @@ function localizeEventText(text, zh) {
   if (!zh || !s) return s;
   if (s === "Called for help") return "发起了求助";
   if (s === "Quest complete") return "任务完成";
-  if (s === "Hermes started a turn") return "Hermes 开始了一轮任务";
-  if (s === "Hermes finished a turn") return "Hermes 完成了一轮任务";
   if (s === "Hermes is waiting for input") return "Hermes 正在等待输入";
   if (s === "Hermes reported an error") return "Hermes 报告了错误";
   if (s.startsWith("ALL CLEAR: the check passed")) return localizeTestCounts(s.replace(/^ALL CLEAR: the check passed/, "全数通过：校验通过"));
@@ -119,6 +169,37 @@ function localizeEventText(text, zh) {
   const inn = s.match(/^Rested at the inn: the conversation was summarized \((.*)\)$/);
   if (inn) return `在营地休整：上下文已自动压缩（${inn[1]}）`;
   return s;
+}
+
+function eventText(event, zh) {
+  const text = localizeEventText(event.text, zh);
+  if (event.source !== "hermes") return text;
+  if (event.kind === "start") return event.prompt || (zh ? "任务开始" : "Quest started");
+  if (event.kind === "help") {
+    switch (event.reason) {
+      case "permission": return zh ? "Hermes 正在等待批准" : "Hermes is waiting for approval";
+      case "question": return zh ? "Hermes 有一个问题" : "Hermes has a question";
+      case "auth": return zh ? "Hermes 需要身份验证" : "Hermes needs authentication";
+    }
+  }
+  if (event.kind !== "done" && event.kind !== "fail") return text;
+  const parts = [event.kind === "done" ? (event.reply || localizeEventText("Quest complete", zh)) : text];
+  const { edits, edit_errors, tests_ok, tests_failed, passed, failed, builds_failed } = event.outcomes ?? {};
+  if (edits) parts.push(zh ? `${edits} 次编辑` : `${edits} edit${edits === 1 ? "" : "s"}`);
+  if (edit_errors) parts.push(zh ? `${edit_errors} 次编辑失败` : `${edit_errors} edit${edit_errors === 1 ? "" : "s"} failed`);
+  const counts = [passed && (zh ? `${passed} 通过` : `${passed} passed`), failed && (zh ? `${failed} 失败` : `${failed} failed`)].filter(Boolean);
+  const runs = [tests_ok && (zh ? `${tests_ok} 次测试运行通过` : `${tests_ok} test run${tests_ok === 1 ? "" : "s"} passed`),
+    tests_failed && (zh ? `${tests_failed} 次测试运行失败` : `${tests_failed} test run${tests_failed === 1 ? "" : "s"} failed`)].filter(Boolean);
+  if (runs.length) parts.push(runs.join(zh ? "，" : ", ") + (counts.length ? ` (${counts.join(zh ? "，" : ", ")})` : ""));
+  if (builds_failed) parts.push(zh ? `${builds_failed} 次构建失败` : `${builds_failed} build${builds_failed === 1 ? "" : "s"} failed`);
+  const ms = event.duration_ms;
+  if (Number.isSafeInteger(ms) && ms >= 0) {
+    const seconds = Math.floor(ms / 1000);
+    const units = [[Math.floor(seconds / 3600), zh ? "小时" : "h"],
+      [Math.floor(seconds / 60) % 60, zh ? "分" : "m"], [seconds % 60, zh ? "秒" : "s"]];
+    parts.push(seconds ? units.filter(([n]) => n).map(([n, unit]) => `${n}${unit}`).join(" ") : zh ? "不到 1 秒" : "<1s");
+  }
+  return parts.join(" · ");
 }
 
 export default class UsagiChronicle extends View {
@@ -161,6 +242,7 @@ export default class UsagiChronicle extends View {
     }
     if (checking()) return;
     this.hermesEvents = [];
+    this.hermesTurns = new Map();
     this.hermesReaders = 0;
     this.corePath = this.configuredCore();
     this.collectHermes(cx);
@@ -173,6 +255,23 @@ export default class UsagiChronicle extends View {
     this.alive = false;
   }
 
+  acceptHermesCapture(capture, cx) {
+    // Start all readers immediately, but apply their results in launch order.
+    // A newer reader that exits early may only have seen the end of a turn.
+    const ready = capture.catch(() => []);
+    this.hermesCapture = Promise.resolve(this.hermesCapture).then(async () => {
+      const rows = await ready;
+      if (!this.alive || !Array.isArray(rows)) return;
+      const visible = linkHermesTurns(this.hermesTurns, rows);
+      if (!visible.length) return;
+      this.hermesEvents = [...this.hermesEvents, ...visible].slice(-192);
+      this.tick(cx);
+    }).catch(() => {
+      // Missing Core or a malformed result must not stop transcript collection.
+    });
+    return this.hermesCapture;
+  }
+
   collectHermes(cx) {
     // Allow the third launch if the oldest reader is just about to return.
     if (!this.alive || this.hermesReaders >= 3) return;
@@ -181,21 +280,17 @@ export default class UsagiChronicle extends View {
     this.lastHermesLaunch = Date.now();
     this.hermesReaders++;
     cx.spawn(async (cx) => {
-      try {
+      const capture = (async () => {
         // exec() delivers output at exit, not as a stream. Overlap 20 s
         // readers by 10 s so a short turn can't slip between subscriptions.
         // Each helper reaps its own hc child even if the view/app goes away.
         const core = await this.corePath;
-        if (!this.alive) return;
+        if (!this.alive) return [];
         const r = await runHelper("hermes_events.py", [core], 28000);
-        if (!this.alive || r.code !== 0) return;
-        const rows = JSON.parse(r.stdout || "[]");
-        if (Array.isArray(rows) && rows.length) {
-          this.hermesEvents = [...this.hermesEvents, ...rows].slice(-192);
-          this.tick(cx);
-        }
-      } catch {
-        // Older cores or missing hc shouldn't disable the transcript-based Chronicle.
+        return r.code === 0 ? JSON.parse(r.stdout || "[]") : [];
+      })();
+      try {
+        await this.acceptHermesCapture(capture, cx);
       } finally {
         this.hermesReaders--;
       }
@@ -298,7 +393,7 @@ export default class UsagiChronicle extends View {
       const text = await readTextFile(JOURNAL()).catch(() => "");
       if (!this.alive) return;
       const lines = String(text ?? "").split(/\r?\n/);
-      this.events = parseLines(lines.slice(-SHOWN - 1).join("\n")).reverse();
+      this.events = withHermesStartPreviews(parseLines(lines.slice(-SHOWN - 1).join("\n"))).reverse();
       cx.notify();
     });
   }
@@ -328,7 +423,7 @@ export default class UsagiChronicle extends View {
     const chDisp = ch ? charName(ch, lang) : (e.ch ?? "—");
     const live = e.t && (agents().some((a) => a.address === e.t) || panes().some((q) => q.terminal === e.t));
     const where = [e.space, e.tab].filter(Boolean).join(" · ") || (e.source === "hermes" ? e.t : "");
-    const textDisp = localizeEventText(e.text, zh);
+    const textDisp = eventText(e, zh);
     const actionTip = live
       ? (e.kind === "loot" ? (zh ? "点击：打开文件" : "Click: open the file") : (zh ? "点击：跳转到该伙伴窗口" : "Click: go to this member"))
       : e.kind === "loot" ? (zh ? "点击：打开文件" : "Click: open the file") : (zh ? "该终端窗口已关闭" : "Its terminal is closed");
@@ -336,7 +431,9 @@ export default class UsagiChronicle extends View {
       .when(withDay, (el) => el.border_t(1).border_color(alpha(t.border, "30")))
       .hover((s) => s.bg(t.hover))
       .when(Boolean(live || (e.kind === "loot" && e.path)), (el) => el.cursor_pointer().on_click(() => this.go(e)))
-      .tooltip([textDisp, where, e.source === "hermes" && e.t !== where ? e.t : null, e.path, actionTip].filter(Boolean).join("\n"))
+      .tooltip([textDisp, e.source === "hermes" && e.kind !== "start" && e.prompt ? `${zh ? "提示：" : "Prompt: "}${e.prompt}` : null,
+        where, e.source === "hermes" ? ["Hermes", e.t !== where ? e.t : null].filter(Boolean).join(" · ") : null,
+        e.path, actionTip].filter(Boolean).join("\n"))
       .child(div().flex_none().w(34).font_family(uiFont("Galmuri9", "0")).text_size(10).line_height(1.15).text_color(t.dim).child(clock(e.at)))
       .child(ch ? image(facePath(ch)).size(18).flex_none() : div().size(18).flex_none())
       .child(div().flex_none().w(68).truncate().font_family(uiFont("Galmuri9", chDisp)).text_size(10).line_height(1.15).text_color(ch?.color ?? t.muted).child(chDisp))
@@ -403,7 +500,7 @@ export default class UsagiChronicle extends View {
     const asks = count((e) => e.kind === "question");
     const settled = shared("usagi.settledHelp");
     const helpNow = agents().filter((a) => effectiveAgentStatus(a.address, a.status, a.seq, settled) === "blocked");
-    const trouble = count((e) => e.kind === "rage" || e.kind === "fail" || (e.kind === "tests" && !e.ok));
+    const trouble = count((e) => e.kind !== "help" && FILTERS.find((f) => f.id === "trouble").has(e));
     const loot = count((e) => e.kind === "loot");
     const parts = zh
       ? [
@@ -469,9 +566,7 @@ export default class UsagiChronicle extends View {
     const all = this.events ?? [];
     const ev = all.filter((e) => f.has(e) && (!this.here || !shown || e.space === shown));
     const hereLabel = shown ? (zh ? `仅看 ${shown}` : `Only ${shown}`) : (zh ? "仅看当前空间" : "Only this space");
-    const emptyText = f.id === "hermes"
-      ? (zh ? "尚无 Hermes 活动。新任务会自动显示在这里。" : "No Hermes activity yet. New turns appear here automatically.")
-      : all.length
+    const emptyText = all.length
       ? (zh ? "此分类下暂无记录。" : "Nothing of this kind yet.")
       : (zh
         ? `${protagonistOf(shared("usagi.prefs")?.protagonist).cry} 当小队开始行动后，冒险日志会自动记录在此。`

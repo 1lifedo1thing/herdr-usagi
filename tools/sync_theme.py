@@ -313,6 +313,7 @@ def render_prefs_schema(man, pals):
         + '    copilotTab: bool("copilotTab"),\n'
         + '    hooksTab: bool("hooksTab"),\n'
         + '    hookEffects: bool("hookEffects"),\n'
+        + '    hermesLogPreviews: bool("hermesLogPreviews"),\n'
         + '    hookStageCutin: bool("hookStageCutin"),\n'
         + '    hookPaneFlash: bool("hookPaneFlash"),\n'
         + '    normalFont: bool("normalFont"),\n'

@@ -71,6 +71,9 @@ const STR = {
     checkingAgain: "Reading the question again…",
     goTerm: "Go to terminal",
     hermesPrompt: "Hermes is waiting for input. Respond in its terminal.",
+    hermesApproval: "Hermes is waiting for approval. Respond in its terminal.",
+    hermesQuestion: "Hermes has a question. Respond in its terminal.",
+    hermesAuth: "Hermes needs authentication. Continue in its terminal.",
     sendReply: "Send",
     sending: "Sending…",
     copySid: "Copy Session ID",
@@ -133,6 +136,9 @@ const STR = {
     checkingAgain: "正在重新读取问题…",
     goTerm: "跳转窗口",
     hermesPrompt: "Hermes 正在等待输入，请在终端中回复。",
+    hermesApproval: "Hermes 正在等待批准，请在终端中回复。",
+    hermesQuestion: "Hermes 有一个问题，请在终端中回复。",
+    hermesAuth: "Hermes 需要身份验证，请在终端中继续。",
     sendReply: "发送",
     sending: "发送中…",
     copySid: "复制 Session ID",
@@ -1800,6 +1806,18 @@ export default class UsagiHelp extends View {
       .child(div().flex_none().font_family(uiFont("Galmuri9", hint)).text_size(9).line_height(1.15).text_color(t.dim).child(hint));
   }
 
+  hermesPrompt(address, lang) {
+    const s = STR[lang];
+    // Core status has a reason code; the report's message can contain private input.
+    const report = terminals().find((t) => t.address === address && t.state === "live")?.report;
+    if (report?.app === "hermes" && report.state === "blocked") {
+      if (report.kind === "permission") return s.hermesApproval;
+      if (report.kind === "question") return s.hermesQuestion;
+      if (report.kind === "auth") return s.hermesAuth;
+    }
+    return s.hermesPrompt;
+  }
+
   nobody(t) {
     const s = STR[currentLang()];
     const ch = protagonistOf(shared("usagi.prefs")?.protagonist);
@@ -1842,11 +1860,12 @@ export default class UsagiHelp extends View {
     }
     if (this.isHermes(address)) {
       const location = [w.space, w.tab, address].filter(Boolean).join(" · ");
+      const prompt = this.hermesPrompt(address, currentLang());
       return framed.child(this.header(t, w, q))
         .child(v_flex().flex_1().min_h(0).gap(10).items_center().justify_center()
           .child(this.portrait(t, w.ch, true))
           .child(div().font_family(uiFont("Galmuri9", location)).text_size(11).text_color(t.dim).child(location))
-          .child(div().font_family(uiFont("Galmuri11", s.hermesPrompt)).text_size(13).child(s.hermesPrompt))
+          .child(div().font_family(uiFont("Galmuri11", prompt)).text_size(13).child(prompt))
           .child(this.button(t, "ph-go", s.goTerm, "monitor", () => this.goTo(address), true)));
     }
     if (hookOnly) {

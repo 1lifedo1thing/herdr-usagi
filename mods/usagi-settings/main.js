@@ -603,6 +603,7 @@ export default class UsagiSettings extends View {
       .child(this.toggleRow(t, "hookEffects", hk.masterTitle, hk.masterDesc))
       .child(this.toggleRow(t, "hookStageCutin", hk.cutinTitle, hk.cutinDesc, dim))
       .child(this.toggleRow(t, "hookPaneFlash", hk.paneTitle, hk.paneDesc, dim))
+      .child(this.toggleRow(t, "hermesLogPreviews", hk.hermesPreviewsTitle, hk.hermesPreviewsDesc))
       .child(v_flex().w_full().pt(2).gap(5)
         .child(div().text_size(11).font_semibold().text_color(t.accent).child(hk.legendTitle))
         .child(legend("usagi", hk.firingBadge, "#ffd35a", hk.firingTitle, hk.firingDesc))

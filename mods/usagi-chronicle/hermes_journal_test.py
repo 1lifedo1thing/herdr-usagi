@@ -20,6 +20,27 @@ time.sleep(30)
         rows = capture_events([sys.executable, "-c", source], seconds=0.8)
         self.assertEqual(rows, [{"t": "farside/t9", "at": 123, "kind": "start", "seq": 7}])
 
+    def test_journal_keeps_only_safe_reason_and_duration(self):
+        import chronicle
+
+        with tempfile.TemporaryDirectory() as d:
+            previous = chronicle.JOURNAL
+            try:
+                chronicle.JOURNAL = Path(d) / "journal.jsonl"
+                rows = chronicle.hermes_journal([
+                    {"t": "t2", "at": 100, "kind": "help", "seq": 1, "reason": "permission", "msg": "PRIVATE"},
+                    {"t": "t2", "at": 101, "kind": "help", "seq": 2, "reason": "PRIVATE"},
+                    {"t": "t2", "at": 200, "kind": "done", "seq": 3, "duration_ms": 120},
+                    {"t": "t2", "at": 201, "kind": "fail", "seq": 4, "duration_ms": -9},
+                ], {})
+            finally:
+                chronicle.JOURNAL = previous
+        self.assertEqual(rows[0].get("reason"), "permission")
+        self.assertNotIn("reason", rows[1])
+        self.assertEqual(rows[2].get("duration_ms"), 120)
+        self.assertNotIn("duration_ms", rows[3])
+        self.assertNotIn("PRIVATE", json.dumps(rows))
+
     def test_overlaps_and_restart_keep_one_row_alongside_legacy_entries(self):
         with tempfile.TemporaryDirectory() as d:
             journal = Path(d) / "journal.jsonl"
