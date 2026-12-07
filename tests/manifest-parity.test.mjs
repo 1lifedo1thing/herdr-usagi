@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const PY = process.platform === "win32" ? "python" : "python3";
 const manifest = JSON.parse(readFileSync(join(ROOT, "tools", "chiikawa-manifest.json"), "utf8"));
 
 let ok = 0;
@@ -25,7 +26,7 @@ function walkJs(dir, out = []) {
 }
 
 await test("tools/sync_theme.py --check reports zero drift across all generated mod files", () => {
-  const stdout = execFileSync("python3", [join(ROOT, "tools", "sync_theme.py"), "--check"], { encoding: "utf8" });
+  const stdout = execFileSync(PY, ["-X", "utf8", join(ROOT, "tools", "sync_theme.py"), "--check"], { encoding: "utf8" });
   assert.match(stdout, /ALL \d+ SYNCED MOD FILES MATCH MANIFEST/);
 });
 
@@ -155,7 +156,7 @@ await test("usagi-party background screen probes never pass non-zero --lines his
 });
 
 const helpSrc = readFileSync(join(ROOT, "mods", "usagi-help", "main.js"), "utf8")
-  .replace(/^import .*;\n/gm, "")
+  .replace(/^import .*;\r?\n/gm, "")
   .replace("export default class UsagiHelp", "class UsagiHelp");
 const makeHelp = new Function(
   "View", "agents", "panes", "terminals", "hc", "exec", "checking", "shared",

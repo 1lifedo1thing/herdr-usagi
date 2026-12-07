@@ -8,7 +8,7 @@
 //       character/window, with a right-side pixel log button opening the Hook Log Detail Popup.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
-import { agents, panes, spaces, appHome, home, readTextFile, watchFolder, run, theme, shared, setShared, props, layout, openOverlay, closeOverlay, checking, window } from "herdr";
+import { agents, panes, spaces, appHome, home, readTextFile, watchFolder, run, theme, settings, shared, setShared, props, layout, openOverlay, closeOverlay, checking, window } from "herdr";
 import { MAX_RECENT, parseHookLines, reduceHooks, formatHookLog, formatTimestamp, normalizePrefs, hasBottomPanel, DEFAULT_PREFS } from "./logic.js";
 import { charMetaFor } from "./roster-data.js";
 
@@ -32,9 +32,10 @@ const uiFont = (pixel, text = "", normalFont = undefined) => {
   const useNorm = normalFont !== undefined ? normalFont : Boolean(shared("usagi.prefs")?.normalFont);
   return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
 };
-const DATA = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
-  : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
-    : `${home()}/.local/share/herdr-sessions`;
+const DATA = () => settings()?.wsl ? `${home()}/.local/share/herdr-sessions`
+  : platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
+    : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
+      : `${home()}/.local/share/herdr-sessions`;
 const HOOKS_LOG = () => `${DATA()}/hooks.jsonl`;
 const SETTINGS_FILE = () => `${appHome()}/settings.json`;
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;

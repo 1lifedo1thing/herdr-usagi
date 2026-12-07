@@ -4,7 +4,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, layout, run, theme, settings, shared, setShared, props, openOverlay, closeOverlay, appHome, home, exec, readTextFile, writeTextFile, checking, window } from "herdr";
-import { THEME_VERSION, DEFAULT_PREFS, BG_BLUR_RANGE, QUOTA_PROVIDER_KEYS, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, normalizeBgBlur, normalizeQuotaDisplayMode, normalizeQuotaProviders, blurFromRatio, promoteProtagonist, canToggleTab, hasBottomPanel, readPrefsFromSettingsText, mergeSettingsText, hasThemeUpdate } from "./prefs.js";
+import { THEME_VERSION, DEFAULT_PREFS, BG_BLUR_RANGE, QUOTA_PROVIDER_KEYS, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, normalizeBgBlur, normalizeQuotaDisplayMode, normalizeQuotaProviders, blurFromRatio, promoteProtagonist, canToggleTab, hasBottomPanel, readPrefsFromSettingsText, mergeSettingsText, hasThemeUpdate, joinAppPath, isTimeoutFailure, formatTapPath, updaterExecCandidates } from "./prefs.js";
 import { SETTINGS_STR } from "./i18n.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -24,7 +24,6 @@ const platform = () => {
   const h = home();
   return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
 };
-const PY = () => (platform() === "windows" ? "python" : "python3");
 const NORMAL_FONT = () => {
   if (_normFont) return _normFont;
   const p = platform();
@@ -63,14 +62,34 @@ function find(node, id) {
 }
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-const SETTINGS_FILE = () => `${appHome()}/settings.json`;
-const TAP_PATH = () => `${appHome().replace(/\\/g, "/")}/mods/usagi-hooks/hook-tap.py`;
-const UPDATER_PATH = () => `${appHome()}/mods/usagi-settings/updater.py`;
-const runUpdater = (mode, timeout) => (
-  settings()?.wsl
-    ? exec("python3", ["-X", "utf8", "./mods/usagi-settings/updater.py", mode, "--app-home", ".", "--current-version", THEME_VERSION], { cwd: appHome(), timeout })
-    : exec(PY(), ["-X", "utf8", UPDATER_PATH(), mode, "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout })
-);
+const SETTINGS_FILE = () => joinAppPath(appHome(), "settings.json");
+const TAP_PATH = () => formatTapPath(appHome(), Boolean(settings()?.wsl));
+const runUpdater = async (mode, timeout) => {
+  const candidates = updaterExecCandidates(appHome(), mode, THEME_VERSION, timeout, Boolean(settings()?.wsl), platform());
+  let lastRes = null;
+  let lastErr = null;
+  for (const c of candidates) {
+    const t0 = Date.now();
+    let err = null;
+    try {
+      const res = await exec(c.cmd, c.args, c.opts);
+      lastRes = res;
+      const raw = (res?.stdout || "").trim();
+      if (res?.code === 0 && raw) {
+        try {
+          JSON.parse(raw);
+          return res;
+        } catch {}
+      }
+    } catch (e) {
+      err = e;
+      lastErr = e;
+    }
+    if (isTimeoutFailure(err, Date.now() - t0, c.opts?.timeout ?? timeout)) break;
+  }
+  if (lastRes) return lastRes;
+  throw lastErr ?? new Error("python interpreter not found");
+};
 
 function loadLocalPrefs() {
   if (shared("usagi.prefs")) return normalizePrefs(shared("usagi.prefs"));
@@ -612,7 +631,7 @@ export default class UsagiSettings extends View {
 
   pageHookLog(t) {
     const hl = this.s().hookLog;
-    const py = platform() === "windows" ? "python" : "python3";
+    const py = !settings()?.wsl && platform() === "windows" ? "python" : "python3";
     const wrapCmd = `${py} "${TAP_PATH()}" --name my-hook --event Stop -- <your-hook-cmd>`;
     const recentCount = shared("usagi.hooks")?.recent?.length ?? 0;
 

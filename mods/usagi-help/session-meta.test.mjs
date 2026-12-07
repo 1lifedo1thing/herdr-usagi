@@ -60,7 +60,8 @@ test("session-meta.py resolves package names, git worktree/branch, and tail assi
       "print(json.dumps({'pkg1': pkg1, 'pkg2': pkg2, 'wt': wt, 'linked': linked, 'br': br, 'agy_md': agy_md, 'cl_md': cl_md, 't1': t1, 't2': t2}))",
     ].join("\n");
 
-    const stdout = execFileSync("python3", ["-X", "utf8", "-c", pyCode], { encoding: "utf8" });
+    const pyBin = process.platform === "win32" ? "python" : "python3";
+    const stdout = execFileSync(pyBin, ["-X", "utf8", "-c", pyCode], { encoding: "utf8" });
     const res = JSON.parse(stdout);
     assert.equal(res.pkg1, "@scope/demo-pkg");
     assert.equal(res.pkg2, "voice-engine");

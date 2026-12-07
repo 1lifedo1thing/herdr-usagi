@@ -123,3 +123,52 @@ export function hasThemeUpdate(updState, currentVer = THEME_VERSION) {
   if (!updState.latestVersion) return false;
   return compareSemver(updState.latestVersion, currentVer) > 0;
 }
+
+export function normalizeAppHome(base) {
+  const s = String(base ?? "");
+  if (!s || s === "/" || /^[A-Za-z]:[\\/]+$/.test(s)) return s;
+  return s.replace(/[\\/]+$/, "");
+}
+
+export function joinAppPath(base, rel) {
+  const norm = normalizeAppHome(base);
+  const cleanRel = String(rel ?? "").replace(/^[\\/]+/, "");
+  if (!norm) return cleanRel;
+  if (norm === "/") return `/${cleanRel}`;
+  return `${norm.replace(/[\\/]+$/, "")}/${cleanRel}`;
+}
+
+export function isTimeoutFailure(err, elapsedMs = 0, timeoutMs = 0) {
+  const msg = String(err?.message ?? err ?? "");
+  if (/\b(?:timed?\s*out|timeout)\b/i.test(msg)) return true;
+  return timeoutMs > 0 && elapsedMs >= Math.max(2000, timeoutMs - 1000);
+}
+
+export function formatTapPath(appHomeDir, wsl = false) {
+  let p = joinAppPath(appHomeDir, "mods/usagi-hooks/hook-tap.py").replace(/\\/g, "/");
+  if (wsl) {
+    const m = /^([A-Za-z]):\/(.*)$/.exec(p);
+    if (m) p = `/mnt/${m[1].toLowerCase()}/${m[2]}`;
+  }
+  return p;
+}
+
+export function updaterExecCandidates(appHomeDir, mode, currentVersion = THEME_VERSION, timeout = 15000, wsl = false, plat = "macos") {
+  const cleanHome = normalizeAppHome(appHomeDir);
+  if (wsl) {
+    return [{
+      cmd: "python3",
+      args: ["-X", "utf8", "./mods/usagi-settings/updater.py", mode, "--app-home", ".", "--current-version", currentVersion],
+      opts: { cwd: cleanHome, timeout },
+    }];
+  }
+  const baseArgs = ["-X", "utf8", joinAppPath(cleanHome, "mods/usagi-settings/updater.py"), mode, "--app-home", cleanHome, "--current-version", currentVersion];
+  if (plat !== "windows") {
+    return [{ cmd: "python3", args: baseArgs, opts: { timeout } }];
+  }
+  return [
+    { cmd: "python", args: baseArgs, opts: { timeout } },
+    { cmd: "py", args: ["-3", ...baseArgs], opts: { timeout } },
+    { cmd: "python3", args: baseArgs, opts: { timeout } },
+  ];
+}

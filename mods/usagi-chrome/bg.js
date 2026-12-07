@@ -22,9 +22,80 @@ export function retiredSceneIds(legacyScenes, scenes) {
   return Object.keys(legacyScenes ?? {}).filter((id) => !active.has(id));
 }
 
+export function normalizeAppHome(base) {
+  const s = String(base ?? "");
+  if (!s || s === "/" || /^[A-Za-z]:[\\/]+$/.test(s)) return s;
+  return s.replace(/[\\/]+$/, "");
+}
+
+export function joinAppPath(base, rel) {
+  const norm = normalizeAppHome(base);
+  const cleanRel = String(rel ?? "").replace(/^[\\/]+/, "");
+  if (!norm) return cleanRel;
+  if (norm === "/") return `/${cleanRel}`;
+  return `${norm.replace(/[\\/]+$/, "")}/${cleanRel}`;
+}
+
+export function isTimeoutFailure(err, elapsedMs = 0, timeoutMs = 0) {
+  const msg = String(err?.message ?? err ?? "");
+  if (/\b(?:timed?\s*out|timeout)\b/i.test(msg)) return true;
+  return timeoutMs > 0 && elapsedMs >= Math.max(2000, timeoutMs - 1000);
+}
+
+export function pythonExecCandidates(args, opts = {}, wsl = false, plat = "macos") {
+  const baseArgs = ["-X", "utf8", ...args];
+  if (wsl || plat !== "windows") {
+    return [{ cmd: "python3", args: baseArgs, opts }];
+  }
+  return [
+    { cmd: "python", args: baseArgs, opts },
+    { cmd: "py", args: ["-3", ...baseArgs], opts },
+    { cmd: "python3", args: baseArgs, opts },
+  ];
+}
+
+export function blurExecCandidates(appHomeDir, sc, blurPct, wsl = false, plat = "macos") {
+  const pct = String(blurPct);
+  const srcRel = crispScenePath(sc);
+  const dstRel = scenePath(sc, blurPct);
+  if (wsl) {
+    return pythonExecCandidates(
+      ["./mods/usagi-chrome/blur.py", `./${srcRel}`, `./${dstRel}`, pct],
+      { cwd: normalizeAppHome(appHomeDir), timeout: 15000 },
+      true,
+      plat,
+    );
+  }
+  return pythonExecCandidates(
+    [joinAppPath(appHomeDir, "mods/usagi-chrome/blur.py"), joinAppPath(appHomeDir, srcRel), joinAppPath(appHomeDir, dstRel), pct],
+    { timeout: 15000 },
+    false,
+    plat,
+  );
+}
+
+export function updaterExecCandidates(appHomeDir, mode, currentVersion, timeout = 12000, wsl = false, plat = "macos") {
+  const cleanHome = normalizeAppHome(appHomeDir);
+  if (wsl) {
+    return pythonExecCandidates(
+      ["./mods/usagi-settings/updater.py", mode, "--app-home", ".", "--current-version", currentVersion],
+      { cwd: cleanHome, timeout },
+      true,
+      plat,
+    );
+  }
+  return pythonExecCandidates(
+    [joinAppPath(cleanHome, "mods/usagi-settings/updater.py"), mode, "--app-home", cleanHome, "--current-version", currentVersion],
+    { timeout },
+    false,
+    plat,
+  );
+}
+
 // Matches crisp 2560x1440 PNGs, dynamic on-demand blurred cache PNGs under backgrounds/.usagi-blur/,
-// and any legacy backgrounds/blur/*-soft|strong.jpg so toggling blur or stepping scenes never locks out updates.
-export const SCENE_RE = /"image":\s*"backgrounds\/(?:\.usagi-blur\/usagi-pixel-[a-z-]+-b\d{1,3}\.png|blur\/usagi-pixel-[a-z-]+-(?:soft|strong)\.jpg|usagi-pixel-[a-z-]+\.png)"/;
+// and any legacy backgrounds/blur/*-soft|strong.jpg (both POSIX `/` and Windows-escaped `\\` separators)
+// so toggling blur or stepping scenes never locks out updates.
+export const SCENE_RE = /"image":\s*"backgrounds(?:\/|\\\\)(?:\.usagi-blur(?:\/|\\\\)usagi-pixel-[a-z-]+-b\d{1,3}\.png|blur(?:\/|\\\\)usagi-pixel-[a-z-]+-(?:soft|strong)\.jpg|usagi-pixel-[a-z-]+\.png)"/;
 export const UI_FONT_RE = /"ui_font":\s*"[^"]*"/;
 
 export function uiFontValue(normalFont = false, plat = "macos") {
@@ -77,7 +148,10 @@ export function paintLayout(text, sc, scenes, blur = 0, normalFont = false, plat
   }
   const colors = `"colors": ${oneLine(sc.colors)}`;
   if (/"colors":\s*\{[^{}]*\}/.test(out)) out = out.replace(/"colors":\s*\{[^{}]*\}/, colors);
-  else out = out.replace(/^([ \t]*)"theme":\s*"[^"]*",[ \t]*$/m, (line, indent) => `${line}\n${indent}${colors},`);
+  else out = out.replace(/^([ \t]*)"theme":\s*"[^"]*",[ \t]*(\r?)$/m, (line, indent, cr) => {
+    const eol = cr ? "\r\n" : "\n";
+    return `${line.replace(/\r$/, "")}${eol}${indent}${colors},${cr}`;
+  });
   out = out.replace(SCENE_RE, `"image": "${scenePath(sc, blur)}"`);
   if (UI_FONT_RE.test(out)) {
     out = out.replace(UI_FONT_RE, `"ui_font": "${uiFontValue(Boolean(normalFont), plat)}"`);

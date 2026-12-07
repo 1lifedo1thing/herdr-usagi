@@ -11,12 +11,14 @@ files in the same directory (keeping the newest 16). Backend order:
   3. Pure Python 3 stdlib (zlib + struct): 3-pass separable box blur on 320x180
      RGB image (zero third-party dependencies on macOS, Windows, and Linux).
 """
+import errno
 import math
 import os
 import shutil
 import struct
 import subprocess
 import sys
+import time
 import zlib
 
 CACHE_KEEP = 16
@@ -32,8 +34,16 @@ def sigma_for_pct(pct, target_w=FAST_W):
     return max(0.5, round(ref_sigma * (target_w / float(FAST_W)), 2))
 
 
-def atomic_replace(tmp_path, dst_path):
-    os.replace(tmp_path, dst_path)
+def atomic_replace(tmp_path, dst_path, retries=6, delay=0.05):
+    for attempt in range(retries):
+        try:
+            os.replace(tmp_path, dst_path)
+            return
+        except OSError as exc:
+            retryable = isinstance(exc, PermissionError) or exc.errno in (errno.EACCES, errno.EBUSY)
+            if not retryable or attempt + 1 >= retries:
+                raise
+            time.sleep(delay * (attempt + 1))
 
 
 def prune_cache(dst_path, keep=CACHE_KEEP):
@@ -94,6 +104,7 @@ def blur_with_ffmpeg(src, tmp, pct):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         timeout=12,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     return proc.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0
 

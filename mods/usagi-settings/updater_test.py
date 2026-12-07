@@ -3,13 +3,16 @@
 import io
 import json
 import os
+import ssl
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -307,6 +310,118 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual((app_home / "mods" / "usagi-spaces" / "places.json").read_text(encoding="utf-8"), '{"my-space":"cave"}\n')
             # main.js touched even though its bytes did not change (because scenes.js changed):
             self.assertGreater((app_home / "mods" / "usagi-chrome" / "main.js").stat().st_mtime, 1_700_000_000)
+
+    def test_cross_platform_wsl_dot_app_home_drvfs_chmod_windows_lock_retry_and_backslash_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            app_home = tdir / "herdr-app"
+            (app_home / "layouts").mkdir(parents=True)
+            (app_home / "themes").mkdir(parents=True)
+            (app_home / "backgrounds").mkdir(parents=True)
+            (app_home / "mods" / "usagi-pane").mkdir(parents=True)
+            (app_home / "mods" / "usagi-settings").mkdir(parents=True)
+
+            # Simulate a Windows user layout with backslash separators pointing at a retired scene:
+            (app_home / "layouts" / "usagi-pixel.json").write_text(json.dumps({
+                "id": "root",
+                "type": "row",
+                "children": [],
+                "background": {"image": "backgrounds\\usagi-pixel-rou-ramen.png", "fit": "cover"},
+                "theme": "usagi-pixel",
+                "colors": {"accent": "#ffbe55", "background": "#43271bc4"},
+                "ui_font": "Segoe UI",
+            }), encoding="utf-8")
+
+            zip_path = tdir / "release-1.2.1.zip"
+            root = "herdr-usagi-1.2.1"
+            files = {
+                f"{root}/version.json": json.dumps({"version": "1.2.1", "repo": "cainevoss/herdr-usagi", "branch": "main", "notes": {}}),
+                f"{root}/layouts/usagi-pixel.json": json.dumps({
+                    "id": "root", "type": "row", "children": [],
+                    "background": {"image": "backgrounds/usagi-pixel-starry-meadow.png", "fit": "cover"},
+                    "theme": "usagi-pixel", "colors": {"accent": "#ffe066", "background": "#0d142ec4"}, "ui_font": "Galmuri11",
+                }),
+                f"{root}/themes/usagi-pixel.json": json.dumps({"colors": {"accent": "#ffe066"}}),
+                f"{root}/backgrounds/usagi-pixel-starry-meadow.png": b"BG_STARRY",
+                f"{root}/backgrounds/usagi-pixel-autumn-camp.png": b"BG_CAMP",
+                f"{root}/mods/usagi-chrome/mod.json": json.dumps({"place": "none"}),
+                f"{root}/mods/usagi-chrome/scenes.js": 'export const LEGACY_SCENES = Object.freeze({"rou-ramen": "autumn-camp"});\n',
+                f"{root}/mods/usagi-pane/mod.json": json.dumps({"place": "none"}),
+                f"{root}/mods/usagi-pane/main.js": "// pane\n",
+                f"{root}/mods/usagi-settings/mod.json": json.dumps({"place": "none"}),
+                f"{root}/mods/usagi-settings/main.js": "// settings\n",
+            }
+            with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for rel, content in files.items():
+                    zf.writestr(rel, content.encode("utf-8") if isinstance(content, str) else content)
+
+            # 1. WSL relative `--app-home .` with cwd=app_home remaps backslash layout path cleanly:
+            proc = subprocess.run(
+                [sys.executable, str(HERE / "updater.py"), "--apply", "--app-home", ".", "--current-version", "1.2.0", "--archive-url", zip_path.as_uri()],
+                cwd=str(app_home), capture_output=True, text=True, check=True,
+            )
+            out = json.loads(proc.stdout)
+            self.assertTrue(out["ok"], out)
+            updated_layout = json.loads((app_home / "layouts" / "usagi-pixel.json").read_text(encoding="utf-8"))
+            self.assertEqual(updated_layout["background"]["image"], "backgrounds/usagi-pixel-autumn-camp.png")
+            self.assertEqual(updated_layout["ui_font"], "Segoe UI")
+
+            # 2. WSL DrvFs chmod PermissionError and Windows transient os.replace PermissionError recover cleanly:
+            target = app_home / "mods" / "usagi-pane" / "retry_probe.js"
+            real_replace = os.replace
+            attempts = {"replace": 0}
+
+            def flaky_replace(src, dst):
+                attempts["replace"] += 1
+                if attempts["replace"] < 3:
+                    raise PermissionError("simulated Windows Defender / Herdr lock")
+                return real_replace(src, dst)
+
+            with patch.object(updater.os, "chmod", side_effect=PermissionError("DrvFs chmod unsupported")), \
+                 patch.object(updater.os, "replace", side_effect=flaky_replace), \
+                 patch.object(updater.time, "sleep"):
+                changed = updater.atomic_write_bytes(target, b"// retried ok\n")
+            self.assertTrue(changed)
+            self.assertEqual(attempts["replace"], 3)
+            self.assertEqual(target.read_bytes(), b"// retried ok\n")
+            # 3. Unchanged non-0o644 file on WSL DrvFs (where chmod raises PermissionError) MUST remain idempotent (return False):
+            if os.name != "nt":
+                os.chmod(target, 0o755)
+            with patch.object(updater.os, "chmod", side_effect=PermissionError("DrvFs chmod unsupported")):
+                unchanged = updater.atomic_write_bytes(target, b"// retried ok\n")
+            self.assertFalse(unchanged)
+            self.assertIn("/etc/ssl/certs/ca-certificates.crt", updater.SSL_CA_FALLBACKS)
+            self.assertIn("/etc/pki/tls/certs/ca-bundle.crt", updater.SSL_CA_FALLBACKS)
+            self.assertIn("/etc/ssl/ca-bundle.pem", updater.SSL_CA_FALLBACKS)
+
+            # 4. SSL CA fallback skips broken/failing CA files and succeeds on the next valid Linux distro CA path:
+            ca_calls = []
+
+            class _Resp:
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    return False
+                def read(self):
+                    return b'{"version":"1.2.1"}'
+
+            def fake_ctx(cafile=None):
+                ca_calls.append(cafile)
+                if cafile == "/etc/ssl/cert.pem":
+                    raise ssl.SSLError("broken CA file")
+                return cafile or "default"
+
+            def fake_urlopen(req, timeout=15.0, context=None):
+                if context == "default":
+                    raise urllib.error.URLError(ssl.SSLCertVerificationError("missing default certs"))
+                return _Resp()
+
+            with patch.object(updater.os.path, "exists", side_effect=lambda p: p in ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt")), \
+                 patch.object(updater.ssl, "create_default_context", side_effect=fake_ctx), \
+                 patch.object(updater.urllib.request, "urlopen", side_effect=fake_urlopen):
+                raw = updater._open_url_bytes("https://raw.githubusercontent.com/cainevoss/herdr-usagi/main/version.json")
+            self.assertEqual(raw, b'{"version":"1.2.1"}')
+            self.assertEqual(ca_calls, [None, "/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt"])
 
 
 if __name__ == "__main__":

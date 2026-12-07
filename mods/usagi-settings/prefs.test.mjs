@@ -25,6 +25,10 @@ import {
   mergeSettingsText,
   compareSemver,
   hasThemeUpdate,
+  joinAppPath,
+  isTimeoutFailure,
+  formatTapPath,
+  updaterExecCandidates,
 } from "./prefs.js";
 import { SETTINGS_STR } from "./i18n.js";
 import { SCENES } from "../usagi-chrome/scenes.js";
@@ -212,6 +216,30 @@ test("SCENE_LIST, GROUPS, ROSTER_META, and DEFAULT_PREFS match manifest, and Eng
   assert.equal(hasThemeUpdate({ latestVersion: "1.3.0", hasUpdate: true }, "1.2.0"), true);
   assert.equal(hasThemeUpdate({ latestVersion: "1.2.0", hasUpdate: true }, "1.2.0"), false);
   assert.equal(hasThemeUpdate(null, "1.2.0"), false);
+});
+
+test("updaterExecCandidates handles Linux, macOS, native Windows (py -3 fallback), and Windows WSL", () => {
+  const wsl = updaterExecCandidates("C:\\Users\\alice\\.config\\herdr-app\\", "--apply", "1.2.1", 90000, true, "windows");
+  assert.deepEqual(wsl, [{
+    cmd: "python3",
+    args: ["-X", "utf8", "./mods/usagi-settings/updater.py", "--apply", "--app-home", ".", "--current-version", "1.2.1"],
+    opts: { cwd: "C:\\Users\\alice\\.config\\herdr-app", timeout: 90000 },
+  }]);
+  const win = updaterExecCandidates("C:\\Users\\alice\\.config\\herdr-app\\", "--check", "1.2.1", 15000, false, "windows");
+  assert.deepEqual(win.map((c) => c.cmd), ["python", "py", "python3"]);
+  assert.deepEqual(win[0].args, ["-X", "utf8", "C:\\Users\\alice\\.config\\herdr-app/mods/usagi-settings/updater.py", "--check", "--app-home", "C:\\Users\\alice\\.config\\herdr-app", "--current-version", "1.2.1"]);
+  assert.deepEqual(win[1].args.slice(0, 3), ["-3", "-X", "utf8"]);
+  const linux = updaterExecCandidates("/home/alice/.config/herdr-app/", "--check", "1.2.1", 15000, false, "linux");
+  assert.equal(linux.length, 1);
+  assert.equal(linux[0].cmd, "python3");
+  assert.equal(linux[0].args[2], "/home/alice/.config/herdr-app/mods/usagi-settings/updater.py");
+  assert.equal(joinAppPath("/", "settings.json"), "/settings.json");
+  assert.equal(isTimeoutFailure(new Error("timeout exceeded"), 50, 90000), true);
+  assert.equal(isTimeoutFailure(null, 89500, 90000), true);
+  assert.equal(isTimeoutFailure(new Error("spawn python ENOENT"), 15, 90000), false);
+  assert.equal(formatTapPath("C:\\Users\\alice\\.config\\herdr-app\\", true), "/mnt/c/Users/alice/.config/herdr-app/mods/usagi-hooks/hook-tap.py");
+  assert.equal(formatTapPath("C:\\", true), "/mnt/c/mods/usagi-hooks/hook-tap.py");
+  assert.equal(formatTapPath("C:\\Users\\alice\\.config\\herdr-app\\", false), "C:/Users/alice/.config/herdr-app/mods/usagi-hooks/hook-tap.py");
 });
 
 console.log(`all passed (${ok})`);

@@ -5,7 +5,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, settings, shared, setShared, updates, layout, appHome, home, exec, readTextFile, writeTextFile, checking, nextCommand, openOverlay } from "herdr";
 import { THEME_VERSION, SCENES, LEGACY_SCENES, DEFAULT_PROTAGONIST, protagonistOf } from "./scenes.js";
-import { SCENE_RE, TIMEOUT, raceTimeout, isApplyLocked, retiredSceneIds, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
+import { SCENE_RE, TIMEOUT, raceTimeout, isApplyLocked, retiredSceneIds, joinAppPath, isTimeoutFailure, blurExecCandidates, updaterExecCandidates, normalizeBlur, scenePath, paintLayout } from "./bg.js";
 
 const BG_CACHE_REV = "2";
 
@@ -20,7 +20,6 @@ const platform = () => {
   const h = home();
   return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
 };
-const PY = () => (platform() === "windows" ? "python" : "python3");
 const NORMAL_FONT = () => {
   if (_normFont) return _normFont;
   const p = platform();
@@ -205,16 +204,31 @@ export default class UsagiChrome extends View {
     this.checkingThemeUpdate = true;
     cx.spawn(async (asyncCx) => {
       try {
-        const script = `${appHome()}/mods/usagi-settings/updater.py`;
+        const script = joinAppPath(appHome(), "mods/usagi-settings/updater.py");
         if (!(await fs.exists(script))) return;
-        const res = settings()?.wsl
-          ? await exec("python3", ["-X", "utf8", "./mods/usagi-settings/updater.py", "--check", "--app-home", ".", "--current-version", THEME_VERSION], { cwd: appHome(), timeout: 12000 })
-          : await exec(PY(), ["-X", "utf8", script, "--check", "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout: 12000 });
-        const out = JSON.parse((res.stdout || "").trim() || "{}");
+        const candidates = updaterExecCandidates(appHome(), "--check", THEME_VERSION, 12000, Boolean(settings()?.wsl), platform());
+        let out = null;
+        for (const c of candidates) {
+          const t0 = Date.now();
+          let err = null;
+          try {
+            const res = await exec(c.cmd, c.args, c.opts);
+            const raw = (res?.stdout || "").trim();
+            if (res?.code === 0 && raw) {
+              try {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === "object") { out = parsed; break; }
+              } catch {}
+            }
+          } catch (e) {
+            err = e;
+          }
+          if (isTimeoutFailure(err, Date.now() - t0, c.opts?.timeout ?? 12000)) break;
+        }
         if (out?.ok) {
           setShared("usagi.update", out);
           try { localStorage.setItem("usagi.update.checkedAt", String(Date.now())); } catch {}
-          asyncCx.notify();
+          if (this.alive) asyncCx.notify();
         }
       } catch {}
       finally {
@@ -248,13 +262,13 @@ export default class UsagiChrome extends View {
       return;
     }
     const sleep = (ms) => cx.sleep(ms);
-    const blurDir = `${appHome()}/backgrounds/.usagi-blur`;
+    const blurDir = joinAppPath(appHome(), "backgrounds/.usagi-blur");
     try {
       const entries = await raceTimeout(fs.readdir(blurDir), 1500, sleep);
       if (Array.isArray(entries)) {
         for (const name of entries) {
           if (typeof name === "string" && name.endsWith(".png")) {
-            await raceTimeout(fs.unlink(`${blurDir}/${name}`), 1000, sleep).catch(() => {});
+            await raceTimeout(fs.unlink(joinAppPath(blurDir, name)), 1000, sleep).catch(() => {});
           }
         }
       }
@@ -267,7 +281,7 @@ export default class UsagiChrome extends View {
     if (!this.needsBgCacheMigration()) return;
     const sleep = (ms) => cx.sleep(ms);
     for (const oldId of retiredSceneIds(LEGACY_SCENES, SCENES)) {
-      const p = `${appHome()}/backgrounds/usagi-pixel-${oldId}.png`;
+      const p = joinAppPath(appHome(), `backgrounds/usagi-pixel-${oldId}.png`);
       try {
         const exists = await raceTimeout(fs.exists(p), 1000, sleep);
         if (exists === true) await raceTimeout(fs.unlink(p), 1000, sleep).catch(() => {});
@@ -279,16 +293,23 @@ export default class UsagiChrome extends View {
   async ensureBlurredFile(sc, blurPct, cx) {
     if (blurPct <= 0) return 0;
     const sleep = (ms) => cx.sleep(ms);
-    const dst = `${appHome()}/${scenePath(sc, blurPct)}`;
+    const dst = joinAppPath(appHome(), scenePath(sc, blurPct));
     try {
       if ((await raceTimeout(fs.exists(dst), 1500, sleep)) === true) return blurPct;
     } catch {}
-    const src = `${appHome()}/${crispScenePath(sc)}`;
-    const script = `${appHome()}/mods/usagi-chrome/blur.py`;
-    try {
-      const res = await raceTimeout(exec(PY(), [script, src, dst, String(blurPct)], { timeout: 15000 }), 16500, sleep);
-      if (res !== TIMEOUT && res?.code === 0 && (await raceTimeout(fs.exists(dst), 1500, sleep)) === true) return blurPct;
-    } catch {}
+    const candidates = blurExecCandidates(appHome(), sc, blurPct, Boolean(settings()?.wsl), platform());
+    for (const c of candidates) {
+      const t0 = Date.now();
+      let err = null;
+      try {
+        const res = await raceTimeout(exec(c.cmd, c.args, c.opts), 16500, sleep);
+        if (res === TIMEOUT) break;
+        if (res?.code === 0 && (await raceTimeout(fs.exists(dst), 1500, sleep)) === true) return blurPct;
+      } catch (e) {
+        err = e;
+      }
+      if (isTimeoutFailure(err, Date.now() - t0, c.opts?.timeout ?? 15000)) break;
+    }
     return 0;
   }
 
@@ -314,7 +335,7 @@ export default class UsagiChrome extends View {
         if (!this.alive || this.applyGen !== gen) break;
         // If user dragged the slider or toggled font while blur.py was running, jump straight to the latest target.
         if (desiredSceneKey() !== key) continue;
-        const file = `${appHome()}/layouts/${name}.json`;
+        const file = joinAppPath(appHome(), `layouts/${name}.json`);
         const text = await this.readLayoutText(file, cx);
         if (!this.alive || this.applyGen !== gen) break;
         if (text && SCENE_RE.test(text)) {

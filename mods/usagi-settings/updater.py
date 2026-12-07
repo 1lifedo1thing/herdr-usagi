@@ -7,7 +7,10 @@ directory before atomically replacing target files via `os.replace` (`mod.json` 
 `usagi-settings` last), while preserving user preferences, custom keybindings,
 party assignments (`jobs.json`), cached blurred wallpapers, and active scene colors.
 """
+from __future__ import annotations
+
 import argparse
+import errno
 import json
 import os
 import re
@@ -31,6 +34,12 @@ DEFAULT_ARCHIVE_URLS = (
     f"https://github.com/{DEFAULT_REPO}/archive/refs/heads/main.zip",
 )
 USER_AGENT = "herdr-usagi-updater/1.2"
+SSL_CA_FALLBACKS = (
+    "/etc/ssl/cert.pem",
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+)
 PRESERVED_MOD_FILES = frozenset({"gpui-kit.d.ts", "herdr.d.ts", "jobs.json", "places.json", ".DS_Store"})
 LEGACY_KEY_UPGRADES = {
     ("layout:usagi-pixel", "cmd-w"): frozenset({"mod.open:close-session", "tab.close"}),
@@ -86,10 +95,16 @@ def _open_url_bytes(url: str, timeout: float = 15.0) -> bytes:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             return resp.read()
     except urllib.error.URLError as exc:
-        if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError) and os.path.exists("/etc/ssl/cert.pem"):
-            ctx_mac = ssl.create_default_context(cafile="/etc/ssl/cert.pem")
-            with urllib.request.urlopen(req, timeout=timeout, context=ctx_mac) as resp:
-                return resp.read()
+        if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
+            for ca_path in SSL_CA_FALLBACKS:
+                if not os.path.exists(ca_path):
+                    continue
+                try:
+                    ctx_ca = ssl.create_default_context(cafile=ca_path)
+                    with urllib.request.urlopen(req, timeout=timeout, context=ctx_ca) as resp:
+                        return resp.read()
+                except (urllib.error.URLError, ssl.SSLError, OSError):
+                    continue
         raise
 
 
@@ -126,13 +141,44 @@ def detect_installed_version(app_home: Path, cli_version: str | None) -> str:
     return "1.0.0"
 
 
+def _replace_with_retry(src_path: Path, dst_path: Path, retries: int = 6, delay: float = 0.05) -> None:
+    for attempt in range(retries):
+        try:
+            os.replace(str(src_path), str(dst_path))
+            return
+        except OSError as exc:
+            retryable = isinstance(exc, PermissionError) or exc.errno in (errno.EACCES, errno.EBUSY)
+            if not retryable or attempt + 1 >= retries:
+                raise
+            time.sleep(delay * (attempt + 1))
+
+
+def _rewrite_in_place(dst: Path, data: bytes, retries: int = 3, delay: float = 0.04) -> None:
+    for attempt in range(retries):
+        try:
+            with open(dst, "r+b") as fh:
+                fh.seek(0)
+                fh.write(data)
+                fh.truncate()
+                fh.flush()
+            return
+        except OSError as exc:
+            retryable = isinstance(exc, PermissionError) or exc.errno in (errno.EACCES, errno.EBUSY)
+            if not retryable or attempt + 1 >= retries:
+                return
+            time.sleep(delay * (attempt + 1))
+
+
 def atomic_write_bytes(dst: Path, data: bytes) -> bool:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.is_file():
         try:
             if dst.read_bytes() == data:
                 if os.name != "nt" and (dst.stat().st_mode & 0o777) != 0o644:
-                    os.chmod(dst, 0o644)
+                    try:
+                        os.chmod(dst, 0o644)
+                    except OSError:
+                        pass
                 return False
         except OSError:
             pass
@@ -148,19 +194,15 @@ def atomic_write_bytes(dst: Path, data: bytes) -> bool:
             except OSError:
                 pass
         if os.name != "nt":
-            os.chmod(tmp_path, 0o644)
-        os.replace(str(tmp_path), str(dst))
+            try:
+                os.chmod(tmp_path, 0o644)
+            except OSError:
+                pass
+        _replace_with_retry(tmp_path, dst)
         # Emit an explicit non-hidden Modify(Data) write event on live-watched code/config/SVG files
         # so Herdr's file watcher (which ignores hidden `.usagi-tmp-*` paths) reloads every updated mod in place.
         if dst.suffix.lower() in {".js", ".mjs", ".json", ".svg"}:
-            try:
-                with open(dst, "r+b") as fh:
-                    fh.seek(0)
-                    fh.write(data)
-                    fh.truncate()
-                    fh.flush()
-            except OSError:
-                pass
+            _rewrite_in_place(dst, data)
         return True
     except Exception:
         try:
@@ -179,13 +221,9 @@ def touch_watched_file(dst: Path) -> None:
         return
     try:
         data = dst.read_bytes()
-        with open(dst, "r+b") as fh:
-            fh.seek(0)
-            fh.write(data)
-            fh.truncate()
-            fh.flush()
     except OSError:
-        pass
+        return
+    _rewrite_in_place(dst, data)
 
 
 def load_legacy_scenes_from_pkg(pkg_root: Path) -> dict[str, str]:
@@ -271,22 +309,25 @@ def merge_layout_preserving_look(
                 bg = existing.get("background")
                 if isinstance(bg, dict) and isinstance(bg.get("image"), str) and "usagi-pixel-" in bg["image"]:
                     img = bg["image"]
+                    img_norm = img.replace("\\", "/")
                     rewritten = None
                     if valid_bg_names:
                         m = re.match(
                             r"^backgrounds/(?:(\.usagi-blur|blur)/)?usagi-pixel-([a-z-]+?)(?:-b\d{1,3}|-(?:soft|strong))?\.(?:png|jpg)$",
-                            img,
+                            img_norm,
                         )
                         if m:
                             subdir, sid = m.group(1), m.group(2)
                             mapped = (legacy_scenes or {}).get(sid, sid)
                             crisp_name = f"usagi-pixel-{mapped}.png"
-                            missing_on_disk = app_home is not None and not (app_home / img).is_file()
+                            missing_on_disk = app_home is not None and not (app_home / Path(*img_norm.split("/"))).is_file()
                             if mapped != sid or (subdir is not None and missing_on_disk) or f"usagi-pixel-{sid}.png" not in valid_bg_names:
                                 if crisp_name in valid_bg_names:
                                     rewritten = {**bg, "image": f"backgrounds/{crisp_name}"}
                                 else:
                                     rewritten = incoming.get("background")
+                            elif img != img_norm:
+                                rewritten = {**bg, "image": img_norm}
                     incoming["background"] = rewritten if rewritten is not None else bg
                 cols = existing.get("colors")
                 if isinstance(cols, dict) and cols.get("accent") and cols.get("background"):
