@@ -146,14 +146,6 @@ herdr-app do layout.switch --name usagi-pixel
 | 点击左上角 `<主角名> · Day N` | 立即切换下一套像素场景 |
 | 点击顶栏右上角 **柱状图图标** | 打开 / 收起 **USAGE CHRONICLE** 用量分析抽屉 |
 
-## 贡献者
-
-感谢所有参与贡献的伙伴，特别感谢 [**@marchcat**](https://github.com/marchcat)（Linux 彩色精灵渲染、本机新建空间定位、Antigravity 用量统计修复与 Hermes Agent 集成）。
-
-<a href="https://github.com/cainevoss/herdr-usagi/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=cainevoss/herdr-usagi" alt="Contributors" />
-</a>
-
 ## 致谢与声明
 
 - **上游基础**：基于 [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren)（Apache-2.0）与 [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1)（`@HSUNEH`），其上游源自 [herdr-traveler](https://github.com/franky5440-afk/herdr-traveler) 及 Herdr 内置 mods。完整声明见 [`NOTICE`](NOTICE) 与 [`LICENSES/`](LICENSES/)。
