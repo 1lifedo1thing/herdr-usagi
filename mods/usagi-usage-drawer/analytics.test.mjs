@@ -42,6 +42,30 @@ const SAMPLE_PACKED = {
   ],
 };
 
+test("unavailable Hermes cost remains unknown in every scope without dropping requests or tokens", () => {
+  const rows = unpackDataset({ apps: ['hermes', 'codex'], models: ['hermes-model', 'codex-model'], providers: ['one'], records: [
+    [NOW - 120, 0, 0, 0, 10, 5, 0, 4, null, 900, ''],
+    [NOW - 180, 1, 0, 1, 20, 6, 0, 0, 0.02, 800, ''],
+  ] });
+  const [hermes, codex] = rows;
+  assert.equal(hermes.cost, null);
+  assert.equal(formatUsd(hermes.cost), '—');
+  const summary = computeSummary(rows);
+  assert.equal(summary.totalRequests, 2);
+  assert.equal(summary.realTotalTokens, 45);
+  assert.equal(summary.totalCost, null);
+  assert.equal(computeSummary([codex]).totalCost, 0.02);
+  assert.equal(buildTrendSeries(rows, 'today', NOW).points.find(r => r.requests).cost, null);
+  const day = localDayKey(new Date(NOW * 1000));
+  assert.equal(buildDayHourlySeries(rows, day).find(r => r.requests).cost, null);
+  const heatmap = buildHeatmapGrid(rows, 'cost', NOW);
+  assert.equal(heatmap.weeks.flat().find(r => r.key === day).cost, null);
+  assert.equal(heatmap.totals.cost, null);
+  assert.equal(buildProviderStats(rows).find(r => r.app === 'hermes').totalCost, null);
+  assert.equal(buildModelStats(rows).find(r => r.app === 'hermes').avgCost, null);
+  assert.equal(buildModelStats(rows).find(r => r.app === 'codex').avgCost, 0.02);
+});
+
 test("unpackDataset, filterRecords, and computeSummary match exact cc-switch Hero KPI formulas", () => {
   const all = unpackDataset(SAMPLE_PACKED);
   assert.equal(all.length, 4);

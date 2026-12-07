@@ -16,6 +16,7 @@
 
 ### 新增（Added）
 
+- **USAGE CHRONICLE 支持展示 Hermes Agent 用量**（[#5](https://github.com/cainevoss/herdr-usagi/pull/5)）：在 **USAGE CHRONICLE**（`usagi-usage-drawer`）中新增 Hermes 筛选统计，读取本机 `HERMES_HOME`（默认 `~/.hermes`）近期 `logs/agent.log` 并通过 `sqlite3` 识别本机会话的 Token 记录（不读取对话正文，不计入网关会话）。
 - **12 款全新 `SPACES` 像素地标头像（`usagi-spaces`，8 → 20 款）**：新增 `cave`（小八洞穴）、`bookshop`（古本屋书摊）、`omurice`（巨型蛋包饭）、`rice`（无限白米泉）、`fireworks`（烟火祭河岸）、`cove`（人鱼星海湾）、`pouch`（铠甲手工铺）、`bureau`（讨伐任务板）、`reward`（报酬兑换屋）、`greenhouse`（星光花房）、`camp`（金秋营火）、`sakura`（樱花月桥），与原有 8 款地标及世界地图共组成 21 张 `64×64` 图标，配齐中英双语名称与自动化一致性校验。
 
 ### 变更（Changed）

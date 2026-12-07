@@ -4,7 +4,7 @@
 // Tested by `node analytics.test.mjs`.
 
 export const RANGE_PRESETS = Object.freeze(["today", "1d", "7d", "14d", "30d", "all"]);
-export const APP_FILTERS = Object.freeze(["all", "claude", "codex", "antigravity", "opencode", "pi", "gemini", "kimi", "copilot"]);
+export const APP_FILTERS = Object.freeze(["all", "claude", "codex", "antigravity", "hermes", "opencode", "pi", "gemini", "kimi", "copilot"]);
 export const METRICS = Object.freeze(["cost", "requests", "tokens", "hitRate"]);
 export const DETAIL_TABS = Object.freeze(["logs", "providers", "models"]);
 export const HEATMAP_WEEKS = 53;
@@ -53,7 +53,7 @@ export function unpackDataset(raw) {
     output: Number(r[5]) || 0,
     cacheWrite: Number(r[6]) || 0,
     cacheRead: Number(r[7]) || 0,
-    cost: Number(r[8]) || 0,
+    cost: r[8] === null ? null : Number(r[8]) || 0,
     durationMs: Number(r[9]) || 0,
     sid: String(r[10] ?? ""),
   }));
@@ -80,7 +80,10 @@ export function filterRecords(records, { range = "7d", app = "all", provider = n
   });
 }
 
-/** Exact cc-switch UsageHero KPI calculation. */
+// A total with missing prices is unknown, not a complete sum of the priced calls.
+const addCost = (sum, cost) => sum === null || cost === null ? null : sum + cost;
+
+/** Exact cc-switch UsageHero KPI calculation for records with known prices. */
 export function computeSummary(records) {
   let totalRequests = 0;
   let totalCost = 0;
@@ -90,7 +93,7 @@ export function computeSummary(records) {
   let cacheRead = 0;
   for (const r of records ?? []) {
     totalRequests++;
-    totalCost += r.cost;
+    totalCost = addCost(totalCost, r.cost);
     freshInput += r.freshInput;
     output += r.output;
     cacheWrite += r.cacheWrite;
@@ -148,7 +151,7 @@ export function buildTrendSeries(records, preset, nowSec = Math.floor(Date.now()
       const b = buckets.get(`h:${h}`);
       if (!b) continue;
       b.requests++;
-      b.cost += r.cost;
+      b.cost = addCost(b.cost, r.cost);
       b.freshInput += r.freshInput;
       b.output += r.output;
       b.cacheWrite += r.cacheWrite;
@@ -170,7 +173,7 @@ export function buildTrendSeries(records, preset, nowSec = Math.floor(Date.now()
       const b = buckets.get(key);
       if (!b) continue;
       b.requests++;
-      b.cost += r.cost;
+      b.cost = addCost(b.cost, r.cost);
       b.freshInput += r.freshInput;
       b.output += r.output;
       b.cacheWrite += r.cacheWrite;
@@ -193,7 +196,7 @@ export function buildDayHourlySeries(records, dayKey) {
     const b = buckets[dt.getHours()];
     if (!b) continue;
     b.requests++;
-    b.cost += r.cost;
+    b.cost = addCost(b.cost, r.cost);
     b.freshInput += r.freshInput;
     b.output += r.output;
     b.cacheWrite += r.cacheWrite;
@@ -230,7 +233,7 @@ export function buildHeatmapGrid(records, metric = "tokens", nowSec = Math.floor
     let b = byDay.get(k);
     if (!b) { b = makeBucket(k, k, k); byDay.set(k, b); }
     b.requests++;
-    b.cost += r.cost;
+    b.cost = addCost(b.cost, r.cost);
     b.freshInput += r.freshInput;
     b.output += r.output;
     b.cacheWrite += r.cacheWrite;
@@ -259,7 +262,7 @@ export function buildHeatmapGrid(records, metric = "tokens", nowSec = Math.floor
       if (stat) {
         spanTokens += stat.tokens;
         spanRequests += stat.requests;
-        spanCost += stat.cost;
+        spanCost = addCost(spanCost, stat.cost);
       }
       if (d === 0 && (dt.getDate() <= 7 || w === 0)) {
         const mo = dt.getMonth();
@@ -272,7 +275,7 @@ export function buildHeatmapGrid(records, metric = "tokens", nowSec = Math.floor
         value: val,
         tokens: stat?.tokens ?? 0,
         requests: stat?.requests ?? 0,
-        cost: stat?.cost ?? 0,
+        cost: stat ? stat.cost : 0,
         hitRate: stat?.hitRate ?? null,
       });
     }
@@ -308,7 +311,7 @@ function buildGroupedStats(records, keyFn, metaFn) {
       map.set(key, g);
     }
     g.requestCount++;
-    g.totalCost += r.cost;
+    g.totalCost = addCost(g.totalCost, r.cost);
     g.freshInput += r.freshInput;
     g.output += r.output;
     g.cacheWrite += r.cacheWrite;
@@ -322,7 +325,7 @@ function buildGroupedStats(records, keyFn, metaFn) {
       return {
         ...g,
         totalTokens,
-        avgCost: g.requestCount > 0 ? g.totalCost / g.requestCount : 0,
+        avgCost: g.totalCost === null ? null : g.totalCost / g.requestCount,
         cacheHitRate: cacheable > 0 ? g.cacheRead / cacheable : null,
         avgDurationMs: g.durCount > 0 ? Math.round(g.durSum / g.durCount) : null,
       };

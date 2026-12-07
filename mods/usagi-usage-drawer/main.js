@@ -64,6 +64,7 @@ const APP_META = {
   claude: { name: "Claude Code", short: "Claude", logo: AGENT_ICON("claude") },
   codex: { name: "Codex", short: "Codex", logo: AGENT_ICON("codex") },
   antigravity: { name: "Antigravity", short: "Agy", logo: AGENT_ICON("antigravity") },
+  hermes: { name: "Hermes Agent", short: "Hermes", logo: AGENT_ICON("hermes") },
   opencode: { name: "OpenCode", short: "OpenCode", logo: AGENT_ICON("opencode") },
   pi: { name: "Pi", short: "Pi", logo: AGENT_ICON("pi") },
   gemini: { name: "Gemini CLI", short: "Gemini", logo: AGENT_ICON("gemini") },
@@ -85,6 +86,8 @@ const STR = {
   en: {
     title: "USAGE CHRONICLE",
     subtitle: "Multi-agent local usage & trend analytics",
+    hermesCoverage: "Hermes: recorded local calls with token counts; costs unavailable",
+    unknownCost: "Some calls have no recorded cost",
     syncNow: "Sync",
     syncing: "Syncing…",
     justNow: "Just synced",
@@ -143,6 +146,8 @@ const STR = {
   "zh-CN": {
     title: "用量统计",
     subtitle: "本机多 Agent 使用记录与趋势分析",
+    hermesCoverage: "Hermes：仅统计本机有 Token 记录的调用，费用未知",
+    unknownCost: "部分调用没有费用记录",
     syncNow: "立即同步",
     syncing: "同步中…",
     justNow: "刚刚同步",
@@ -687,7 +692,7 @@ export default class UsagiUsageDrawer extends View {
         const ae = this.excludedProviders.has(a.provider) ? 1 : 0;
         const be = this.excludedProviders.has(b.provider) ? 1 : 0;
         if (ae !== be) return ae - be;
-        return b.requestCount - a.requestCount || b.totalCost - a.totalCost;
+        return b.requestCount - a.requestCount || (b.totalCost ?? -1) - (a.totalCost ?? -1);
       });
       const modelStats = buildModelStats(filtered);
       this.memo.view = { key: viewKey, rangeScoped, filtered, summary, provStats, allProvStats, modelStats };
@@ -726,7 +731,7 @@ export default class UsagiUsageDrawer extends View {
           .child(this.loading
             ? div().id("ud-spark").font_family(uiFont("Galmuri9", "◐")).text_size(10).text_color(chartColor).frames(["◐", "◓", "◑", "◒"], 160)
             : div().id("ud-spark").font_family(uiFont("Galmuri9", "✦")).text_size(10).text_color(chartColor).child("✦")))
-        .child(div().truncate().text_size(11).text_color(t.dim).child(s.subtitle)))
+        .child(div().truncate().text_size(11).text_color(t.dim).child(this.app === "hermes" ? s.hermesCoverage : s.subtitle)))
       .child(h_flex().flex_none().border(1).border_color(alpha(t.border, "85")).bg(alpha(t.background, "70"))
         .child(h_flex().id("ud-sync").h(26).px(9).gap(5).items_center().cursor_pointer()
           .text_size(11).text_color(this.loading ? t.accent : t.foreground)
@@ -917,7 +922,8 @@ export default class UsagiUsageDrawer extends View {
 
     const heroSection = v_flex().w_full().border_b(1).border_color(alpha(t.border, "55"))
       .child(h_flex().w_full()
-        .child(heroCell("cost", s.cost, emptyVal ?? formatUsd(summary.totalCost, 2), emptyVal ? null : formatUsd(summary.totalCost, 6)))
+        .child(heroCell("cost", s.cost, emptyVal ?? formatUsd(summary.totalCost, 2),
+          emptyVal ? null : summary.totalCost === null ? s.unknownCost : formatUsd(summary.totalCost, 6)))
         .child(heroCell("requests", s.requests, emptyVal ?? summary.totalRequests.toLocaleString("en-US"), null))
         .child(heroCell("tokens", s.tokens, emptyVal ?? formatCompactTokens(summary.realTotalTokens, lang), emptyVal ? null : summary.realTotalTokens.toLocaleString("en-US")))
         .child(heroCell("hitRate", s.hitRate, emptyVal ?? formatHitRate(summary.cacheHitRate), null)))

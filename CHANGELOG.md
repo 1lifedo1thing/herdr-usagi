@@ -16,6 +16,7 @@ Eliminates the 12–20 second input freeze and synthetic scroll-capture hijack o
 
 ### Added
 
+- **Hermes Agent Usage in USAGE CHRONICLE** ([#5](https://github.com/cainevoss/herdr-usagi/pull/5)): Displays recorded local Hermes Agent calls with token counts in **USAGE CHRONICLE** (`usagi-usage-drawer`) by reading recent `logs/agent.log` files and matching local sessions via `sqlite3` (without reading conversations or including gateway sessions).
 - **12 New `SPACES` Pixel Landmark Avatars (`usagi-spaces`, 8 → 20)**: Added `cave` (*Hachiware Cave*), `bookshop` (*Furuhonya Books*), `omurice` (*Giant Omurice*), `rice` (*White Rice Spring*), `fireworks` (*Fireworks Pier*), `cove` (*Siren Cove*), `pouch` (*Pochette Stall*), `bureau` (*Quest Notice*), `reward` (*Reward Booth*), `greenhouse` (*Starlit Glasshouse*), `camp` (*Autumn Campfire*), and `sakura` (*Sakura Moon Bridge*) alongside the existing 8 landmarks and World Map (`21` `64×64` icons total), backed by full EN/zh-CN labels and automated manifest-parity coverage.
 
 ### Changed

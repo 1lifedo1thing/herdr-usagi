@@ -3,7 +3,7 @@
   "repo": "cainevoss/herdr-usagi",
   "branch": "main",
   "notes": {
-    "en": "v1.2.1: Fix 12–20s input freeze & scroll hijack on full-screen TUI agents (Pi, OpenCode, etc.), fix scene-switcher deadlock after switching Herdr layouts, upgrade all 13 pixel scenes & expand SPACES landmark icons (8 → 20) with seamless legacy/blur-cache migration, plus all v1.2.0 features & PRs #1–#4.",
-    "zh": "v1.2.1：修复启动 Pi、OpenCode 等全屏 TUI Agent 后的 12～20 秒输入卡顿与滚屏抢占问题，修复切换 Herdr 布局后主题场景切换锁死问题，全面升级 13 套像素主题场景并扩充 SPACES 地标头像（8 → 20 款，支持旧场景与模糊缓存无缝迁移），并包含 v1.2.0 一键热更新与社区 PR #1–#4 全部特性。"
+    "en": "v1.2.1: Fix 12–20s input freeze & scroll hijack on full-screen TUI agents (Pi, OpenCode, etc.), fix scene-switcher deadlock after switching Herdr layouts, show recorded Hermes usage in USAGE CHRONICLE (#5), upgrade all 13 pixel scenes & expand SPACES landmark icons (8 → 20) with seamless legacy/blur-cache migration, plus all v1.2.0 features & PRs #1–#4.",
+    "zh": "v1.2.1：修复启动 Pi、OpenCode 等全屏 TUI Agent 后的 12～20 秒输入卡顿与滚屏抢占问题，修复切换 Herdr 布局后主题场景切换锁死问题，在 USAGE CHRONICLE 中展示本机 Hermes 用量（#5），全面升级 13 套像素主题场景并扩充 SPACES 地标头像（8 → 20 款，支持旧场景与模糊缓存无缝迁移），并包含 v1.2.0 一键热更新与社区 PR #1–#4 全部特性。"
   }
 }

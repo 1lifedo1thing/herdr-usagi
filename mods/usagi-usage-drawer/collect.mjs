@@ -10,6 +10,7 @@
 //   6. Gemini CLI   (~/.gemini/tmp/*/chats/*.json)
 //   7. Kimi Code    (~/.kimi-code/sessions/**/*.jsonl + ~/.kimi/sessions/**/*.jsonl)
 //   8. Copilot CLI  (${COPILOT_HOME:-~/.copilot}/session-state/**/*.jsonl)
+//   9. Hermes Agent (${HERMES_HOME:-~/.hermes}/logs/agent.log + local session metadata)
 
 import fs from "node:fs";
 import path from "node:path";
@@ -526,6 +527,91 @@ function packDataset(entriesByKey, syncedAt) {
   return { v: CACHE_VERSION, syncedAt, apps, providers, models, records };
 }
 
+// The Hermes DB has cumulative totals, not request timestamps. Only accept the
+// timestamped usage summary emitted by the conversation loop, never other log text.
+const HERMES_CALL = /^(?<date>\d{4}-\d\d-\d\d) (?<time>\d\d:\d\d:\d\d),(?<millis>\d{3}) INFO \[(?<sid>[\w.-]{1,128})\] agent\.conversation_loop: API call #\d+: model=(?<model>[\w./:@+-]{1,160}) provider=(?<provider>[\w.-]{1,80}) in=(?<input>\d+) out=(?<output>\d+) total=(?<total>\d+) latency=(?<seconds>\d+(?:\.\d+)?)s(?: cache=(?<read>\d+)\/(?<cacheInput>\d+) \(\d+%\))?(?: write=(?<write>\d+))?(?: (?:id|upstream)=[^\s]+)*\r?$/;
+const HERMES_LOG_LIMIT = 8 * 1024 * 1024;
+
+function hermesLocalSessions(db) {
+  const query = (file) => execFileSync(sqliteBin(), ["-readonly", "-json", "-cmd", ".timeout 2000", file,
+    "SELECT id FROM sessions WHERE source IN ('cli','local','tui','desktop','gui')"], {
+    encoding: "utf8", timeout: 4000, maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+  });
+  let text;
+  try { text = query(db); } catch (error) {
+    if (!/unable to open database file/i.test(String(error?.stderr ?? "")) || fs.existsSync(`${db}-wal`)) throw error;
+    const stamp = () => {
+      const s = fs.statSync(db);
+      return `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+    };
+    const before = stamp();
+    text = query(`${pathToFileURL(db).href}?mode=ro&immutable=1`);
+    if (fs.existsSync(`${db}-wal`) || stamp() !== before) throw error;
+  }
+  return new Set(JSON.parse(text || "[]").map((r) => r.id));
+}
+
+function readHermesLogs(files, ids) {
+  const stat = (file) => {
+    try { const s = fs.lstatSync(file, { bigint: true }); return s.isFile() ? s : null; }
+    catch (e) { if (e?.code === "ENOENT") return null; throw e; }
+  };
+  const snapshot = files.map(stat);
+  const identity = (s) => s && `${s.dev}:${s.ino}:${s.birthtimeNs}`;
+  const rows = [];
+  const seen = new Set();
+  for (const [i, file] of files.entries()) {
+    const s = snapshot[i];
+    if (!s || seen.has(identity(s))) continue;
+    seen.add(identity(s));
+    let fd;
+    try { fd = fs.openSync(file, "r"); }
+    catch (e) {
+      if (e?.code === "ENOENT" || (process.platform === "win32" && ["EPERM", "EBUSY"].includes(e?.code))) return null;
+      throw e;
+    }
+    let text;
+    try {
+      if (identity(fs.fstatSync(fd, { bigint: true })) !== identity(s)) return null;
+      const size = Number(s.size);
+      if (!Number.isSafeInteger(size)) continue;
+      const start = Math.max(0, size - HERMES_LOG_LIMIT);
+      const buf = Buffer.allocUnsafe(size - start);
+      let n = 0;
+      while (n < buf.length) {
+        const read = fs.readSync(fd, buf, n, buf.length - n, start + n);
+        if (!read) return null;
+        n += read;
+      }
+      const first = start ? buf.indexOf(10) + 1 : 0;
+      const last = buf.lastIndexOf(10);
+      text = last >= first ? buf.toString("utf8", first, last) : "";
+    } finally { fs.closeSync(fd); }
+    for (const line of text.split("\n")) {
+      const call = HERMES_CALL.exec(line)?.groups;
+      if (!call || !ids.has(call.sid)) continue;
+      // Python's default asctime is local wall time; parse it in the collector's timezone.
+      const ts = Math.floor(Date.parse(`${call.date}T${call.time}.${call.millis}`) / 1000);
+      const input = Number(call.input), output = Number(call.output), total = Number(call.total);
+      const read = Number(call.read ?? 0), write = Number(call.write ?? 0), duration = Math.round(Number(call.seconds) * 1000);
+      if (!(ts > 0 && total > 0) || ![input, output, total, read, write, duration].every(Number.isSafeInteger)
+          || input + output !== total || read + write > input || (call.cacheInput !== undefined && Number(call.cacheInput) !== input)) continue;
+      rows.push([ts, "hermes", call.provider, call.model, input - read - write, output, write, read, null, duration, ""]);
+    }
+  }
+  // A concurrent rollover can move one file to a second path mid-scan. Accept
+  // append-only growth, but retry instead of returning a mixed generation.
+  const after = files.map(stat);
+  return after.every((s, i) => identity(s) === identity(snapshot[i]) && (!s || s.size >= snapshot[i].size)) ? rows : null;
+}
+
+function hermesLogs(root) {
+  const files = ["agent.log", "agent.log.1", "agent.log.2", "agent.log.3"].map((name) => path.join(root, "logs", name));
+  if (!files.some((file) => fs.existsSync(file))) return [];
+  const ids = hermesLocalSessions(path.join(root, "state.db"));
+  return ids.size ? readHermesLogs(files, ids) ?? readHermesLogs(files, ids) ?? [] : [];
+}
+
 function main() {
   const store = dataStore();
   const cachePath = path.join(store, "usagi-usage-cache-v1.json");
@@ -633,7 +719,13 @@ function main() {
     fs.renameSync(tmpP, packedPath);
   } catch {}
 
-  process.stdout.write(packedStr);
+  // Keep the cross-profile fast cache unchanged. Discover Hermes only for this
+  // invocation's profile; neither session IDs nor Hermes rows are cached globally.
+  let hermesRows = [];
+  const hermesHome = process.env.HERMES_HOME || path.join(HOME, ".hermes");
+  try { hermesRows = hermesLogs(hermesHome); } catch {}
+  process.stdout.write(hermesRows.length
+    ? JSON.stringify(packDataset({ ...nextFiles, hermes: { rows: hermesRows } }, nowMs)) : packedStr);
 }
 
 main();
