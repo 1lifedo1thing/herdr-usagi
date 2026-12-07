@@ -4,9 +4,9 @@
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-一套专为 [Herdr](https://herdr.dev) 桌面端打造的 **16-bit 吉伊卡哇 & 乌萨奇像素风主题布局**（同时原生支持 **macOS 与 Windows**），适合同时多开 **Claude Code**、**Codex**、**Antigravity** 等主流 AI 编程 CLI Agent——把每个终端化身 18 人讨伐小队成员，并内置 **English / 简体中文** 实时界面切换。
+一套专为 [Herdr](https://herdr.dev) 桌面端打造的 **16-bit 吉伊卡哇 & 乌萨奇像素风主题布局**（同时原生支持 **macOS、Linux 与 Windows**），适合同时多开 **Claude Code**、**Codex**、**Antigravity** 等主流 AI 编程 CLI Agent——把每个终端化身 18 人讨伐小队成员，并内置 **English / 简体中文** 实时界面切换与**一键无感热更新**。
 
-> 基于 [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren)（Apache-2.0）与 [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1)（`@HSUNEH` 的 macOS/POSIX 适配）扩展重构为独立吉伊卡哇像素宇宙：**18 位原生高清角色**、**18 种专属必杀技**、**13 套每小时轮换场景 + 0%–100% 实时背景模糊**、**9 种原著怪物**、**8 种营地休闲**、**4 种胜利彩蛋**、**21 款像素 Agent 与终端图标（19 款 CLI 厂商图标 + 2 款通用兜底图标）**、**多 Agent 用量分析抽屉（USAGE CHRONICLE）**、**多厂商额度堆叠面板（Quota）**、**交互式 `HELP!` 回复弹窗（确认驱动 0ms 即时同步）**、**未发送草稿检测**、**窗格就地折叠收起**，并完整支持 **macOS + Windows** 与 **中英双语切换**。
+> 基于 [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren)（Apache-2.0）与 [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1)（`@HSUNEH` 的 macOS/POSIX 适配）扩展重构为独立吉伊卡哇像素宇宙：**18 位原生高清角色**、**18 种专属必杀技**、**13 套每小时轮换场景 + 0%–100% 实时背景模糊**、**9 种原著怪物**、**8 种营地休闲**、**4 种胜利彩蛋**、**21 款像素 Agent 与终端图标（19 款 CLI 厂商图标 + 2 款通用兜底图标）**、**多 Agent 用量分析抽屉（USAGE CHRONICLE）**、**多厂商额度堆叠面板（Quota）**、**交互式 `HELP!` 回复弹窗（确认驱动 0ms 即时同步）**、**未发送草稿检测**、**鼠标指向关闭快捷键**，并完整支持 **macOS、Linux + Windows** 与 **中英双语切换**。
 
 ![Herdr 中的 Usagi Pixel 布局主图](docs/usagi-pixel.png)
 
@@ -18,16 +18,15 @@
   - 紧凑版 `SPACES`：像素小房子图标标题栏、8 款吉伊卡哇原著地标缩略图、Git 未提交变更数与 `(detached)` 提示、单空间自动收紧高度。
   - 自适应 `SQUAD` 小队列表：工作/求助/Hook 触发/提问中的伙伴展开为原生高清动画卡片，空闲休息中的伙伴自动收拢为清爽单行。
   - **未发送草稿识别与多窗格旋转高亮（`×N` 乌萨奇徽章 & 行内 `Draft` 标签）**：自动检测 Antigravity、Claude Code、Codex、OpenCode、Pi、Gemini、Kimi、Copilot 输入框中已打字但未发送的内容；点击顶栏 `×N` 徽章或对应行直接跳转并给全部未发送窗格闪动旋转高亮边框。
-  - **后台完成与提问提醒（`★ Done` / `? 向你提问`）**：未激活、折叠或窗口后台期间完成的 Agent 以流光翡翠边框 + 跳动小头像展示 `★ Done`（或展开 `? 向你提问` 卡片，小队标题栏同步显示 `★ N done` 快捷跳转），切入查看后立即消除，且当前正盯看的激活窗格绝不残留多余提醒。
+  - **后台完成与提问提醒（`★ Done` / `? 向你提问`）**：未激活或窗口后台期间完成的 Agent 以流光翡翠边框 + 跳动小头像展示 `★ Done`（或展开 `? 向你提问` 卡片，小队标题栏同步显示 `★ N done` 快捷跳转），切入查看后立即消除，且当前正盯看的激活窗格绝不残留多余提醒。
   - **精准 0 延迟 `HELP!` 分流**：点开 `HELP!` 弹窗再直接关闭不会误清提醒；切进终端窗口时，若屏幕仍有待确认选项/授权提示则保留 `HELP!` 直至完成确认（OSC 7501 0ms 消除并自动关窗/切换），若 CLI 已输出完回答停在普通 `>` 输入框（如 Antigravity 回答完毕滞留 `blocked`）则进入窗口查看后立即消除。
 - **交互式 `HELP!` 讨伐任务板（`usagi-help`, `Ctrl+Shift+H`）**：无需离开当前终端即可跨空间查看并直接回复等待中的 Agent——支持清洗后的 Markdown 对话视图与 Raw 原始屏幕切换、多行回复（`Enter` 换行、`Cmd/Ctrl+Enter` 发送）、剪贴板粘贴图片（`Cmd/Ctrl+V`）与选图上传（`hc put`）、交互式单选/多选向导、一键 **`Copy Session ID`**、`Copy Log`、`Copy JSON` 与 `[Go to terminal]`。
 - **左下角统一标签栈（`[Quota %] [History ▾] [Hooks]` + 折叠收起按钮）**：
   - **多厂商额度堆叠面板（`usagi-quota`，默认开启）**：按厂商堆叠展示官方 CLI/本地只读缓存的真实配额卡片（支持 Antigravity、Claude、Codex、OpenCode、Pi、Gemini、Kimi、Copilot 自由勾选），支持 **剩余（Left）/ 已用（Used）** 显示模式切换；Antigravity / Claude / Codex / OpenCode Go 展示 5 小时与周百分比进度条及精确重置倒计时，本地型 CLI 自动回退为 5h/7d 本地活跃卡片（`Local` 标签）。
   - **Hook 实时监控与 RPG 特效（`usagi-hooks`）**：同时监听 Hook 日志与零配置屏幕 Hook 识别，触发时展示小队卡片/舞台切入动画，并内置可复制 Hook 日志弹窗。
   - **9 大 AI 历史会话栈（`usagi-session-tabs` + `usagi-agent-sessions`，可在设置中按需开启）**：嵌套 `[Herdr] [Claude] [Codex] [Agy] [Pi] [OpenCode] [Gemini] [Kimi] [Copilot]` 子标签，支持日期分组、实时状态角标、Remote Control、多窗格组恢复（`◫ +N`）、Claude↔Codex 交接（`⇄`）与一键恢复会话。
-- **窗格就地折叠收起（`usagi-pane`）**：支持将任意窗格就地折叠为 28px 实时状态条（垂直分屏时与同列展开窗格自适应缩放，单窗格或仅水平分屏时在原列顶部就地收起并在下方插入零 PTY 透明占位面板，同时保留运行中/已完成/未发送草稿/求助状态与快捷分屏展开；底部旧版 `collapsed-panes` 托盘默认保持隐藏用于兼容升级），从 SQUAD / HELP! / Chronicle / Hooks / History 跳转时自动展开。
 - **13 套每小时轮换像素场景 + 0%–100% 实时背景模糊（`usagi-chrome`）**：每小时自动切换（或点击左上角 `<主角名> · Day N` 手动切换），全窗背景、RPG 面板渐变、主题强调色、舞台条、卡片背景与场景怪物整体联动；在设置中拖动 **0%–100% 背景模糊滑块**，兼顾清晰像素画与终端文字可读性。
-- **双栏乌萨奇设置（`usagi-settings`, `Ctrl+Shift+U`）与全站中英双语实时切换**：支持 **English ↔ 简体中文** 即时热切换（无需重启 Herdr）、常规字体开关（`normalFont`，适合中文长文本阅读）、18 位主角与角色表、13 套场景与模糊滑块、额度与历史来源开关及 Hook 特效开关。
+- **双栏乌萨奇设置（`usagi-settings`, `Ctrl+Shift+U`）、内置版本号与一键无感热更新**：支持 **English ↔ 简体中文** 即时热切换（无需重启 Herdr）、在线检查版本与一键热更新（所有终端与个人设置完整保留，有新版本时左下角闪电按钮亮起翠绿提示点）、常规字体开关（`normalFont`）、18 位主角与角色表、13 套场景与模糊滑块、额度与历史来源开关及 Hook 特效开关。
 - **76px 实时讨伐舞台 + 悬浮 16-bit 缩放 HUD + 21 款像素 Agent 与终端图标**：3 波讨伐战（8 种场景怪 + 大 Boss **那孩子 Anoko**、15 种工具动作、18 种必杀技、8 种营地休闲、4 种胜利彩蛋）、52px 纯净标签顶栏 + 缩放百分比悬浮 HUD、28px 单行极简侧栏底栏、`usagi-chronicle`（`Ctrl+Shift+J` 冒险日志、MEM 条、`INN` `/compact`）、`★` 最充裕账号 `+` 新建菜单、`results-panel`（`Ctrl+Shift+R`）、会话搜索（`Ctrl+Shift+S`）与智能粘贴（`Ctrl+V`）。
 
 ---
@@ -59,7 +58,7 @@
 | 用量分析与额度面板 | 顶栏 Claude/Codex 额度条 | **USAGE CHRONICLE** 悬浮分析抽屉 + 侧栏默认开启的多厂商堆叠 **Quota** 卡片 |
 | 历史会话与 Hook 监控 | Herdr / Claude / Codex | **9 大历史会话源**（新增 Antigravity、Pi、OpenCode、Gemini、Kimi、Copilot）+ **RPG Hook 监控** |
 | 交互式 `HELP!` 与草稿 | 仅单选提示弹窗 | **完整对话回复 + 贴图/选图 + 复制 Session ID + 确认后 0ms 同步清除** + **未发送草稿追踪** |
-| 窗格管理与 HUD | 标准分屏 | **窗格就地折叠**（垂直兄弟缩放或透明同列占位）、**已完成流光提醒**、**悬浮 16-bit 缩放 HUD** |
+| 窗格管理与 HUD | 标准分屏 | **鼠标指向 `Cmd+W` / `Cmd+Shift+W` 关闭**、**已完成流光提醒**、**悬浮 16-bit 缩放 HUD** |
 | 像素 Agent 与终端图标 | — | **21** 款 16×16 像素图标（19 款 CLI 厂商图标 + 2 款通用兜底图标，覆盖 SQUAD、窗格标题栏、会话与分析抽屉） |
 
 ---
@@ -244,6 +243,8 @@ Copy-Item "$src\backgrounds\*" "$h\backgrounds" -Force
 ```json
 {
   "layout:usagi-pixel": {
+    "cmd-w": "usagi-pane.close-session",
+    "cmd-shift-w": "usagi-pane.close-pane",
     "ctrl-shift-s": "mod.open:session-search",
     "ctrl-shift-r": "layout.toggle:results",
     "ctrl-shift-h": "mod.open:usagi-help",
@@ -255,6 +256,8 @@ Copy-Item "$src\backgrounds\*" "$h\backgrounds" -Force
   }
 }
 ```
+
+> **后续版本更新（`v1.2.0+`）**：安装后打开 **乌萨奇设置（`Ctrl+Shift+U`）→ 版本更新与快捷键**，点击 **「检查更新 / 立即更新」** 即可在线一键无感热更新（所有终端会话与个人设置完整保留；发现新版本时侧栏底栏闪电按钮也会亮起绿色提示点）。
 
 校验全部 mod 并切换到 `usagi-pixel`：
 
@@ -276,7 +279,7 @@ herdr-app do layout.switch --name usagi-pixel
 | 点击 `SQUAD` 的 **`×N`** 徽章或 **`Draft`** 行 | 跳转到有未发送草稿的终端，并对该标签下全部未发送窗格闪动旋转高亮边框 |
 | 点击 **`★ N done`** 徽章或流光完成行 | 跳转到刚完成的 Agent 并清除完成流光提醒 |
 | `Ctrl+Shift+H` 或红色 `HELP!` 标签 | 打开交互式 **讨伐任务板**（对话视图、多行回复、贴图/选图、复制 Session ID）；切窗未确认时保留 `HELP!`，确认后 0ms 自动清除并关闭 |
-| 点击窗格标题栏 **收起按钮** | 将窗格就地折叠为 28px 实时状态条（同列垂直缩放或使用透明占位面板），点击或跳转时自动展开 |
+| `Cmd+W` / `Cmd+Shift+W` | 优先关闭鼠标指向的终端窗格（未指向时关闭当前焦点窗格，且会优先关闭前置抽屉/弹窗） |
 | 将标签页重命名为 `乌萨奇` / `吉伊` / `小八` / `栗子馒头` … | 将该标签页固定为对应小队角色 |
 | `Ctrl+Shift+J` 或 `SQUAD` 羽毛笔图标 | 打开 **乌萨奇冒险日志**（任务、受击、测试、提问、战利品） |
 | 点击休息卡片上的 **`INN`** | 向该会话发送 `/compact` 压缩上下文 |

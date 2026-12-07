@@ -233,7 +233,7 @@ function battle(members, sceneId, W, seed, lang = "en") {
       ch, head, x: head - STAGE.sx, fam: familyOf(ch), tip: STAGE.chars[ch.id]?.tip ?? [14, 18],
       style: STAGE.chars[ch.id]?.style ?? ch.style, fighter: Boolean(MELEE[ch.id]), ...extra,
     };
-    const idle = b.st === "blocked" ? "alert" : b.st === "done" ? "victory" : "stand";
+    const idle = b.st === "blocked" ? "alert" : b.st === "done" ? "victory" : (b.st === "idle" || b.st == null) ? "rest" : "stand";
     b.actor = new Actor(b.fam, STAGE.stageWidth, (t) => (b.present && !b.present(t) ? null : [b.x, Y0, animAt(idle, t)]));
     bodies.push(b.actor);
     return b;
@@ -515,7 +515,7 @@ function battle(members, sceneId, W, seed, lang = "en") {
     fxPlay(t, "poof", bx - 14, Y0 - 4, [0, 1]);
     hold(b, t, 4, B("attack"));
     word(t + 1, "RALLY!", bx - 8, Y0 + 1, [0, 0, 1, 1, 1]);
-    const crew = [...party, ...allyBodies].filter((o) => o.st !== "blocked" && here(o, t));
+    const crew = [...party.filter((o) => o.st === "working"), ...allyBodies.filter((o) => here(o, t))];
     crew.forEach((o) => fxPlay(t + 2, "aura", o.head - 14, Y0, [0, 1, 2, 0, 1]));
     say(t + 1, zh ? `${who(b)} 高举集结旗！小队全员冲锋！` : `${who(b)} raises the banner! The party charges together`);
     let end = t + 7;
@@ -913,7 +913,10 @@ function battle(members, sceneId, W, seed, lang = "en") {
 
   // ----- the monster's turn: a shot at one, a charge at the front, or a blast at everyone
   let turnNo = 0;
-  const targetsAt = (t) => [...party.filter((b) => b.st !== "blocked"), ...allyBodies.filter((a) => here(a, t))];
+  const targetsAt = (t) => {
+    const active = [...party.filter((b) => b.st === "working"), ...allyBodies.filter((a) => here(a, t))];
+    return active.length ? active : party.filter((b) => b.st !== "blocked");
+  };
   // how `target` takes a hit landing at ti: blocks, dodges or is hurt (and a priest heals it); returns the step it's over
   const react = (target, ti, toY, force) => {
     const ready = target.st === "working" || target.ally;
@@ -936,7 +939,7 @@ function battle(members, sceneId, W, seed, lang = "en") {
     const n = 5 + Math.floor(rand() * 18);
     num(ti, n, "hurt", target.head - 4, Y0 + 2, [0, 1, 2, 2, 2]);
     say(ti, zh ? `${who(target)} 受到 ${n} 点伤害` : `${who(target)} takes ${n} damage`);
-    const healer = party.find((o) => o.style === "holy" && o.st !== "blocked" && o !== target) ?? (target.style === "holy" ? target : null);
+    const healer = party.find((o) => o.style === "holy" && o.st === "working" && o !== target) ?? (target.style === "holy" && target.st === "working" ? target : null);
     if (!healer) return ti + 4;
     const th = ti + 3;
     hold(healer, th, 3, B("attack"));
@@ -1039,7 +1042,7 @@ function battle(members, sceneId, W, seed, lang = "en") {
     if (w === 0) {
       // what really happened lately opens the fight: test runs (ALL CLEAR / WOUNDED) and a streak of failures (RAGE)
       for (const b of party) {
-        if (!b.tests) continue;
+        if (!b.tests || b.st === "idle") continue;
         if (b.tests.ok) {
           word(t, "COMBO!", b.head - 12, overHead(b), [0, 0, 1, 1, 1, 1, 1]);
           say(t, zh
@@ -1111,7 +1114,7 @@ function battle(members, sceneId, W, seed, lang = "en") {
     spans.push({ spawn, ko, M, centre, monTop });
     const cheer = W_.boss ? 16 : 7;
     for (const b of [...party, ...allyBodies]) {
-      if (!here(b, ko) || b.st === "blocked") continue;
+      if (!here(b, ko) || b.st === "blocked" || b.st === "idle" || b.st == null) continue;
       pose(b, ko + 1, Array.from({ length: cheer }, (_, i) => animAt("victory", i * 2)));
     }
     allyBodies.forEach((a) => {
@@ -1211,7 +1214,7 @@ function logTracks(log, L) {
 // ---------------------------------------------------------------- camp and victory: loops of their own
 // 8 camp pastimes (ramen, meal, flowers, training, reading, fishing by water, sleep, stargaze)
 // and 4 victory gags (pudding, treasure, grimoire / Weeding Exam pass, mimic / Giant Beetle)!
-const DAY = ["ramen", "meal", "flowers", "training", "reading"];
+const DAY = ["ramen", "meal", "flowers", "training", "reading", "sleep"];
 const NIGHT = ["sleep", "stargaze"];
 const WATER = new Set(WATER_SCENES);
 const VICTORY = ["pudding", "treasure", "grimoire", "mimic"];
@@ -1238,6 +1241,7 @@ function still(members, sceneId, W, night, mode, pick, lang = "en") {
   const many = members.length > 1;
   const ring = (head) => { if (many) prop("ring", head - 11); };
   const ownAt = members.findIndex((m) => m.own);
+  const isResting = (st) => st === "idle" || st == null;
   const wake = (m, a) => (m.st === "blocked" ? "alert" : a);
   let kind, line;
 
@@ -1321,13 +1325,13 @@ function still(members, sceneId, W, night, mode, pick, lang = "en") {
     prop("backpack", cx - 90);
     prop("tent", cx + 72);
     if (night) prop("bedroll", cx + 76);
-    const fire = night ? "embers" : members.some((m) => m.st === "idle") ? "cook" : "fire";
+    const fire = night ? "embers" : members.some((m) => isResting(m.st)) ? "cook" : "fire";
     prop(fire, cx - Math.floor(STAGE.props[fire].w / 2));
     const seats = [[cx - 25, false], [cx + 25, true], [cx - 51, false], [cx + 51, true]];
     members.forEach((m, i) => {
       const [head, flip] = seats[i];
       if (i === ownAt) ring(head);
-      const a = kind === "meal" ? (m.st === "idle" ? "eat" : "stand") : kind === "stargaze" && i === 0 ? "stand" : m.st === "idle" ? "rest" : "stand";
+      const a = kind === "meal" ? (isResting(m.st) ? "eat" : "stand") : kind === "stargaze" && i === 0 ? "stand" : isResting(m.st) ? "rest" : "stand";
       body(m, head, wake(m, a), flip);
     });
     if (kind === "stargaze") {
@@ -1351,7 +1355,7 @@ function still(members, sceneId, W, night, mode, pick, lang = "en") {
     members.forEach((m, i) => {
       const head = start + 10 + i * 36;
       if (i === ownAt) ring(head);
-      body(m, head, wake(m, "stand"));
+      body(m, head, wake(m, isResting(m.st) ? "rest" : "stand"));
     });
     line = [zh
       ? (many ? "小队漫步在盛开的花海中" : `${lead} 施放了最爱的魔法：变出一片花海`)
@@ -1361,7 +1365,7 @@ function still(members, sceneId, W, night, mode, pick, lang = "en") {
     members.forEach((m, i) => {
       const head = start + i * 30;
       if (i === ownAt) ring(head);
-      body(m, head, wake(m, i === fisher ? "stand" : m.st === "idle" ? "rest" : "stand"));
+      body(m, head, wake(m, i === fisher ? "stand" : isResting(m.st) ? "rest" : "stand"));
       if (i === fisher) {
         fxAt("rod", head + 4, Y0, [0, 1, 2, 0, 1, 2, 0, 1, 2, 3], 280);
         fxAt("bubble", head + 2, Y0 - 4, [null, null, null, null, null, null, null, null, null, 1], 280);
@@ -1370,13 +1374,18 @@ function still(members, sceneId, W, night, mode, pick, lang = "en") {
     prop("backpack", Math.max(0, start - 24));
     line = [zh ? `${charName(members[fisher].ch, lang)} 正在悠闲钓鱼… 上钩啦！` : `${charName(members[fisher].ch, lang)} goes fishing… a bite!`, names];
   } else if (kind === "training") {
+    const allIdle = members.every((m) => isResting(m.st));
     let x = start;
     members.forEach((m, i) => {
       const head = x;
       if (i === ownAt) ring(head);
       const fighter = Boolean(MELEE[m.ch.id]);
-      if (m.st === "blocked") body(m, head, "alert");
-      else if (fighter) {
+      if (m.st === "blocked") {
+        body(m, head, "alert");
+      } else if (isResting(m.st)) {
+        body(m, head, "rest");
+        fxAt("dummy", head + 22, Y0, [0], 400);
+      } else if (fighter) {
         at(familyOf(m.ch), head - STAGE.sx, Y0, STAGE.stageWidth, [0, 1, 2, 2].map((f) => B2(m, "swing", f)), 180);
         fxAt("dummy", head + 18, Y0, [0, 1, 0, 0], 180);
       } else {
@@ -1384,22 +1393,31 @@ function still(members, sceneId, W, night, mode, pick, lang = "en") {
         at(familyOf(m.ch), head - STAGE.sx, Y0, STAGE.stageWidth, f.list, f.ms);
         fxAt("dummy", head - STAGE.sx + 66, Y0, f.list.map((_, k) => (k === 8 || k === 9 ? 1 : 0)), f.ms);
       }
-      x += fighter ? 52 : 92;
+      x += isResting(m.st) ? 56 : (fighter ? 52 : 92);
     });
-    line = [zh
-      ? (many ? "小队正在对着稻草人刻苦特训" : `${lead} 正在对着稻草人练习讨伐`)
-      : (many ? "The party trains with straw dummies" : `${lead} trains with a straw dummy`), names];
+    line = allIdle
+      ? [zh
+        ? (many ? "小队在训练场稻草人旁歇息中" : `${lead} 在训练场稻草人旁悠闲歇息`)
+        : (many ? "The party rests beside the straw dummies" : `${lead} takes a breather beside the straw dummy`), names]
+      : [zh
+        ? (many ? "小队正在对着稻草人刻苦特训" : `${lead} 正在对着稻草人练习讨伐`)
+        : (many ? "The party trains with straw dummies" : `${lead} trains with a straw dummy`), names];
   } else {
-    // reading: studying for the Weeding Exam
+    // reading: studying for the Weeding Exam (or napping peacefully beside the open textbook when idle/shell)
+    const allIdle = members.every((m) => isResting(m.st));
     members.forEach((m, i) => {
       const head = start + i * 34;
       if (i === ownAt) ring(head);
-      body(m, head, wake(m, i % 2 ? "write" : "read"));
+      body(m, head, wake(m, isResting(m.st) ? "rest" : (i % 2 ? "write" : "read")));
     });
     fxAt("grimoire", start + members.length * 34 + 6, Y0 - 2, [0, 1], 320);
-    line = [zh
-      ? (many ? "小队正在一起备考除草检验" : `${lead} 正在认真复习除草检验`)
-      : (many ? "The squad studies for the Weeding Exam" : `${lead} studies for the Weeding Exam`), names];
+    line = allIdle
+      ? [zh
+        ? (many ? "小队在除草检验教材旁打盹休息" : `${lead} 在除草检验教材旁打盹小憩`)
+        : (many ? "The squad naps beside the Weeding Exam notes" : `${lead} naps beside the Weeding Exam notes`), names]
+      : [zh
+        ? (many ? "小队正在一起备考除草检验" : `${lead} 正在认真复习除草检验`)
+        : (many ? "The squad studies for the Weeding Exam" : `${lead} studies for the Weeding Exam`), names];
   }
   return { mode, activity: kind, monster: null, foe: null, L: 1, items, log: [[line[0]], [line[1]]], cast: members.map((m) => charName(m.ch, lang)) };
 }

@@ -1,6 +1,8 @@
 // Pure preferences logic for Usagi Settings (tested by `node prefs.test.mjs`).
 // Persisted under the "usagi" key in `${appHome()}/settings.json`, preserving all Herdr keys.
 import {
+  THEME_VERSION,
+  THEME_REPO,
   SCENE_LIST,
   LEGACY_SCENES,
   VALID_LANGS,
@@ -20,6 +22,8 @@ import {
   hasBottomPanel,
 } from "./prefs-schema.js";
 export {
+  THEME_VERSION,
+  THEME_REPO,
   SCENE_LIST,
   LEGACY_SCENES,
   VALID_LANGS,
@@ -95,4 +99,27 @@ export function mergeSettingsText(text, nextPrefs) {
   }
   const merged = { ...base, usagi: normalizePrefs(nextPrefs) };
   return JSON.stringify(merged, null, 2) + "\n";
+}
+
+function semverTuple(raw) {
+  const s = String(raw ?? "").trim().replace(/^[vV]/, "");
+  const parts = (s.match(/\d+/g) ?? []).slice(0, 3).map((n) => Number(n) || 0);
+  while (parts.length < 3) parts.push(0);
+  return parts;
+}
+
+export function compareSemver(a, b) {
+  const pa = semverTuple(a);
+  const pb = semverTuple(b);
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] > pb[i]) return 1;
+    if (pa[i] < pb[i]) return -1;
+  }
+  return 0;
+}
+
+export function hasThemeUpdate(updState, currentVer = THEME_VERSION) {
+  if (!updState || typeof updState !== "object") return false;
+  if (!updState.latestVersion) return false;
+  return compareSemver(updState.latestVersion, currentVer) > 0;
 }

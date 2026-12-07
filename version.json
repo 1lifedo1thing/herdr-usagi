@@ -1,0 +1,9 @@
+{
+  "version": "1.2.0",
+  "repo": "cainevoss/herdr-usagi",
+  "branch": "main",
+  "notes": {
+    "en": "v1.2.0: Built-in theme version & one-click hot updater, smooth battle/camp stage cadence & genuine idle resting, pointer-aware close shortcuts (Cmd+W / Cmd+Shift+W), Hermes Agent integration (#4), Antigravity Chronicle WAL fix (#3), local space targeting (#2), and Linux color sprite layers (#1).",
+    "zh": "v1.2.0：新增内置版本号、更新提示与一键无感热更新；恢复顶部舞台流畅帧率与空闲休息姿态；支持鼠标指向关闭快捷键（Cmd+W / Cmd+Shift+W）；合并社区 PR 支持 Hermes Agent 集成 (#4)、Antigravity 用量统计修复 (#3)、本机新建空间定位 (#2) 与 Linux 彩色像素图层 (#1)。"
+  }
+}

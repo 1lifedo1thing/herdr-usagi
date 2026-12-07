@@ -136,7 +136,7 @@ test("all 18 characters plan clean 3-wave battles across all 13 scenes and 15 wo
 test("all 8 camp pastimes, 4 victory scenes, and question mode plan cleanly", () => {
   const m = [{ ch: ROSTER[0], st: "idle", anim: "rest", own: true, key: "p0" }, { ch: ROSTER[10], st: "idle", anim: "rest", own: false, key: "p1" }];
   const seenCamp = new Set();
-  for (let pick = 0; pick < 12; pick++) {
+  for (let pick = 0; pick < 16; pick++) {
     for (const sc of ["starry-meadow", "rou-ramen", "starlight-onsen", "siren-cove", "rice-fountain"]) {
       for (const night of [false, true]) {
         const res = plan(m, sc, night, 512, pick);
@@ -614,6 +614,81 @@ test("effectiveAgentStatus, effectiveGroupStatus, and partyFor downgrade settled
   assert.deepEqual(nextTurnPrune.settled, {});
   assert.deepEqual(nextTurnPrune.prunedAddrs.sort(), ["t2h", "t3m"]);
   assert.equal(nextTurnPrune.sharedChanged, true);
+});
+
+test("idle characters genuinely rest in camp (training, flowers, daytime sleep) and stay resting on the sidelines during sibling battles", () => {
+  const restFrames = new Set(frames("rest", false).list);
+  const restLeftFrames = new Set(frames("rest_l", false).list);
+  const swingFrames = new Set(STAGE.battle.swing.cps.map((cp) => String.fromCodePoint(cp)));
+  const castFrames = new Set(frames("cast", false).list);
+
+  // 1. Daytime pastimes include `"sleep"` so daytime idle tabs also nap by the campfire
+  const dayActivities = new Set();
+  for (let pick = 0; pick < 12; pick++) dayActivities.add(pastime("starry-meadow", false, pick));
+  assert.ok(dayActivities.has("sleep"), "daytime camp pastimes must include sleep/rest");
+
+  // 2. Idle Usagi in `"training"` & `"flowers"` uses `"rest"` frames and NEVER swings weapons or casts spells
+  const usagi = character("usagi");
+  const chiikawa = character("chiikawa");
+  for (let pick = 0; pick < 12; pick++) {
+    const act = pastime("starry-meadow", false, pick);
+    if (act !== "training" && act !== "flowers") continue;
+    const sc = plan([{ ch: usagi, st: "idle", anim: "rest", own: true, key: "p0" }], "starry-meadow", false, 512, pick);
+    const usagiItems = sc.items.filter((it) => it.family?.includes("Usagi") && !it.family.includes("Props") && !it.family.includes("Fx"));
+    assert.ok(usagiItems.length > 0);
+    for (const it of usagiItems) {
+      for (const g of it.frames) {
+        assert.ok(!swingFrames.has(g), `idle character must not swing weapons in ${act}`);
+        assert.ok(!castFrames.has(g), `idle character must not cast spells in ${act}`);
+        assert.ok(restFrames.has(g) || restLeftFrames.has(g), `expected rest frame in ${act}`);
+      }
+    }
+  }
+
+  // 3. Multi-pane battle where Chiikawa is `working` (`git` rally) and Usagi is `idle`:
+  // Usagi stays in `"rest"` pose at home across ALL battle steps (never charges in rally, never gets attacked/hurt)
+  const mixed = [
+    { ch: chiikawa, st: "working", anim: "git", own: false, key: "pWork", kinds: ["git", "write"] },
+    { ch: usagi, st: "idle", anim: "rest", own: true, key: "pIdle", kinds: ["rest"] },
+  ];
+  const bat = plan(mixed, "starry-meadow", false, 512, 2);
+  assert.equal(bat.mode, "battle");
+  const usagiFam = familyOf(usagi);
+  const usagiBoxes = bat.items.filter((it) => it.family === usagiFam);
+  assert.equal(usagiBoxes.length, 1, "idle member should remain in a single stationary resting box");
+  for (const g of usagiBoxes[0].frames) {
+    if (g === " ") continue;
+    assert.ok(restFrames.has(g), "idle member in multi-pane battle must stay in rest animation");
+  }
+  // 4. Plain non-agent shell panes (`st: null`) ALSO rest genuinely across camp pastimes (sleep, training, flowers, reading) and mixed battles!
+  const writeFrames = new Set(frames("write", false).list);
+  for (let pick = 0; pick < 12; pick++) {
+    const act = pastime("starry-meadow", false, pick);
+    const sc = plan([{ ch: usagi, st: null, anim: "stand", own: true, key: "pShell" }], "starry-meadow", false, 512, pick);
+    const usagiItems = sc.items.filter((it) => it.family === usagiFam);
+    assert.ok(usagiItems.length > 0);
+    for (const it of usagiItems) {
+      for (const g of it.frames) {
+        assert.ok(!swingFrames.has(g), `plain shell (st=null) must not swing weapons in ${act}`);
+        assert.ok(!castFrames.has(g), `plain shell (st=null) must not cast spells in ${act}`);
+        assert.ok(!writeFrames.has(g), `plain shell (st=null) must not play write work animation in ${act}`);
+        if (act === "sleep" || act === "training" || act === "flowers" || act === "reading") {
+          assert.ok(restFrames.has(g) || restLeftFrames.has(g), `plain shell (st=null) must rest in ${act}`);
+        }
+      }
+    }
+  }
+  const mixedWithShell = [
+    { ch: chiikawa, st: "working", anim: "git", own: false, key: "pWork", kinds: ["git", "write"] },
+    { ch: usagi, st: null, anim: "stand", own: true, key: "pShell", kinds: ["stand"] },
+  ];
+  const batShell = plan(mixedWithShell, "starry-meadow", false, 512, 2);
+  const shellBoxes = batShell.items.filter((it) => it.family === usagiFam);
+  assert.equal(shellBoxes.length, 1);
+  for (const g of shellBoxes[0].frames) {
+    if (g === " ") continue;
+    assert.ok(restFrames.has(g), "plain shell companion in multi-pane battle must stay in rest animation");
+  }
 });
 
 console.log(`all passed (${ok})`);

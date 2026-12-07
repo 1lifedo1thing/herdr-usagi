@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Unit and integration tests for mods/usagi-settings/updater.py."""
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import urllib.request
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import updater  # noqa: E402
+
+
+def build_release_zip(zip_path: Path, version: str = "1.2.0", corrupt_json: bool = False, zip_slip: bool = False) -> None:
+    root = f"herdr-usagi-{version}"
+    files = {
+        f"{root}/version.json": json.dumps({
+            "version": version,
+            "repo": "cainevoss/herdr-usagi",
+            "branch": "main",
+            "notes": {"en": f"Release {version}", "zh": f"版本 {version}"},
+        }),
+        f"{root}/keys.json": json.dumps({
+            "layout:usagi-pixel": {
+                "cmd-w": "usagi-pane.close-session",
+                "cmd-shift-w": "usagi-pane.close-pane",
+                "ctrl-shift-u": "mod.open:usagi-settings",
+            },
+            "mod:usagi-settings": {"cmd-w": "overlay.close"},
+            "terminal": {"ctrl-v": "smart-paste.paste"},
+        }),
+        f"{root}/layouts/usagi-pixel.json": "{bad" if corrupt_json else json.dumps({
+            "id": "root",
+            "type": "row",
+            "children": [],
+            "background": {"image": "backgrounds/usagi-pixel-starry-meadow.png", "fit": "cover"},
+            "theme": "usagi-pixel",
+            "colors": {"accent": "#ffe066", "background": "#0d142ec4"},
+            "ui_font": "Galmuri11",
+        }),
+        f"{root}/layouts/usagi-pixel.png": b"PNG_PREVIEW",
+        f"{root}/themes/usagi-pixel.json": json.dumps({"name": "usagi-pixel", "light": False, "colors": {"accent": "#ffe066"}}),
+        f"{root}/backgrounds/usagi-pixel-starry-meadow.png": b"BG_STARRY",
+        f"{root}/mods/usagi-pane/mod.json": json.dumps({"place": "none"}),
+        f"{root}/mods/usagi-pane/main.js": f"// usagi-pane {version}\n",
+        f"{root}/mods/usagi-party/mod.json": json.dumps({"place": "none"}),
+        f"{root}/mods/usagi-party/main.js": f"// usagi-party {version}\n",
+        f"{root}/mods/usagi-settings/mod.json": json.dumps({"place": "none"}),
+        f"{root}/mods/usagi-settings/main.js": f"// usagi-settings {version}\n",
+        f"{root}/mods/smart-paste/mod.json": json.dumps({"place": "none"}),
+        f"{root}/mods/smart-paste/main.js": "// smart-paste\n",
+    }
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel, content in files.items():
+            data = content.encode("utf-8") if isinstance(content, str) else content
+            zf.writestr(rel, data)
+        if zip_slip:
+            zf.writestr(f"{root}/../../escaped.txt", b"evil")
+
+
+class UpdaterTests(unittest.TestCase):
+    def test_semver_comparison(self):
+        self.assertEqual(updater.parse_semver("v1.2.0"), (1, 2, 0))
+        self.assertEqual(updater.parse_semver("1.10.3"), (1, 10, 3))
+        self.assertTrue(updater.is_newer_version("1.2.0", "1.1.0"))
+        self.assertTrue(updater.is_newer_version("1.10.0", "1.2.0"))
+        self.assertFalse(updater.is_newer_version("1.2.0", "1.2.0"))
+        self.assertFalse(updater.is_newer_version("1.1.9", "1.2.0"))
+
+    def test_check_cli_detects_update_and_up_to_date(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            app_home = tdir / "herdr-app"
+            app_home.mkdir()
+            ver_file = tdir / "version.json"
+            ver_file.write_text(json.dumps({
+                "version": "1.2.0",
+                "notes": {"en": "New features", "zh": "新特性"},
+            }), encoding="utf-8")
+            url = ver_file.as_uri()
+
+            proc = subprocess.run(
+                [sys.executable, str(HERE / "updater.py"), "--check", "--app-home", str(app_home), "--current-version", "1.1.0", "--version-url", url],
+                capture_output=True, text=True, check=True,
+            )
+            out = json.loads(proc.stdout)
+            self.assertTrue(out["ok"])
+            self.assertTrue(out["hasUpdate"])
+            self.assertEqual(out["currentVersion"], "1.1.0")
+            self.assertEqual(out["latestVersion"], "1.2.0")
+            self.assertEqual(out["notes"]["zh"], "新特性")
+
+            proc_same = subprocess.run(
+                [sys.executable, str(HERE / "updater.py"), "--check", "--app-home", str(app_home), "--current-version", "1.2.0", "--version-url", url],
+                capture_output=True, text=True, check=True,
+            )
+            out_same = json.loads(proc_same.stdout)
+            self.assertTrue(out_same["ok"])
+            self.assertFalse(out_same["hasUpdate"])
+
+            missing_url = (tdir / "nonexistent.json").as_uri()
+            proc_err = subprocess.run(
+                [sys.executable, str(HERE / "updater.py"), "--check", "--app-home", str(app_home), "--current-version", "1.1.0", "--version-url", missing_url],
+                capture_output=True, text=True, check=True,
+            )
+            out_err = json.loads(proc_err.stdout)
+            self.assertFalse(out_err["ok"])
+            self.assertTrue(bool(out_err.get("error")))
+
+    def test_apply_preserves_user_state_prunes_stale_usagi_files_and_updates_settings_last(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            app_home = tdir / "herdr-app"
+            (app_home / "layouts").mkdir(parents=True)
+            (app_home / "themes").mkdir(parents=True)
+            (app_home / "backgrounds").mkdir(parents=True)
+            (app_home / "mods" / "usagi-pane").mkdir(parents=True)
+            (app_home / "mods" / "usagi-party").mkdir(parents=True)
+            (app_home / "mods" / "usagi-settings").mkdir(parents=True)
+
+            # Pre-existing user configs & runtime state that MUST survive untouched:
+            (app_home / "settings.json").write_text('{"zoom": 1.1, "usagi": {"lang": "zh-CN", "bgBlur": 45}}\n', encoding="utf-8")
+            (app_home / "AGENTS.local.md").write_text("# Custom user rules\n", encoding="utf-8")
+            (app_home / "backgrounds" / ".usagi-blur-45-usagi-pixel-rou-ramen.png").write_bytes(b"BLURRED")
+            (app_home / "mods" / "usagi-party" / "jobs.json").write_text('{"tab:1": "usagi"}\n', encoding="utf-8")
+            (app_home / "mods" / "usagi-pane" / "gpui-kit.d.ts").write_text("// generated\n", encoding="utf-8")
+            # Stale obsolete file inside `usagi-pane` that was deleted in 1.2.0 -> MUST be pruned!
+            (app_home / "mods" / "usagi-pane" / "obsolete_v1.js").write_text("// old\n", encoding="utf-8")
+            # Existing active scene/blur/normalFont in layouts/usagi-pixel.json -> MUST be preserved!
+            (app_home / "layouts" / "usagi-pixel.json").write_text(json.dumps({
+                "id": "root",
+                "type": "row",
+                "children": [],
+                "background": {"image": "backgrounds/.usagi-blur-45-usagi-pixel-rou-ramen.png", "fit": "cover"},
+                "theme": "usagi-pixel",
+                "colors": {"accent": "#ffbe55", "background": "#43271bc4"},
+                "ui_font": ".SystemUIFont",
+            }), encoding="utf-8")
+            # Existing keys.json with legacy cmd-w + retired split wrapper + user custom global binding + custom ctrl-shift-u override:
+            (app_home / "keys.json").write_text(json.dumps({
+                "global": {"cmd-k": "terminal.clear"},
+                "layout:usagi-pixel": {
+                    "cmd-w": "mod.open:close-session",
+                    "cmd-d": "usagi-pane.split-right",
+                    "ctrl-shift-u": "usagi-custom-open",
+                },
+            }), encoding="utf-8")
+
+            zip_path = tdir / "release-1.2.0.zip"
+            build_release_zip(zip_path, "1.2.0")
+
+            order = updater.ordered_mod_names(["usagi-settings", "usagi-pane", "smart-paste", "usagi-party"])
+            self.assertEqual(order[-1], "usagi-settings")
+
+            proc = subprocess.run(
+                [sys.executable, str(HERE / "updater.py"), "--apply", "--app-home", str(app_home), "--current-version", "1.1.0", "--archive-url", zip_path.as_uri()],
+                capture_output=True, text=True, check=True,
+            )
+            out = json.loads(proc.stdout)
+            self.assertTrue(out["ok"], out)
+            self.assertEqual(out["installedVersion"], "1.2.0")
+
+            # Verify preserved files:
+            self.assertIn('"bgBlur": 45', (app_home / "settings.json").read_text(encoding="utf-8"))
+            self.assertEqual((app_home / "AGENTS.local.md").read_text(encoding="utf-8"), "# Custom user rules\n")
+            self.assertEqual((app_home / "backgrounds" / ".usagi-blur-45-usagi-pixel-rou-ramen.png").read_bytes(), b"BLURRED")
+            self.assertEqual((app_home / "mods" / "usagi-party" / "jobs.json").read_text(encoding="utf-8"), '{"tab:1": "usagi"}\n')
+            self.assertTrue((app_home / "mods" / "usagi-pane" / "gpui-kit.d.ts").exists())
+            self.assertFalse((app_home / "mods" / "usagi-pane" / "obsolete_v1.js").exists())
+
+            # Verify active background/colors/ui_font preserved in layouts/usagi-pixel.json:
+            updated_layout = json.loads((app_home / "layouts" / "usagi-pixel.json").read_text(encoding="utf-8"))
+            self.assertEqual(updated_layout["background"]["image"], "backgrounds/.usagi-blur-45-usagi-pixel-rou-ramen.png")
+            self.assertEqual(updated_layout["colors"]["accent"], "#ffbe55")
+            self.assertEqual(updated_layout["ui_font"], ".SystemUIFont")
+
+            # Verify POSIX file permissions are normal world-readable 0o644 (never mkstemp's 0o600) and unchanged assets skip rewrite:
+            if os.name != "nt":
+                mode = (app_home / "mods" / "usagi-pane" / "main.js").stat().st_mode & 0o777
+                self.assertEqual(mode, 0o644)
+            bg_file = app_home / "backgrounds" / "usagi-pixel-starry-meadow.png"
+            inode_before = bg_file.stat().st_ino
+            subprocess.run(
+                [sys.executable, str(HERE / "updater.py"), "--apply", "--app-home", str(app_home), "--current-version", "1.2.0", "--archive-url", zip_path.as_uri()],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(bg_file.stat().st_ino, inode_before)
+
+            # Verify keys.json merged safely:
+            merged_keys = json.loads((app_home / "keys.json").read_text(encoding="utf-8"))
+            self.assertEqual(merged_keys["global"]["cmd-k"], "terminal.clear")
+            self.assertEqual(merged_keys["layout:usagi-pixel"]["cmd-w"], "usagi-pane.close-session")
+            self.assertEqual(merged_keys["layout:usagi-pixel"]["cmd-shift-w"], "usagi-pane.close-pane")
+            self.assertNotIn("cmd-d", merged_keys["layout:usagi-pixel"])
+            self.assertEqual(merged_keys["layout:usagi-pixel"]["ctrl-shift-u"], "usagi-custom-open")
+            self.assertEqual(merged_keys["mod:usagi-settings"]["cmd-w"], "overlay.close")
+
+    def test_apply_aborts_atomically_on_corrupt_json_or_zip_slip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            app_home = tdir / "herdr-app"
+            (app_home / "mods" / "usagi-pane").mkdir(parents=True)
+            sentinel = app_home / "mods" / "usagi-pane" / "main.js"
+            sentinel.write_text("// untouched\n", encoding="utf-8")
+
+            bad_zip = tdir / "corrupt.zip"
+            build_release_zip(bad_zip, "1.2.0", corrupt_json=True)
+            proc = subprocess.run(
+                [sys.executable, str(HERE / "updater.py"), "--apply", "--app-home", str(app_home), "--current-version", "1.1.0", "--archive-url", bad_zip.as_uri()],
+                capture_output=True, text=True, check=True,
+            )
+            out = json.loads(proc.stdout)
+            self.assertFalse(out["ok"])
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "// untouched\n")
+
+            slip_zip = tdir / "slip.zip"
+            build_release_zip(slip_zip, "1.2.0", zip_slip=True)
+            proc_slip = subprocess.run(
+                [sys.executable, str(HERE / "updater.py"), "--apply", "--app-home", str(app_home), "--current-version", "1.1.0", "--archive-url", slip_zip.as_uri()],
+                capture_output=True, text=True, check=True,
+            )
+            out_slip = json.loads(proc_slip.stdout)
+            self.assertFalse(out_slip["ok"])
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "// untouched\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

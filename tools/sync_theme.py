@@ -56,8 +56,12 @@ def render_chrome_scenes(man, pals):
     }
     legacy_chars = man.get("legacyCharacters", {})
     blur_range = man["prefsSchema"]["bgBlurRange"]
+    theme_ver = man.get("themeVersion", "1.0.0")
+    theme_repo = man.get("repo", "cainevoss/herdr-usagi")
     return (
         HEADER
+        + f"export const THEME_VERSION = {js_str(theme_ver)};\n"
+        + f"export const THEME_REPO = {js_str(theme_repo)};\n"
         + "export const SCENES = [\n"
         + "\n".join(rows)
         + "\n];\n"
@@ -230,8 +234,12 @@ def render_prefs_schema(man, pals):
         for c in man["characters"]
     ]
     ps = man["prefsSchema"]
+    theme_ver = man.get("themeVersion", "1.0.0")
+    theme_repo = man.get("repo", "cainevoss/herdr-usagi")
     return (
         HEADER
+        + f"export const THEME_VERSION = {js_str(theme_ver)};\n"
+        + f"export const THEME_REPO = {js_str(theme_repo)};\n"
         + f"export const SCENE_LIST = Object.freeze({json.dumps(scenes, ensure_ascii=False, indent=2)});\n"
         + f"export const LEGACY_SCENES = Object.freeze({json.dumps(legacy_scenes, ensure_ascii=False)});\n"
         + f"export const VALID_LANGS = Object.freeze({json.dumps(ps['validLangs'], ensure_ascii=False)});\n"
@@ -318,6 +326,16 @@ def render_prefs_schema(man, pals):
     )
 
 
+def render_version_json(man):
+    payload = {
+        "version": man.get("themeVersion", "1.0.0"),
+        "repo": man.get("repo", "cainevoss/herdr-usagi"),
+        "branch": "main",
+        "notes": man.get("releaseNotes", {}),
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
 def build_targets():
     man = load_manifest()
     pals = compute_all_palettes(man)
@@ -329,6 +347,7 @@ def build_targets():
         party_lib = fh.read()
 
     targets = {
+        "version.json": render_version_json(man),
         "mods/usagi-chrome/scenes.js": render_chrome_scenes(man, pals),
         "mods/usagi-party/manifest-data.js": manifest_data,
         "mods/usagi-pane/manifest-data.js": manifest_data,

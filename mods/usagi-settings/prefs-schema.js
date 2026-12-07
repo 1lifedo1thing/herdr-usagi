@@ -1,4 +1,6 @@
 // AUTO-GENERATED from tools/chiikawa-manifest.json by tools/sync_theme.py — DO NOT HAND-EDIT.
+export const THEME_VERSION = "1.2.0";
+export const THEME_REPO = "cainevoss/herdr-usagi";
 export const SCENE_LIST = Object.freeze([
   {
     "id": "starry-meadow",

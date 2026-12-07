@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {
   DEFAULT_PREFS,
+  THEME_VERSION,
+  THEME_REPO,
   SCENE_LIST,
   LEGACY_SCENES,
   BG_BLUR_RANGE,
@@ -20,6 +22,8 @@ import {
   hasBottomPanel,
   readPrefsFromSettingsText,
   mergeSettingsText,
+  compareSemver,
+  hasThemeUpdate,
 } from "./prefs.js";
 import { SETTINGS_STR } from "./i18n.js";
 import { SCENES } from "../usagi-chrome/scenes.js";
@@ -192,6 +196,14 @@ test("SCENE_LIST, GROUPS, ROSTER_META, and DEFAULT_PREFS match manifest, and Eng
   }
   const zhStrings = collectStrings(SETTINGS_STR["zh-CN"]);
   assert.equal(zhStrings.length, enStrings.length);
+  assert.equal(THEME_VERSION, "1.2.0");
+  assert.equal(THEME_REPO, "cainevoss/herdr-usagi");
+  assert.equal(compareSemver("1.2.0", "1.1.0"), 1);
+  assert.equal(compareSemver("v1.2.0", "1.2.0"), 0);
+  assert.equal(compareSemver("1.2.0", "1.10.0"), -1);
+  assert.equal(hasThemeUpdate({ latestVersion: "1.3.0", hasUpdate: true }, "1.2.0"), true);
+  assert.equal(hasThemeUpdate({ latestVersion: "1.2.0", hasUpdate: true }, "1.2.0"), false);
+  assert.equal(hasThemeUpdate(null, "1.2.0"), false);
 });
 
 console.log(`all passed (${ok})`);

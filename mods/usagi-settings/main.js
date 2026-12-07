@@ -3,8 +3,8 @@
 // Usagi RPG frame, portrait, and emblem header. Supports English (default) & Simplified Chinese live switch.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, spaces, layout, run, theme, shared, setShared, props, openOverlay, closeOverlay, appHome, home, readTextFile, writeTextFile, checking, window } from "herdr";
-import { DEFAULT_PREFS, BG_BLUR_RANGE, QUOTA_PROVIDER_KEYS, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, normalizeBgBlur, normalizeQuotaDisplayMode, normalizeQuotaProviders, blurFromRatio, promoteProtagonist, canToggleTab, hasBottomPanel, readPrefsFromSettingsText, mergeSettingsText } from "./prefs.js";
+import { agents, spaces, layout, run, theme, shared, setShared, props, openOverlay, closeOverlay, appHome, home, exec, readTextFile, writeTextFile, checking, window } from "herdr";
+import { THEME_VERSION, DEFAULT_PREFS, BG_BLUR_RANGE, QUOTA_PROVIDER_KEYS, SCENE_LIST, GROUPS, ROSTER_META, LEGACY_CHARACTERS, normalizePrefs, normalizeProtagonist, normalizeBgBlur, normalizeQuotaDisplayMode, normalizeQuotaProviders, blurFromRatio, promoteProtagonist, canToggleTab, hasBottomPanel, readPrefsFromSettingsText, mergeSettingsText, hasThemeUpdate } from "./prefs.js";
 import { SETTINGS_STR } from "./i18n.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -24,6 +24,7 @@ const platform = () => {
   const h = home();
   return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
 };
+const PY = () => (platform() === "windows" ? "python" : "python3");
 const NORMAL_FONT = () => {
   if (_normFont) return _normFont;
   const p = platform();
@@ -64,6 +65,7 @@ function find(node, id) {
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 const SETTINGS_FILE = () => `${appHome()}/settings.json`;
 const TAP_PATH = () => `${appHome().replace(/\\/g, "/")}/mods/usagi-hooks/hook-tap.py`;
+const UPDATER_PATH = () => `${appHome()}/mods/usagi-settings/updater.py`;
 
 function loadLocalPrefs() {
   if (shared("usagi.prefs")) return normalizePrefs(shared("usagi.prefs"));
@@ -100,6 +102,10 @@ export default class UsagiSettings extends View {
     this.pendingSave = false;
     this.draggingBlur = false;
     this.blurTrackW = null;
+    this.checkingUpdate = false;
+    this.applyingUpdate = false;
+    this.updError = null;
+    this.updApplyError = null;
     if (checking()) return;
     cx.timer.after(200, () => { if (this.alive) this.handle.focus(); });
     cx.spawn(async (cx) => {
@@ -258,6 +264,83 @@ export default class UsagiSettings extends View {
     }
   }
 
+  checkThemeUpdate(cx) {
+    if (checking() || this.checkingUpdate || this.applyingUpdate) return;
+    this.checkingUpdate = true;
+    this.updError = null;
+    this.updApplyError = null;
+    cx.notify();
+    cx.spawn(async (asyncCx) => {
+      try {
+        const res = await exec(PY(), ["-X", "utf8", UPDATER_PATH(), "--check", "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout: 15000 });
+        const out = JSON.parse((res.stdout || "").trim() || "{}");
+        if (out?.ok) {
+          setShared("usagi.update", out);
+          try { localStorage.setItem("usagi.update.checkedAt", String(Date.now())); } catch {}
+          const sh = this.s().shortcuts;
+          this.flashNote(hasThemeUpdate(out, THEME_VERSION) ? sh.updAvailable(out.latestVersion) : sh.updUpToDate(THEME_VERSION), "ok", asyncCx);
+        } else {
+          const msg = String(out?.error || res.stderr || "network error").slice(0, 110);
+          this.updError = msg;
+          this.flashNote(this.s().shortcuts.updFail(msg), "warn", asyncCx);
+        }
+      } catch (e) {
+        const msg = String(e?.message ?? e).slice(0, 110);
+        this.updError = msg;
+        if (this.alive) this.flashNote(this.s().shortcuts.updFail(msg), "warn", asyncCx);
+      } finally {
+        this.checkingUpdate = false;
+        if (this.alive) asyncCx.notify();
+      }
+    });
+  }
+
+  applyThemeUpdate(cx) {
+    if (checking() || this.applyingUpdate) return;
+    this.applyingUpdate = true;
+    this.updError = null;
+    this.updApplyError = null;
+    cx.notify();
+    const runTask = async (asyncCx) => {
+      try {
+        const res = await exec(PY(), ["-X", "utf8", UPDATER_PATH(), "--apply", "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout: 90000 });
+        const out = JSON.parse((res.stdout || "").trim() || "{}");
+        if (out?.ok) {
+          const installed = out.installedVersion || THEME_VERSION;
+          setShared("usagi.update", {
+            ok: true,
+            currentVersion: installed,
+            latestVersion: installed,
+            hasUpdate: false,
+            notes: out.notes ?? {},
+            checkedAt: Date.now(),
+            justUpdatedTo: installed,
+          });
+          try { localStorage.setItem("usagi.update.checkedAt", String(Date.now())); } catch {}
+          if (this.alive) this.flashNote(this.s().shortcuts.updAppliedOk(installed), "ok", asyncCx);
+        } else {
+          const msg = String(out?.error || res.stderr || "apply failed").slice(0, 110);
+          this.updApplyError = msg;
+          if (this.alive) this.flashNote(this.s().shortcuts.updApplyFail(msg), "warn", asyncCx);
+        }
+      } catch (e) {
+        const msg = String(e?.message ?? e).slice(0, 110);
+        this.updApplyError = msg;
+        if (this.alive) this.flashNote(this.s().shortcuts.updApplyFail(msg), "warn", asyncCx);
+      } finally {
+        this.applyingUpdate = false;
+        if (this.alive) {
+          try { asyncCx.notify(); } catch {}
+        }
+      }
+    };
+    try {
+      cx.spawn(runTask, { owner: null });
+    } catch {
+      cx.spawn(runTask);
+    }
+  }
+
   frame(t, el) {
     const edge = mix(t.foreground, "#ffffff", 0.45);
     const out = el.relative().bg(t.popover).border(2).border_color(edge);
@@ -281,6 +364,7 @@ export default class UsagiSettings extends View {
         items.push(div().px(6).pt(i === 0 ? 2 : 10).pb(3).text_size(10.5).font_semibold().text_color(t.dim).child(meta.part));
       }
       const on = this.page === p.id;
+      const showUpdDot = p.id === "shortcuts" && hasThemeUpdate(shared("usagi.update"), THEME_VERSION);
       items.push(
         h_flex().id(`us-nav-${p.id}`).h(29).px(7).gap(6).items_center().cursor_pointer()
           .border(1).border_color(on ? alpha(t.accent, "b0") : alpha(t.border, "00"))
@@ -291,7 +375,8 @@ export default class UsagiSettings extends View {
           .child(div().w(8).flex_none().flex().items_center().justify_center()
             .when(on, (el) => el.child(svg(ICON("cursor")).size(8).text_color(t.accent))))
           .child(svg(ICON(p.icon)).size(12).flex_none().text_color(on ? t.accent : t.dim))
-          .child(div().flex_1().min_w(0).truncate().text_size(12.5).when(on, (el) => el.font_medium()).child(meta.title)),
+          .child(div().flex_1().min_w(0).truncate().text_size(12.5).when(on, (el) => el.font_medium()).child(meta.title))
+          .when(showUpdDot, (el) => el.child(div().size(6).flex_none().bg("#6ee7b7"))),
       );
     });
     return col.children(items);
@@ -800,8 +885,73 @@ export default class UsagiSettings extends View {
 
   pageShortcuts(t) {
     const sh = this.s().shortcuts;
+    const zh = this.prefs.lang === "zh-CN";
+    const upd = shared("usagi.update");
+    const updAvail = hasThemeUpdate(upd, THEME_VERSION);
+    const notesObj = upd?.notes && typeof upd.notes === "object" ? upd.notes : null;
+    const noteLine = notesObj ? (zh ? (notesObj.zh || notesObj.en || "") : (notesObj.en || notesObj.zh || "")) : "";
+    const statusText = this.applyingUpdate
+      ? sh.updApplying
+      : this.checkingUpdate
+        ? sh.updChecking
+        : this.updApplyError
+          ? sh.updApplyFail(this.updApplyError)
+          : this.updError
+            ? sh.updFail(this.updError)
+            : updAvail
+              ? sh.updAvailable(upd.latestVersion)
+              : upd?.justUpdatedTo
+                ? sh.updAppliedOk(upd.justUpdatedTo)
+                : upd?.ok
+                  ? sh.updUpToDate(THEME_VERSION)
+                  : sh.updNeverChecked;
+    const statusColor = (this.updError || this.updApplyError)
+      ? t.blocked
+      : (updAvail || upd?.justUpdatedTo)
+        ? "#6ee7b7"
+        : upd?.ok
+          ? t.done
+          : t.dim;
+
+    const updateCard = v_flex().id("us-upd-card").w_full().p(10).gap(8)
+      .border(updAvail ? 2 : 1)
+      .border_color(updAvail ? "#6ee7b7" : alpha(t.accent, "75"))
+      .bg(updAvail ? "#0e2b24d8" : alpha(t.background, "68"))
+      .child(h_flex().w_full().gap(10).items_center()
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(h_flex().gap(8).items_center()
+            .child(div().text_size(13.5).font_semibold().text_color(updAvail ? "#b9fce1" : t.foreground).child(sh.updTitle))
+            .child(div().flex_none().px(6).h(18).flex().items_center()
+              .border(1).border_color(alpha(t.accent, "90")).bg(alpha(t.accent, "18"))
+              .text_size(10.5).font_semibold().text_color(t.accent).child(sh.updCurrent(THEME_VERSION))))
+          .child(div().w_full().text_size(11.5).text_color(statusColor).child(statusText)))
+        .child(h_flex().flex_none().gap(6).items_center()
+          .child(h_flex().id("us-upd-check").h(28).px(10).gap(5).items_center()
+            .cursor_pointer()
+            .when(this.checkingUpdate || this.applyingUpdate, (el) => el.opacity(0.6))
+            .border(1).border_color(alpha(t.accent, "95")).bg(alpha(t.accent, "18"))
+            .text_size(11.5).font_medium().text_color(t.accent)
+            .hover((st) => st.bg(alpha(t.accent, "34")).border_color(t.accent))
+            .on_click((_e, cx) => this.checkThemeUpdate(cx))
+            .child(this.checkingUpdate ? sh.updCheckingBtn : sh.updCheckBtn))
+          .when(updAvail || this.applyingUpdate, (el) => el.child(
+            h_flex().id("us-upd-apply").h(28).px(11).gap(5).items_center()
+              .cursor_pointer()
+              .when(this.applyingUpdate, (b) => b.opacity(0.7))
+              .border(2).border_color("#6ee7b7").bg("#164a3be8")
+              .text_size(11.5).font_semibold().text_color("#ecfff8")
+              .hover((st) => st.bg("#1e634ff0"))
+              .on_click((_e, cx) => this.applyThemeUpdate(cx))
+              .child(this.applyingUpdate ? sh.updApplyingBtn : sh.updApplyBtn(upd?.latestVersion || THEME_VERSION)),
+          ))))
+      .when(Boolean(noteLine), (el) => el.child(
+        div().w_full().px(8).py(6).border(1).border_color(alpha(t.border, "50")).bg(alpha(t.background, "60"))
+          .text_size(11).text_color(t.muted).child(noteLine),
+      ));
+
     return v_flex().w_full().gap(8)
       .child(this.pageHead(t, sh.badge, sh.title, sh.desc))
+      .child(updateCard)
       .children(sh.list.map((item, i) => h_flex().id(`us-key-${i}`).w_full().px(10).py(8).gap(10).items_center()
         .border(1).border_color(alpha(t.border, "55")).bg(alpha(t.background, "55"))
         .child(v_flex().flex_1().min_w(0).gap(2)
@@ -857,10 +1007,27 @@ export default class UsagiSettings extends View {
     };
 
     const headLead = normalizeProtagonist(this.prefs.protagonist);
+    const updHead = shared("usagi.update");
+    const updHeadAvail = hasThemeUpdate(updHead, THEME_VERSION);
     const head = h_flex().flex_none().h(40).pb(6).gap(8).items_center().border_b(1).border_color(alpha(t.border, "55"))
       .child(div().size(32).flex_none().border(2).border_color(t.accent).child(image(`mods/usagi-party/faces/${headLead}.png`).size(28)))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().font_family(NORMAL_FONT()).text_size(14).font_semibold().text_color(t.accent).child(zh ? "乌萨奇主题设置" : "USAGI SETTINGS"))
+        .child(h_flex().gap(7).items_center()
+          .child(div().font_family(NORMAL_FONT()).text_size(14).font_semibold().text_color(t.accent).child(zh ? "乌萨奇主题设置" : "USAGI SETTINGS"))
+          .child(div().id("us-ver-pill").flex_none().px(6).h(17).flex().items_center().cursor_pointer()
+            .border(1).border_color(alpha(t.accent, "85")).bg(alpha(t.accent, "16"))
+            .text_size(10.5).font_semibold().text_color(t.accent)
+            .hover((st) => st.bg(alpha(t.accent, "30")))
+            .on_click((_e, cx) => { this.page = "shortcuts"; cx.notify(); })
+            .child(`v${THEME_VERSION}`))
+          .when(updHeadAvail, (el) => el.child(
+            div().id("us-ver-new").flex_none().px(6).h(17).flex().items_center().cursor_pointer()
+              .border(1).border_color("#6ee7b7").bg("#144235ee")
+              .text_size(10.5).font_semibold().text_color("#b9fce1")
+              .hover((st) => st.bg("#1d5a49f5"))
+              .on_click((_e, cx) => { this.page = "shortcuts"; cx.notify(); })
+              .child(s.shortcuts.updNewBadge(updHead.latestVersion)),
+          )))
         .child(div().truncate().text_size(11).text_color(t.muted).child(s.subtitle)))
       .child(h_flex().flex_none().border(1).border_color(alpha(t.border, "85")).overflow_hidden()
         .child(langPill("en", "EN"))

@@ -1,10 +1,40 @@
 {
   "layout:usagi-pixel": {
+    "cmd-w": "usagi-pane.close-session",
+    "cmd-shift-w": "usagi-pane.close-pane",
     "ctrl-shift-s": "mod.open:session-search",
     "ctrl-shift-r": "layout.toggle:results",
     "ctrl-shift-h": "mod.open:usagi-help",
     "ctrl-shift-j": "mod.open:usagi-chronicle",
     "ctrl-shift-u": "mod.open:usagi-settings"
+  },
+  "mod:usagi-settings": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
+  "mod:usagi-help": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
+  "mod:usagi-chronicle": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
+  "mod:session-search": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
+  "mod:usagi-new-menu": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
+  "mod:session-menu": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
+  },
+  "mod:usagi-session-tabs": {
+    "cmd-w": "overlay.close",
+    "cmd-shift-w": "overlay.close"
   },
   "terminal": {
     "ctrl-v": "smart-paste.paste"

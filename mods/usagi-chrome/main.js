@@ -4,7 +4,7 @@ import * as fs from "fs/promises";
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, settings, shared, setShared, updates, layout, appHome, home, exec, readTextFile, writeTextFile, checking, nextCommand, openOverlay } from "herdr";
-import { SCENES, LEGACY_SCENES, DEFAULT_PROTAGONIST, protagonistOf } from "./scenes.js";
+import { THEME_VERSION, SCENES, LEGACY_SCENES, DEFAULT_PROTAGONIST, protagonistOf } from "./scenes.js";
 import { SCENE_RE, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
 
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
@@ -124,6 +124,22 @@ const desiredSceneKey = (prefsObj = undefined) => {
 };
 
 const DAY = 86400000;
+const UPDATE_CHECK_INTERVAL = 6 * 3600 * 1000; // 6 hours
+const semverParts = (raw) => {
+  const nums = (String(raw ?? "").trim().replace(/^[vV]/, "").match(/\d+/g) ?? []).slice(0, 3).map((n) => Number(n) || 0);
+  while (nums.length < 3) nums.push(0);
+  return nums;
+};
+const hasNewerThemeVersion = (upd) => {
+  if (!upd?.latestVersion) return false;
+  const a = semverParts(upd.latestVersion);
+  const b = semverParts(THEME_VERSION);
+  for (let i = 0; i < 3; i++) {
+    if (a[i] > b[i]) return true;
+    if (a[i] < b[i]) return false;
+  }
+  return false;
+};
 const dayOf = (ms) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
 const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -142,14 +158,45 @@ export default class UsagiChrome extends View {
     if (_props?.footer || props()?.footer) return;
     this.applied = null;
     this.applying = false;
+    this.checkingThemeUpdate = false;
     cx.spawn(async (cx) => this.applyScene(cx));
     cx.timer.every(60000, (cx) => {
       if (window()?.visible !== false && !this.applying && desiredSceneKey() !== this.applied) {
         cx.spawn(async (cx) => this.applyScene(cx));
       }
     });
+    // Quiet 25s-delayed / 6h-interval theme version check (0 cold-start / CLI typing overhead)
+    cx.timer.after(25000, (c2) => this.maybeCheckThemeUpdate(c2));
+    cx.timer.every(3600000, (c2) => this.maybeCheckThemeUpdate(c2));
     cx.spawn(async (cx) => {
       for (;;) if (String(await nextCommand()).endsWith("next-scene")) this.nextScene(cx);
+    });
+  }
+
+  maybeCheckThemeUpdate(cx) {
+    if (checking() || this.checkingThemeUpdate || window()?.visible === false) return;
+    let lastAt = Number(shared("usagi.update")?.checkedAt) || 0;
+    try {
+      const ls = Number(localStorage.getItem("usagi.update.checkedAt")) || 0;
+      if (ls > lastAt) lastAt = ls;
+    } catch {}
+    if (Date.now() - lastAt < UPDATE_CHECK_INTERVAL) return;
+    this.checkingThemeUpdate = true;
+    cx.spawn(async (asyncCx) => {
+      try {
+        const script = `${appHome()}/mods/usagi-settings/updater.py`;
+        if (!(await fs.exists(script))) return;
+        const res = await exec(PY(), ["-X", "utf8", script, "--check", "--app-home", appHome(), "--current-version", THEME_VERSION], { timeout: 12000 });
+        const out = JSON.parse((res.stdout || "").trim() || "{}");
+        if (out?.ok) {
+          setShared("usagi.update", out);
+          try { localStorage.setItem("usagi.update.checkedAt", String(Date.now())); } catch {}
+          asyncCx.notify();
+        }
+      } catch {}
+      finally {
+        this.checkingThemeUpdate = false;
+      }
     });
   }
 
@@ -240,6 +287,8 @@ export default class UsagiChrome extends View {
     if (props()?.footer) {
       const fxOn = prefs?.hookEffects !== false;
       const zh = prefs?.lang === "zh-CN";
+      const upd = shared("usagi.update");
+      const updReady = hasNewerThemeVersion(upd);
       const openUsagiSettings = () => {
         const zoom = Number(settings()?.zoom) || 1;
         const vp = globalThis.window?.viewport_size?.();
@@ -247,21 +296,24 @@ export default class UsagiChrome extends View {
         const vh = Number.isFinite(vp?.height) && vp.height > 0 ? vp.height / zoom : 900;
         const width = Math.max(760, Math.min(960, Math.round(vw - 48)));
         const height = Math.max(540, Math.min(680, Math.round(vh - 64)));
-        openOverlay({ mod: "usagi-settings", kind: "dialog", width, height, frame: "none", props: {} });
+        openOverlay({ mod: "usagi-settings", kind: "dialog", width, height, frame: "none", props: updReady ? { page: "shortcuts" } : {} });
       };
-      const iconBtn = (id, icon, tip, action, dotColor = null) => div().id(id)
+      const iconBtn = (id, icon, tip, action, dotColor = null, dotBig = false) => div().id(id)
         .relative().flex_1().min_w(0).h(20).flex().items_center().justify_center().cursor_pointer()
-        .border(1).border_color(alpha(t.border, "48")).bg(alpha(t.background, "55"))
-        .text_color(t.muted).hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.accent))
+        .border(1).border_color(dotBig ? "#6ee7b7" : alpha(t.border, "48")).bg(alpha(t.background, "55"))
+        .text_color(dotBig ? "#b9fce1" : t.muted).hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.accent))
         .tooltip(tip)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click(action)
         .child(svg(ICON(icon)).size(collapsed ? 11 : 12).flex_none())
-        .when(Boolean(dotColor), (el) => el.child(div().absolute().top(2).right(3).size(4).bg(dotColor)));
+        .when(Boolean(dotColor), (el) => el.child(div().absolute().top(2).right(3).size(dotBig ? 5 : 4).bg(dotColor)));
+      const usagiTip = zh
+        ? `乌萨奇主题设置 v${THEME_VERSION} (Ctrl+Shift+U)${updReady ? `\n★ 发现新版本 v${upd.latestVersion}（点击一键更新）` : ""}`
+        : `Usagi Settings v${THEME_VERSION} (Ctrl+Shift+U)${updReady ? `\n★ Update v${upd.latestVersion} available (click to update)` : ""}`;
       return h_flex().id("usagi-footer").size_full().px(collapsed ? 2 : 4).py(2).gap(collapsed ? 2 : 4)
         .items_center().justify_center().overflow_hidden()
         .child(iconBtn("settings", "settings", zh ? "Herdr 全局设置" : "Settings", () => run("app.settings"), updates().app.ready ? t.accent : null))
-        .child(iconBtn("usagi-settings", "bolt", zh ? "乌萨奇主题设置 (Ctrl+Shift+U)" : "Usagi Settings (Ctrl+Shift+U)", openUsagiSettings, fxOn ? "#ffd35a" : null))
+        .child(iconBtn("usagi-settings", "bolt", usagiTip, openUsagiSettings, updReady ? "#6ee7b7" : (fxOn ? "#ffd35a" : null), updReady))
         .child(iconBtn("machine", "plus", zh ? "添加远程机器" : "Add machine", () => run("mod.open", { name: "machine-add" })));
     }
     const day = Math.floor((dayOf(Date.now()) - this.start) / DAY) + 1;

@@ -1147,7 +1147,10 @@ export default class UsagiUsageDrawer extends View {
       .on_size_change((sz, cx) => { if (Math.abs((this.drawerW ?? 0) - sz.width) > 4) { this.drawerW = sz.width; cx.notify(); } })
       .on_mouse_down("left", stop)
       .on_key_down((e, cx) => {
-        if (e.key === "escape") { cx.stop_propagation(); this.dismiss(); }
+        if (e.key === "escape" || (e.modifiers?.platform && String(e.key ?? "").toLowerCase() === "w")) {
+          cx.stop_propagation();
+          this.dismiss();
+        }
       });
 
     if (globalThis.window?.paint_path) {
