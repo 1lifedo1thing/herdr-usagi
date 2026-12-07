@@ -30,6 +30,8 @@
 
 ![USAGE CHRONICLE 用量分析抽屉](docs/usage-chronicle.png)
 
+Hermes 筛选项显示本机 Hermes 配置目录（`HERMES_HOME`，默认 `~/.hermes`）中有 Token 记录的调用。它读取近期的 `logs/agent.log` 日志，并通过 `sqlite3` 识别本机的会话；不读取对话内容，也不计入网关会话。统计范围取决于日志保留和级别设置，调用费用未知。
+
 ### 13 套每小时轮换场景
 
 每小时自动轮换（或点击左上角 `<主角名> · Day N` 手动切换），壁纸、配色、舞台条与场景怪物同步联动：

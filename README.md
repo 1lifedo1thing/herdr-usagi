@@ -30,6 +30,8 @@ Click the top-right bar-chart icon in the tab bar to open the floating multi-age
 
 ![USAGE CHRONICLE drawer](docs/usage-chronicle.png)
 
+The Hermes filter shows recorded calls with token counts from the local Hermes profile (`HERMES_HOME`, or `~/.hermes`). It reads recent `logs/agent.log` files and uses `sqlite3` to identify local sessions. It does not read conversations or include gateway sessions. Coverage depends on log retention and verbosity; cost is unavailable for these calls.
+
 ### 13 Hourly Pixel Scenes
 
 Every hour (or click `<Protagonist> · Day N` top-left), the wallpaper, palette, stage strip, and monster shift together:
