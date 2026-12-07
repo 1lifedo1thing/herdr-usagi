@@ -146,6 +146,14 @@ herdr-app do layout.switch --name usagi-pixel
 | Click `<Protagonist> · Day N` | Cycle through all 13 scenes |
 | Click top-right **Usage Chart** | Toggle **USAGE CHRONICLE** analytics drawer |
 
+## Contributors
+
+Thanks to all contributors — including [**@marchcat**](https://github.com/marchcat) (Linux color sprites, local space targeting, Antigravity Chronicle WAL fix, and Hermes Agent integration).
+
+<a href="https://github.com/cainevoss/herdr-usagi/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=cainevoss/herdr-usagi" alt="Contributors" />
+</a>
+
 ## Credits & License
 
 - **Upstream**: Adapted from [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren) (Apache-2.0) and [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH`), originally derived from [herdr-traveler](https://github.com/franky5440-afk/herdr-traveler) and Herdr's built-in mods. See [`NOTICE`](NOTICE) and [`LICENSES/`](LICENSES/).
