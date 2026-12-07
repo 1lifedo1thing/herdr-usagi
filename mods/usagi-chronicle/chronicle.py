@@ -32,6 +32,8 @@ import sys
 import time
 from datetime import datetime
 
+from hermes_events import ADDRESS, TEXT as HERMES_TEXT
+
 if os.name == "nt":
     from ctypes import wintypes
 
@@ -650,6 +652,44 @@ def append_journal(events):
         pass
 
 
+def hermes_journal(rows, terms):
+    if not isinstance(rows, list) or not rows:
+        return []
+    # The two short-lived subscriptions overlap. Use Herdr's status timestamp plus
+    # stream sequence, not a hash of prompt text or a turn counter (blocked bumps it).
+    seen = set()
+    try:
+        with open(JOURNAL, "rb") as fh:
+            fh.seek(max(0, fh.seek(0, os.SEEK_END) - (512 << 10)))
+            for line in fh:
+                try:
+                    event = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(event, dict) and event.get("source") == "hermes" and isinstance(event.get("id"), str):
+                    seen.add(event["id"])
+    except OSError:
+        pass
+    out = []
+    for row in rows[-192:]:
+        if not isinstance(row, dict):
+            continue
+        addr, at, kind, seq = (row.get(k) for k in ("t", "at", "kind", "seq"))
+        if (not isinstance(addr, str) or not ADDRESS.fullmatch(addr) or type(at) is not int or not 0 < at < 10**14
+                or not isinstance(kind, str) or kind not in HERMES_TEXT or type(seq) is not int or seq < 0):
+            continue
+        key = f"{addr}:{at}:{kind}:{seq}"
+        if key in seen:
+            continue
+        seen.add(key)
+        meta = terms.get(addr) if isinstance(terms, dict) else None
+        out.append({"source": "hermes", "id": key, "t": addr, "at": at, "kind": kind,
+                    "ok": kind in ("start", "done"), "text": HERMES_TEXT[kind],
+                    **{k: meta[k][:120] for k in ("space", "tab", "ch")
+                       if isinstance(meta, dict) and isinstance(meta.get(k), str)}})
+    return out
+
+
 def main():
     try:
         given = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
@@ -663,7 +703,7 @@ def main():
     last = state.setdefault("status", {})
     recent = state.setdefault("recent", [])
     configs = claude_configs()
-    events = []
+    events = hermes_journal(given.get("hermesEvents"), given.get("hermesTerms"))
 
     current = sessions_now(terms, state)
     out_terms = {}

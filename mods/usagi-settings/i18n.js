@@ -27,6 +27,7 @@ export const SETTINGS_STR = Object.freeze({
     history: {
       badge: "SIDEBAR",
       title: "Quota & History Panel",
+
       desc: "Configure the bottom-left panel: Quota Viewer (default ON) with selectable AI providers, collapsible History button (default OFF), Hooks tab, and fold toggle.",
       quotaTitle: "Enable Quota Viewer",
       quotaDesc: "Default ON. Displays official CLI & read-only local quota/usage cards for selected mainstream AI tools.",
@@ -69,6 +70,8 @@ export const SETTINGS_STR = Object.freeze({
       codexDesc: "Local Codex app thread history.",
       antigravityTitle: "Antigravity History",
       antigravityDesc: "Saved conversations via official `agy conversations list`.",
+      hermesTitle: "Hermes Sessions",
+      hermesDesc: "Show saved sessions from this machine’s Hermes profile under History.",
       piTitle: "Pi Sessions",
       piDesc: "Local Pi coding agent session transcripts (~/.pi/agent/sessions).",
       opencodeTitle: "OpenCode Sessions",
@@ -217,6 +220,7 @@ export const SETTINGS_STR = Object.freeze({
       desc: "控制左下角面板的额度查看（默认开启）及展示勾选、折叠式历史按钮（默认关闭）、钩子页签与折叠按钮。",
       quotaTitle: "启用额度查看面板",
       quotaDesc: "默认开启。仅通过官方 CLI 或本机只读文件展示已勾选的主流 AI 周期额度 / 用量卡片。",
+
       quotaModeTitle: "额度百分比显示方式",
       quotaModeDesc: "默认显示「剩余额度」（与 Antigravity 官方一致），也可切换为显示「已使用」百分比。",
       quotaModeRemaining: "剩余额度（默认）",
@@ -256,6 +260,8 @@ export const SETTINGS_STR = Object.freeze({
       codexDesc: "本机 Codex 线程历史记录。",
       antigravityTitle: "Antigravity 历史",
       antigravityDesc: "通过官方 `agy conversations list` 读取并支持一键恢复。",
+      hermesTitle: "Hermes 会话",
+      hermesDesc: "在历史记录中显示本机 Hermes 配置中的已保存会话。",
       piTitle: "Pi 会话",
       piDesc: "本机 Pi Coding Agent 会话记录（~/.pi/agent/sessions）。",
       opencodeTitle: "OpenCode 会话",

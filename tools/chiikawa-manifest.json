@@ -496,7 +496,7 @@
     "validQuotaDisplayModes": ["remaining", "used"],
     "bgBlurRange": { "min": 0, "max": 100, "step": 5 },
     "quotaProviderKeys": ["antigravity", "claude", "codex", "opencode", "pi", "gemini", "kimi", "copilot"],
-    "historyTabKeys": ["herdrTab", "claudeTab", "codexTab", "antigravityTab", "piTab", "opencodeTab", "geminiTab", "kimiTab", "copilotTab"],
+    "historyTabKeys": ["herdrTab", "claudeTab", "codexTab", "antigravityTab", "hermesTab", "piTab", "opencodeTab", "geminiTab", "kimiTab", "copilotTab"],
     "defaults": {
       "lang": "en",
       "protagonist": "chiikawa",
@@ -518,6 +518,7 @@
       "claudeTab": true,
       "codexTab": true,
       "antigravityTab": true,
+      "hermesTab": true,
       "piTab": true,
       "opencodeTab": true,
       "geminiTab": true,

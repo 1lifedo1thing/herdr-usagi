@@ -16,10 +16,17 @@ const platform = () => {
   return /^[A-Za-z]:[\\/]/.test(h) ? "windows" : h.startsWith("/Users/") ? "macos" : "linux";
 };
 const PY = () => (platform() === "windows" ? "python" : "python3");
-const STORE = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
+const STORE = () => settings()?.wsl ? `${home()}/.local/share/herdr-sessions`
+  : platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
   : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
     : `${home()}/.local/share/herdr-sessions`;
-const SCRIPT = () => `${appHome()}/mods/usagi-chronicle/chronicle.py`;
+function runHelper(file, args, timeout) {
+  const script = `mods/usagi-chronicle/${file}`;
+  // appHome() stays on Windows. Herdr translates cwd for guest exec, not argv.
+  if (settings()?.wsl) return exec("python3", ["-X", "utf8", `./${script}`, ...args], { cwd: appHome(), timeout });
+  return exec(PY(), ["-X", "utf8", `${appHome()}/${script}`, ...args], { timeout });
+}
+const HERMES_BATCH = 96;
 const JOURNAL = () => `${STORE()}/journal.jsonl`;
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const NORMAL_FONT = () => {
@@ -54,6 +61,7 @@ const FILTERS = [
   { id: "quests", label: "Quests", labelZh: "任务", has: (e) => e.kind === "done" || e.kind === "question" || e.kind === "start" },
   { id: "trouble", label: "Trouble", labelZh: "异常", has: (e) => e.kind === "help" || e.kind === "rage" || e.kind === "fail" || (e.kind === "tests" && !e.ok) },
   { id: "loot", label: "Loot", labelZh: "战利品", has: (e) => e.kind === "loot" },
+  { id: "hermes", label: "Hermes", labelZh: "Hermes", has: (e) => e.source === "hermes" },
 ];
 const byName = new Map(ROSTER.map((c) => [c.name, c]));
 function resolveChar(name) {
@@ -82,6 +90,7 @@ const span = (ms, zh = false) => {
 };
 const parseLines = (text) => String(text ?? "").split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 const isAgentLike = (a) => /claude|codex/i.test(`${a.app ?? ""} ${a.program?.key ?? ""}`);
+const isHermes = (a) => a?.app === "hermes" || (!a?.app && a?.program?.key === "hermes");
 const openFile = (path) => platform() === "windows"
   ? exec("powershell", ["-NoProfile", "-Command", "& { param($p) Invoke-Item -LiteralPath $p }", path])
   : platform() === "macos" ? exec("open", [path]) : exec("xdg-open", [path]);
@@ -98,6 +107,10 @@ function localizeEventText(text, zh) {
   if (!zh || !s) return s;
   if (s === "Called for help") return "发起了求助";
   if (s === "Quest complete") return "任务完成";
+  if (s === "Hermes started a turn") return "Hermes 开始了一轮任务";
+  if (s === "Hermes finished a turn") return "Hermes 完成了一轮任务";
+  if (s === "Hermes is waiting for input") return "Hermes 正在等待输入";
+  if (s === "Hermes reported an error") return "Hermes 报告了错误";
   if (s.startsWith("ALL CLEAR: the check passed")) return localizeTestCounts(s.replace(/^ALL CLEAR: the check passed/, "全数通过：校验通过"));
   if (s.startsWith("WOUNDED: the check failed")) return localizeTestCounts(s.replace(/^WOUNDED: the check failed/, "受击报错：校验失败"));
   if (s.startsWith("3 failures in a row · ")) return `连续 3 次失败 · ${s.slice(22)}`;
@@ -109,6 +122,17 @@ function localizeEventText(text, zh) {
 }
 
 export default class UsagiChronicle extends View {
+  async configuredCore() {
+    try {
+      // The active settings() view exposes the WSL distro, but not the binary path.
+      const raw = await readTextFile(`${appHome()}/settings.json`);
+      const core = JSON.parse(raw)?.core;
+      return typeof core === "string" ? core.trim() : "";
+    } catch {
+      return "";
+    }
+  }
+
   init(_props, cx) {
     this.alive = true;
     this.filter = "all";
@@ -122,17 +146,69 @@ export default class UsagiChronicle extends View {
       this.handle.focus();
       if (!checking()) {
         cx.timer.after(120, () => { if (this.alive) this.handle.focus(); });
-        if (!props()?.report) this.loadLog(cx);
+        if (!props()?.report) {
+          this.logRevision = shared("usagi.logRevision");
+          this.loadLog(cx);
+          cx.timer.every(1500, (cx) => {
+            const next = shared("usagi.logRevision");
+            if (!this.alive || next === this.logRevision) return;
+            this.logRevision = next;
+            this.loadLog(cx);
+          });
+        }
       }
       return;
     }
     if (checking()) return;
+    this.hermesEvents = [];
+    this.hermesReaders = 0;
+    this.corePath = this.configuredCore();
+    this.collectHermes(cx);
+    cx.timer.every(10000, (cx) => this.collectHermes(cx));
     cx.timer.every(EVERY, (cx) => this.tick(cx));
     this.tick(cx);
   }
 
   close() {
     this.alive = false;
+  }
+
+  collectHermes(cx) {
+    // Allow the third launch if the oldest reader is just about to return.
+    if (!this.alive || this.hermesReaders >= 3) return;
+    if (!agents().some(isHermes) && !panes().some(isHermes)
+        && !terminals().some((t) => t.state === "live" && (t.report?.app === "hermes" || isHermes(t)))) return;
+    this.lastHermesLaunch = Date.now();
+    this.hermesReaders++;
+    cx.spawn(async (cx) => {
+      try {
+        // exec() delivers output at exit, not as a stream. Overlap 20 s
+        // readers by 10 s so a short turn can't slip between subscriptions.
+        // Each helper reaps its own hc child even if the view/app goes away.
+        const core = await this.corePath;
+        if (!this.alive) return;
+        const r = await runHelper("hermes_events.py", [core], 28000);
+        if (!this.alive || r.code !== 0) return;
+        const rows = JSON.parse(r.stdout || "[]");
+        if (Array.isArray(rows) && rows.length) {
+          this.hermesEvents = [...this.hermesEvents, ...rows].slice(-192);
+          this.tick(cx);
+        }
+      } catch {
+        // Older cores or missing hc shouldn't disable the transcript-based Chronicle.
+      } finally {
+        this.hermesReaders--;
+      }
+    });
+  }
+
+  hermesTerms(rows) {
+    const addresses = new Set(rows.map((row) => row.t));
+    const all = agents();
+    const picks = shared("usagi.party") ?? {};
+    return Object.fromEntries(all.filter((a) => addresses.has(a.address)).map((a) => [a.address, {
+      space: a.space_name, tab: a.tab_name, ch: character(picks[agentKey(a, all)])?.name ?? null,
+    }]));
   }
 
   termsNow() {
@@ -184,10 +260,11 @@ export default class UsagiChronicle extends View {
   }
 
   tick(cx) {
-    if (this.running) return;
+    if (this.running || !this.alive) return;
     const now = Date.now();
+    const hermesEvents = this.hermesEvents.slice(0, HERMES_BATCH);
     if (window()?.visible === false) {
-      if (this.lastHiddenAt && now - this.lastHiddenAt < IDLE_CHECK_MS) return;
+      if (!hermesEvents.length && this.lastHiddenAt && now - this.lastHiddenAt < IDLE_CHECK_MS) return;
       this.lastHiddenAt = now;
     } else {
       this.lastHiddenAt = 0;
@@ -195,24 +272,30 @@ export default class UsagiChronicle extends View {
     const terms = this.termsNow();
     // Skip spawning python3 + ioreg every 6s when zero Claude/Codex agents exist (run at most every 30s for away-report).
     if (!Object.keys(terms).length) {
-      if (this.lastEmptyAt && now - this.lastEmptyAt < IDLE_CHECK_MS) return;
+      if (!hermesEvents.length && this.lastEmptyAt && now - this.lastEmptyAt < IDLE_CHECK_MS) return;
       this.lastEmptyAt = now;
     } else {
       this.lastEmptyAt = 0;
     }
     this.running = true;
-    const input = JSON.stringify({ terms });
+    this.hermesEvents = this.hermesEvents.slice(hermesEvents.length);
+    const input = JSON.stringify({ terms, hermesEvents, hermesTerms: this.hermesTerms(hermesEvents) });
     cx.spawn(async (cx) => {
       try {
-        const r = await exec(PY(), ["-X", "utf8", SCRIPT(), input], { timeout: 60000 });
+        const r = await runHelper("chronicle.py", [input], 60000);
+        if (r.code !== 0) throw new Error("Chronicle helper failed");
         const d = JSON.parse(r.stdout || "null");
-        if (d) this.take(d);
-      } catch {}
+        if (!d) throw new Error("Chronicle helper returned no data");
+        if (this.alive) this.take(d);
+      } catch {
+        this.hermesEvents = [...hermesEvents, ...this.hermesEvents].slice(-192);
+      }
       this.running = false;
     });
   }
 
   take(d) {
+    if (d.events?.length) setShared("usagi.logRevision", Date.now());
     const terminals = {};
     for (const [t, s] of Object.entries(d.terminals ?? {})) {
       terminals[t] = s.context ? { ...s, context: { ...s.context, used: Math.round(s.context.used / 1000) * 1000 } } : s;
@@ -235,6 +318,7 @@ export default class UsagiChronicle extends View {
   loadLog(cx) {
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOURNAL()).catch(() => "");
+      if (!this.alive) return;
       const lines = String(text ?? "").split(/\r?\n/);
       this.events = parseLines(lines.slice(-SHOWN - 1).join("\n")).reverse();
       cx.notify();
@@ -252,7 +336,10 @@ export default class UsagiChronicle extends View {
       return;
     }
     if (agents().some((a) => a.address === e.t)) run("agent.focus", { terminal: e.t });
-    else if (panes().some((q) => q.terminal === e.t)) run("pane.focus", { terminal: e.t });
+    else {
+      const pane = panes().find((q) => q.terminal === e.t);
+      if (pane) run("pane.focus", { pane: pane.pane });
+    }
   }
 
   color(t, name) {
@@ -270,7 +357,7 @@ export default class UsagiChronicle extends View {
     const chDisp = ch ? charName(ch, lang) : (e.ch ?? "—");
     const dockedLive = Array.isArray(shared("usagi.collapsedDocked")) && shared("usagi.collapsedDocked").some((x) => x?.terminal === e.t);
     const live = e.t && (dockedLive || agents().some((a) => a.address === e.t) || panes().some((q) => q.terminal === e.t));
-    const where = [e.space, e.tab].filter(Boolean).join(" · ");
+    const where = [e.space, e.tab].filter(Boolean).join(" · ") || (e.source === "hermes" ? e.t : "");
     const textDisp = localizeEventText(e.text, zh);
     const actionTip = live
       ? (e.kind === "loot" ? (zh ? "点击：打开文件" : "Click: open the file") : (zh ? "点击：跳转到该伙伴窗口" : "Click: go to this member"))
@@ -279,7 +366,7 @@ export default class UsagiChronicle extends View {
       .when(withDay, (el) => el.border_t(1).border_color(alpha(t.border, "30")))
       .hover((s) => s.bg(t.hover))
       .when(Boolean(live || (e.kind === "loot" && e.path)), (el) => el.cursor_pointer().on_click(() => this.go(e)))
-      .tooltip([textDisp, where, e.path, actionTip].filter(Boolean).join("\n"))
+      .tooltip([textDisp, where, e.source === "hermes" && e.t !== where ? e.t : null, e.path, actionTip].filter(Boolean).join("\n"))
       .child(div().flex_none().w(34).font_family(uiFont("Galmuri9", "0")).text_size(10).line_height(1.15).text_color(t.dim).child(clock(e.at)))
       .child(ch ? image(facePath(ch)).size(18).flex_none() : div().size(18).flex_none())
       .child(div().flex_none().w(68).truncate().font_family(uiFont("Galmuri9", chDisp)).text_size(10).line_height(1.15).text_color(ch?.color ?? t.muted).child(chDisp))
@@ -421,7 +508,9 @@ export default class UsagiChronicle extends View {
     const all = this.events ?? [];
     const ev = all.filter((e) => f.has(e) && (!this.here || !shown || e.space === shown));
     const hereLabel = shown ? (zh ? `仅看 ${shown}` : `Only ${shown}`) : (zh ? "仅看当前空间" : "Only this space");
-    const emptyText = all.length
+    const emptyText = f.id === "hermes"
+      ? (zh ? "尚无 Hermes 活动。新任务会自动显示在这里。" : "No Hermes activity yet. New turns appear here automatically.")
+      : all.length
       ? (zh ? "此分类下暂无记录。" : "Nothing of this kind yet.")
       : (zh
         ? `${protagonistOf(shared("usagi.prefs")?.protagonist).cry} 当小队开始行动后，冒险日志会自动记录在此。`
@@ -444,9 +533,13 @@ export default class UsagiChronicle extends View {
     );
   }
 
-  render() {
+  render(cx) {
     const t = theme();
-    if (!props()?.overlay) return div();
+    if (!props()?.overlay) {
+      // Kick off promptly when the first Hermes terminal appears.
+      if (!checking() && !this.hermesReaders && Date.now() - (this.lastHermesLaunch ?? 0) >= 10000) this.collectHermes(cx);
+      return div();
+    }
     if (props().report) return this.report(t);
     return this.log(t);
   }

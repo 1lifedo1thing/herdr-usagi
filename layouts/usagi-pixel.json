@@ -94,6 +94,12 @@
                       "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
                     },
                     {
+                      "id": "sessions-hermes",
+                      "type": "block",
+                      "content": { "mod": "usagi-agent-sessions", "props": { "agent": "hermes" } },
+                      "background": { "gradient": ["#203270f0", "#0f173cf0"], "angle": 180 }
+                    },
+                    {
                       "id": "sessions-pi",
                       "type": "block",
                       "content": { "mod": "usagi-agent-sessions", "props": { "agent": "pi" } },

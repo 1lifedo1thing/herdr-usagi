@@ -55,6 +55,8 @@ export function resumeArgv(agent, session) {
   if (agent === "pi") return ["pi", "--session", session.path || session.id];
   if (agent === "opencode") return ["opencode", "-s", session.id];
   if (agent === "antigravity") return ["agy", "--resume", session.id];
+  if (agent === "hermes") return typeof session.id === "string" && /^[\w][\w-]{0,127}$/.test(session.id)
+    ? ["hermes", "--resume", session.id] : null;
   if (agent === "gemini") return ["gemini", "--resume", session.id];
   if (agent === "kimi") return ["kimi", "--session", session.id];
   if (agent === "copilot") return ["copilot", "--resume", session.id];

@@ -305,6 +305,7 @@ def render_prefs_schema(man, pals):
         + '    claudeTab: bool("claudeTab"),\n'
         + '    codexTab: bool("codexTab"),\n'
         + '    antigravityTab: bool("antigravityTab"),\n'
+        + '    hermesTab: bool("hermesTab"),\n'
         + '    piTab: bool("piTab"),\n'
         + '    opencodeTab: bool("opencodeTab"),\n'
         + '    geminiTab: bool("geminiTab"),\n'

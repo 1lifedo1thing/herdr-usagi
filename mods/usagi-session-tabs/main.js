@@ -44,6 +44,7 @@ const SUB_PANELS = {
   "sessions-claude": { kind: "claude", prefKey: "claudeTab", label: "Claude", about: "Claude desktop app & CLI sessions", aboutZh: "Claude 桌面端与 CLI 本地会话", image: AGENT_ICON("claude") },
   "sessions-codex": { kind: "codex", prefKey: "codexTab", label: "Codex", about: "Codex app threads", aboutZh: "Codex 线程历史记录", image: AGENT_ICON("codex") },
   "sessions-antigravity": { kind: "antigravity", prefKey: "antigravityTab", optional: true, label: "Agy", about: "Antigravity conversations (`agy conversations list`)", aboutZh: "Antigravity 会话（`agy conversations list`）", image: AGENT_ICON("antigravity") },
+  "sessions-hermes": { kind: "hermes", prefKey: "hermesTab", label: "Hermes", about: "Saved Hermes sessions on this machine", aboutZh: "本机的 Hermes 已保存会话", image: AGENT_ICON("hermes") },
   "sessions-pi": { kind: "pi", prefKey: "piTab", optional: true, label: "Pi", about: "Pi coding agent sessions (~/.pi/agent/sessions)", aboutZh: "Pi Coding Agent 本地会话 (~/.pi/agent/sessions)", image: AGENT_ICON("pi") },
   "sessions-opencode": { kind: "opencode", prefKey: "opencodeTab", optional: true, label: "OpenCode", about: "OpenCode local sessions (opencode.db)", aboutZh: "OpenCode 本地会话 (opencode.db)", image: AGENT_ICON("opencode") },
   "sessions-gemini": { kind: "gemini", prefKey: "geminiTab", optional: true, label: "Gemini", about: "Gemini CLI local chats (~/.gemini/tmp/*/chats)", aboutZh: "Gemini CLI 本地对话 (~/.gemini/tmp/*/chats)", image: AGENT_ICON("gemini") },
@@ -51,7 +52,7 @@ const SUB_PANELS = {
   "sessions-copilot": { kind: "copilot", prefKey: "copilotTab", optional: true, label: "Copilot", about: "GitHub Copilot CLI sessions (~/.copilot/session-state)", aboutZh: "GitHub Copilot CLI 会话 (~/.copilot/session-state)", image: AGENT_ICON("copilot") },
 };
 
-const HISTORY_KINDS = ["herdr", "claude", "codex", "antigravity", "pi", "opencode", "gemini", "kimi", "copilot"];
+const HISTORY_KINDS = ["herdr", "claude", "codex", "antigravity", "hermes", "pi", "opencode", "gemini", "kimi", "copilot"];
 const REQUEST_KINDS = ["herdr", "claude", "codex"];
 const PICK_FOR = 15000;
 const FOLDED_H = 32;

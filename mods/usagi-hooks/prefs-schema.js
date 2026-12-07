@@ -112,7 +112,7 @@ export const VALID_LANGS = Object.freeze(["en", "zh-CN"]);
 export const VALID_QUOTA_DISPLAY_MODES = Object.freeze(["remaining", "used"]);
 export const BG_BLUR_RANGE = Object.freeze({"min": 0, "max": 100, "step": 5});
 export const QUOTA_PROVIDER_KEYS = Object.freeze(["antigravity", "claude", "codex", "opencode", "pi", "gemini", "kimi", "copilot"]);
-export const HISTORY_TAB_KEYS = Object.freeze(["herdrTab", "claudeTab", "codexTab", "antigravityTab", "piTab", "opencodeTab", "geminiTab", "kimiTab", "copilotTab"]);
+export const HISTORY_TAB_KEYS = Object.freeze(["herdrTab", "claudeTab", "codexTab", "antigravityTab", "hermesTab", "piTab", "opencodeTab", "geminiTab", "kimiTab", "copilotTab"]);
 export const DEFAULT_PREFS = Object.freeze({
   "lang": "en",
   "protagonist": "chiikawa",
@@ -134,6 +134,7 @@ export const DEFAULT_PREFS = Object.freeze({
   "claudeTab": true,
   "codexTab": true,
   "antigravityTab": true,
+  "hermesTab": true,
   "piTab": true,
   "opencodeTab": true,
   "geminiTab": true,
@@ -436,6 +437,7 @@ export function normalizePrefs(raw) {
     claudeTab: bool("claudeTab"),
     codexTab: bool("codexTab"),
     antigravityTab: bool("antigravityTab"),
+    hermesTab: bool("hermesTab"),
     piTab: bool("piTab"),
     opencodeTab: bool("opencodeTab"),
     geminiTab: bool("geminiTab"),

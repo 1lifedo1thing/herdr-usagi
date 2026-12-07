@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { cleanTitle, folderName, sessionIdFromPath, parseAgyConversationsTable } from "./logic.js";
 
 const HOME = os.homedir();
@@ -329,8 +330,54 @@ function listCopilot() {
   return sessions;
 }
 
+function listHermes() {
+  const db = path.join(process.env.HERMES_HOME || path.join(HOME, ".hermes"), "state.db");
+  if (!fs.existsSync(db)) return [];
+  const sqlite = fs.existsSync("/usr/bin/sqlite3") ? "/usr/bin/sqlite3" : "sqlite3";
+  const signature = () => {
+    const { dev, ino, size, mtimeMs, ctimeMs } = fs.statSync(db);
+    return `${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`;
+  };
+  const query = (sql) => {
+    const read = (location) => execFileSync(sqlite, ["-readonly", "-json", location, sql], {
+      encoding: "utf8", timeout: 4000, maxBuffer: 2 << 20, stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out;
+    try { out = read(db); } catch (error) {
+      if (!/unable to open database file/i.test(String(error?.stderr ?? "")) || fs.existsSync(`${db}-wal`)) throw error;
+      // A closed, checkpointed WAL database has no sidecars; immutable must
+      // not be used on a live WAL, as it would ignore uncheckpointed rows.
+      const before = signature();
+      out = read(`${pathToFileURL(db).href}?mode=ro&immutable=1`);
+      if (fs.existsSync(`${db}-wal`) || signature() !== before) throw error;
+    }
+    return JSON.parse(out || "[]");
+  };
+  try {
+    // Only browse resumable local conversations. Never query `messages`,
+    // gateway records, or credential/config tables to build this list.
+    const columns = new Set(query("pragma table_info(sessions)").map((row) => row.name));
+    const column = (name) => columns.has(name) ? name : "NULL";
+    const visible = ["archived", "auto_archived", "hidden"].filter((k) => columns.has(k))
+      .map((k) => `AND coalesce(${k}, 0) = 0`).join(" ");
+    const rows = query(`SELECT id, ${column("title")} AS title, ${column("cwd")} AS cwd,
+      ${column("model")} AS model, started_at,
+      coalesce(${column("last_activity_at")}, ${column("ended_at")}, started_at) AS updated_at
+      FROM sessions WHERE source IN ('cli','local','tui','desktop','gui') AND message_count > 0
+      ${visible} ${columns.has("parent_session_id") ? "AND parent_session_id IS NULL" : ""}
+      ORDER BY updated_at DESC LIMIT 200`);
+    return rows.filter((r) => typeof r.id === "string" && /^[\w][\w-]{0,127}$/.test(r.id)).map((r) => ({
+      id: r.id, cwd: r.cwd || null, title: cleanTitle(r.title, `Session ${r.id.slice(0, 12)}`),
+      model: r.model, createdAt: Number(r.started_at) * 1000, updatedAt: Number(r.updated_at) * 1000,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 const LISTERS = {
   antigravity: listAntigravity,
+  hermes: listHermes,
   pi: listPi,
   opencode: listOpenCode,
   gemini: listGemini,

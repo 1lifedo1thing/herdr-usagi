@@ -170,6 +170,7 @@ Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **
 - **Clean full-width tab strip (`usagi-tabs`)**: the 52px top bar is dedicated to tabs (character portraits, project color bars, `+N` overflow, floating Zoom % HUD) plus `+` new menu, top-right **Usage Chronicle** chart button, and `Files` / `Changes` panel toggles. Per-provider quota cards live cleanly in the sidebar `[Quota]` tab.
 - **Adaptive `SPACES`, `SQUAD` & Bottom Stack**: compact landmark `SPACES`, active/resting `SQUAD` cards (with `HP / MP / MEM`, `INN` `/compact`, unsent `Draft` badge, `★ Done` flowing glow, and Chronicle chips `HIT`, `CLEAR`, `WOUNDED`, `RAGE ×3`), and the foldable `[Quota] [History ▾] [Hooks]` stack.
 - **Usagi Chronicle (`usagi-chronicle`)**: incrementally reads live agent transcripts every 6s for MEM context bars, `INN` (`/compact`), `Asks you ?`, real battle hits/tests/loot, **Since you left** away report, and **Usagi Log** (`Ctrl+Shift+J`).
+  - **Hermes Agent:** Usagi Log (`Ctrl+Shift+J` → **Hermes**) automatically records new turn starts, completions, failures, and requests for input from local and connected remote terminals. Allow about 20 seconds for entries to appear. **History → Hermes** lists saved local sessions and supports resume; **History Sources → Hermes Sessions** controls only that tab. The activity log uses Herdr's status stream, not conversation text, and does not backfill turns. Quest Board (`Ctrl+Shift+H`) links to blocked Hermes terminals. Usage Chronicle does not yet include Hermes token usage.
 
 ---
 
@@ -180,10 +181,13 @@ Thirteen `2560×1440` pixel-art scenes rotate automatically every hour (click **
 | [Herdr](https://herdr.dev) desktop app with `hc` on PATH | the app itself (macOS or Windows) |
 | Python 3.10+ (`python3` on macOS/Linux, `python` on Windows) + [Pillow](https://pypi.org/project/pillow/) | usage gauges, session lists, Chronicle, background blur (`blur.py`), clipboard image paste, thumbnails, smart paste |
 | Node.js 18+ (`node` on PATH) | multi-provider quota (`usagi-quota`), Usage Chronicle collector (`usagi-usage-drawer`), and extra CLI session scanners (`usagi-agent-sessions`) |
+| SQLite CLI (`sqlite3` on PATH; install separately on Windows if missing) | Hermes and OpenCode saved history; SQLite-backed usage sources. In WSL mode install the CLI in the selected distribution. |
 | `git` on PATH | git status summary in `SPACES` & repo color bars |
 | Claude Code / Codex / Antigravity / other CLI agents (optional) | session lists, quota cards, and Usage Chronicle analytics |
 | `ffmpeg` (optional) | video poster thumbnails in `results-panel` |
 | `zstandard` (optional) | reading compressed Codex transcripts (`.jsonl.zst`) for `spaces.py` |
+
+For Hermes in Windows WSL mode, install Python 3.10+ (`python3`), Node.js, SQLite CLI, Hermes, and Herdr Core in the active distribution. If you override `core` in Herdr's `settings.json`, use a path as seen from inside the distribution (for example, `~/.local/bin/herdr-core`).
 
 ```bash
 python3 -m pip install pillow zstandard   # Windows: python -m pip install pillow zstandard

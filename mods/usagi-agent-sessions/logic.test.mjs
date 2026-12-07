@@ -46,6 +46,8 @@ test("cleanTitle, folderName, resumeArgv, and parseAgyConversationsTable handle 
   assert.deepEqual(resumeArgv("pi", { id: "abc", path: "/tmp/s.jsonl" }), ["pi", "--session", "/tmp/s.jsonl"]);
   assert.deepEqual(resumeArgv("opencode", { id: "ses_123" }), ["opencode", "-s", "ses_123"]);
   assert.deepEqual(resumeArgv("antigravity", { id: "11111111-1111" }), ["agy", "--resume", "11111111-1111"]);
+  assert.deepEqual(resumeArgv("hermes", { id: "20261206_120000_123abc" }), ["hermes", "--resume", "20261206_120000_123abc"]);
+  assert.equal(resumeArgv("hermes", { id: "--unsafe" }), null);
   assert.deepEqual(resumeArgv("gemini", { id: "gem-1" }), ["gemini", "--resume", "gem-1"]);
   assert.deepEqual(resumeArgv("kimi", { id: "kimi-1" }), ["kimi", "--session", "kimi-1"]);
   assert.deepEqual(resumeArgv("copilot", { id: "cop-1" }), ["copilot", "--resume", "cop-1"]);
