@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   DEFAULT_PREFS,
   THEME_VERSION,
@@ -202,7 +203,8 @@ test("SCENE_LIST, GROUPS, ROSTER_META, and DEFAULT_PREFS match manifest, and Eng
   }
   const zhStrings = collectStrings(SETTINGS_STR["zh-CN"]);
   assert.equal(zhStrings.length, enStrings.length);
-  assert.equal(THEME_VERSION, "1.2.0");
+  const manifest = JSON.parse(readFileSync(new URL("../../tools/chiikawa-manifest.json", import.meta.url), "utf8"));
+  assert.equal(THEME_VERSION, manifest.themeVersion);
   assert.equal(THEME_REPO, "cainevoss/herdr-usagi");
   assert.equal(compareSemver("1.2.0", "1.1.0"), 1);
   assert.equal(compareSemver("v1.2.0", "1.2.0"), 0);

@@ -1,0 +1,86 @@
+# 更新日志（Changelog）
+
+<p align="center">
+  <a href="CHANGELOG.md">English</a> | <strong>简体中文</strong> · <a href="README.zh-CN.md">返回首页</a>
+</p>
+
+本文件记录 **Herdr Usagi（`herdr-usagi`）** 的所有重要版本演进。
+
+格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，版本号遵循 [语义化版本（SemVer 2.0.0）](https://semver.org/lang/zh-CN/)。
+
+---
+
+## [1.2.1] - 2026-12-07
+
+彻底解决在 `usagi-pixel` 主题下启动或输入 **Pi**、**oh-my-pi**、**OpenCode** 等全屏 Alt-Screen TUI Agent 时出现的 12～20 秒按键卡顿与自动滚屏抢占问题。
+
+### 修复（Fixed）
+
+- **全屏 TUI Agent（如 `pi`）启动后输入卡顿 12～20 秒与滚屏抢占（`usagi-party`, `usagi-help`）**：在 `herdr-core` 中，`hc read --lines N`（`N > 0`）表示“除当前屏幕外额外向上翻页抓取 N 行历史滚屏”，对处于 `idle` 状态的全屏 Alt-Screen 应用会向终端自动发送模拟上滚与恢复视图输入，与 `pi` 产生长达 12～20 秒的输入抢占。现将 `UsagiParty` 的 2.5s 焦点草稿探测与 3.5s 后台状态轮询统一改为默认 `--lines 0`（仅读取当前可见屏幕，单次耗时 `5~9ms`，零滚屏注入，未发送草稿检测、待确认提示识别与战斗动作分类均保持完整）；同时 `UsagiHelp`（`Ctrl+Shift+H`）仅在目标处于 `working` / `blocked` / `error`（`herdr-core` 保证不发送滚屏输入）时请求 `--lines 160` 上下文，在 `idle` / `done` 终端下只读当前可见屏幕——实测在已打开终端内启动 `pi` 至可交互耗时由 `~3.1s` 降至 `~0.86s`，启动后立即打字回显由 `~20.4s` 恢复为即时响应。
+
+---
+
+## [1.2.0] - 2026-12-07
+
+新增主题语义化版本号、底栏更新提示与「乌萨奇设置」内置**一键原子热更新**；完整合入社区 **Hermes Agent** 集成（[#4](https://github.com/cainevoss/herdr-usagi/pull/4)）、**Antigravity** 用量统计修复（[#3](https://github.com/cainevoss/herdr-usagi/pull/3)）、**Linux** 彩色像素精灵渲染（[#1](https://github.com/cainevoss/herdr-usagi/pull/1)）与本机空间创建定位（[#2](https://github.com/cainevoss/herdr-usagi/pull/2)）；恢复顶部舞台流畅帧率与空闲营地休息表现，加入鼠标指向优先关闭快捷键（`Cmd+W` / `Cmd+Shift+W`），并移除实验性的窗格就地折叠功能。
+
+### 新增（Added）
+
+- **内置版本号标识与一键无感热更新（`usagi-settings`, `usagi-chrome`）**：「乌萨奇设置（`Ctrl+Shift+U`）→ 版本更新与快捷键」新增当前版本号徽章（`v1.2.0+`）、在线检查更新与一键热更新按钮（`updater.py` 在临时目录完整校验全部 JSON 与压缩包路径安全后，按 `mod.json` 最先写、`main.js` 最后写、`usagi-settings` 最后更新的顺序原子替换），无需关闭任何运行中的终端，完整保留个人 `settings.json`、自定义快捷键、`jobs.json` 角色分配与已缓存的模糊壁纸，并原生兼容 Windows WSL 路径转换；发现新版本时左侧底栏闪电按钮还会亮起翠绿提示点。
+- **Hermes Agent 全链路支持**（[#4](https://github.com/cainevoss/herdr-usagi/pull/4)）：
+  - **乌萨奇日志（`Ctrl+Shift+J` → `Hermes`）**：通过 Herdr 状态事件流（`hermes_events.py`）自动记录本机与远程连接终端的新回合开始、完成、报错与等待输入事件，不抓取终端隐私对话正文。
+  - **历史会话（`History → Hermes`）**：从本地 `state.db` 读取已保存会话，支持跨 POSIX、PowerShell、fish 启动包装层及 Windows WSL 环境精准匹配与一键恢复。
+  - **讨伐任务板（`Ctrl+Shift+H`）与历史源开关**：为阻塞中的 Hermes 终端提供隐私安全的跳转卡片（不读取可能含密钥提示的屏幕文本），并在「乌萨奇设置 → 历史来源」中新增 **Hermes 会话** 独立开关。
+- **鼠标指向优先关闭快捷键（`Cmd+W` / `Cmd+Shift+W`）**：优先关闭鼠标当前所指向的终端窗格（未指向窗格时关闭当前焦点窗格），在前置抽屉或弹窗（`USAGE CHRONICLE`、`HELP!`、`乌萨奇设置`、`Hook 日志` 等）打开时优先关闭浮层而不误杀后台终端，并在单空间最后一个标签页按 `Cmd+W` 时平滑替换为新终端标签。
+
+### 变更（Changed）
+
+- **顶部讨伐舞台流畅帧率与空闲营地休息（`usagi-pane`）**：恢复 `95ms` 战斗 / `160ms` 营地的顺滑步进节奏（窗口失焦自动降频至 `600ms`、隐藏时完全暂停），保留营地各像素物件独立动画周期，并确保无任务的空闲 Agent、已查看的完成窗格与普通 Shell 终端真正在营地休息（同标签混合战斗时非工作伙伴也在场边休息）。
+
+### 移除（Removed）
+
+- **实验性窗格就地折叠（Pane Collapse）**：移除窗格标题栏收起/展开按钮、透明占位窗格、`collapsed-panes` 底部槽位及 `usagi-pane.split-right` / `split-down` 分屏键位包装，恢复 Herdr 原生 0ms 分屏与放大体验，并在升级启动与热更新时自动清理旧版残留占位窗格与废弃键位。
+
+### 修复（Fixed）
+
+- **USAGE CHRONICLE 漏统计部分 Antigravity 用量**（[#3](https://github.com/cainevoss/herdr-usagi/pull/3)）：当 SQLite 数据库不存在 `-wal` 且文件签名未变化时，安全回退至 `?mode=ro&immutable=1` 只读查询，并升级采集缓存版本号以自动补回此前漏计的 Antigravity 用量。
+- **连接远程机器时新建本机空间落到远程主机**（[#2](https://github.com/cainevoss/herdr-usagi/pull/2)）：新建空间时显式传入 `{ machine: m ?? "" }`，确保焦点在远程机器上时点击「本机（This computer）」的 `+` 始终在本机创建工作空间。
+- **Linux 下角色与战斗精灵显示单色剪影**（[#1](https://github.com/cainevoss/herdr-usagi/pull/1)）：在 Linux 平台启用与 macOS 相同的 `.ttf.layers.json` 分层彩色像素渲染（`usesSpriteLayers()`），修复 COLRv0 字体在 Linux 下的单色剪影问题。
+
+### 致谢（Contributors）
+
+- 衷心感谢 [@marchcat](https://github.com/marchcat) 贡献 Linux 彩色精灵渲染（[#1](https://github.com/cainevoss/herdr-usagi/pull/1)）、本机空间创建定位（[#2](https://github.com/cainevoss/herdr-usagi/pull/2)）、Antigravity 用量统计修复（[#3](https://github.com/cainevoss/herdr-usagi/pull/3)）与 Hermes Agent 完整集成（[#4](https://github.com/cainevoss/herdr-usagi/pull/4)）！
+
+---
+
+## [1.1.0] - 2026-12-06
+
+重磅功能扩展版本：新增 **USAGE CHRONICLE** 悬浮多 Agent 用量分析抽屉、多厂商堆叠 **Quota** 额度卡片、支持贴图与确认驱动 0ms 同步的交互式 **`HELP!` 讨伐任务板**、未发送 **Draft** 草稿追踪、RPG **Hook 实时监控**、**0%–100% 实时背景模糊**、**18 位正统吉伊卡哇角色 + 13 套像素场景**，以及主题内 **English / 简体中文** 实时热切换。
+
+### 新增（Added）
+
+- **USAGE CHRONICLE 多 Agent 用量与趋势分析抽屉（`usagi-usage-drawer`）**：右侧悬浮浮层不挤压终端布局，聚合 Claude Code、Codex、Antigravity、OpenCode、Pi、Gemini、Kimi、Copilot 本地用量；支持 `Today / 24h / 7d / 14d / 30d / All` 时间范围、应用图标与 `Provider / Model` 筛选、**总花费 / 请求数 / 真实总 Tokens / 缓存命中率** 四大 KPI（点 `▾` 展开 4 列 Token 细分，点卡片切换指标）、**Area / Bar** 趋势图、`All` 视图 **53 周交互式活动热力图（点任意一天看 24 小时分时明细）**，以及 `Request Logs / Providers / Models` 分页排行榜。
+- **多厂商额度堆叠面板（`usagi-quota`）**：侧栏默认开启，支持 **剩余（Left）/ 已用（Used）** 模式切换、5 小时与周配额进度条 + 重置倒计时，以及本地型 CLI 的 5h/7d 活跃度自动回退卡片。
+- **交互式 `HELP!` 讨伐任务板（`usagi-help`, `Ctrl+Shift+H`）**：清洗后的 Markdown 对话视图与 Raw 原始屏幕切换、多行回复（`Cmd/Ctrl+Enter`）、剪贴板贴图与文件上传（`hc put`）、单选/多选交互向导、一键复制 Session ID，以及精准的确认驱动 0ms 状态同步（待确认提示未处理前切窗保留 `HELP!`，回答已结束停在普通输入框时切入即消）。
+- **未发送草稿检测与后台完成提醒（`usagi-party`）**：自动识别主流 AI CLI 输入框中已打字未发送的草稿（`×N` 乌萨奇徽章、`Draft` 标签与跳转多窗格旋转高亮边框），以及未查看的后台完成（`★ Done` 流光边框）与追问（`? 向你提问`）提醒。
+- **双栏乌萨奇设置中心（`usagi-settings`, `Ctrl+Shift+U`）与中英实时双语 UI**：支持 **English ↔ 简体中文** 零重启切换、常规系统字体模式（`normalFont`）、**18 位正统吉伊卡哇角色**主角选择（单源真值 `tools/chiikawa-manifest.json` + `tools/sync_theme.py`）、**13 套每小时轮换场景 + 0%–100% 实时背景模糊滑块**（`blur.py`）、右上角悬浮 16-bit **缩放百分比 HUD**、**21 款像素 CLI 图标**、多来源历史会话栈与 RPG **Hook 监控弹窗**（`usagi-hooks`）。
+
+### 修复（Fixed）
+
+- **稀疏 `StageCanvas` 舞台渲染器与打字零阻塞优化（`usagi-pane`, `usagi-party`）**：以单一定时器按步稀疏索引渲染器替代上千个并发分层 `.frames()` 动画（仅挂载当前步可见像素并在窗口隐藏时自动暂停），彻底解决长时间运行的 QuickJS 内存膨胀与终端打字卡顿。
+
+---
+
+## [1.0.0] - 2026-12-03
+
+**Herdr Usagi（`herdr-usagi`）** 首个公开版本，基于 [CHO-kr/frieren](https://github.com/CHO-kr/frieren)（Apache-2.0）与 [CHO-kr/frieren#1](https://github.com/CHO-kr/frieren/pull/1)（`@HSUNEH`）重构扩展为面向 Herdr 的独立 16-bit 吉伊卡哇 & 乌萨奇像素宇宙主题。
+
+### 新增（Added）
+
+- **独立 `usagi-pixel` 主题布局与命名空间**：采用独立的 `usagi-*` 模块与 `usagi.*` 共享状态命名空间，可与内置布局及 `frieren-pixel` 并存随时切换、互不覆盖。
+- **76px 实时 3 波讨伐舞台与 `SQUAD` 小队卡片**：原生高清（`H=64`）`UsagiDot4` 像素角色字体与 `.ttf.layers.json` 彩色图层映射、15 类工具动作识别、专属必杀技、营地休闲、胜利彩蛋、`HP / MP / MEM` 状态条、`INN`（`/compact`）旅馆休整与 **乌萨奇冒险日志**（`Ctrl+Shift+J`），同时支持 macOS 与 Windows。
+
+[1.2.1]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/cainevoss/herdr-usagi/compare/4659d70...v1.2.0
+[1.1.0]: https://github.com/cainevoss/herdr-usagi/compare/d58281a...4659d70
+[1.0.0]: https://github.com/cainevoss/herdr-usagi/commit/9ec0896

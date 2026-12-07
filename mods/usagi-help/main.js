@@ -523,7 +523,13 @@ export default class UsagiHelp extends View {
     // Don't copy or inspect their screen here, even for a directly opened card.
     if (this.isHermes(address)) return {};
     try {
-      const r = await hc(["read", address, "--lines", String(lines)]);
+      const target = agents().find((entry) => entry.address === address)
+        ?? panes().find((entry) => entry.terminal === address);
+      const st = target?.status ?? shared("usagi.activity")?.[address]?.status ?? null;
+      // Only request history `--lines > 0` while `working`/`blocked`/`error` (where `herdr-core` never sends scroll input);
+      // on `idle`/`done` full-screen TUIs (e.g. `pi`), `--lines > 0` would inject scroll-capture input and stall 12-20s.
+      const wantLines = (st === "working" || st === "blocked" || st === "error") ? (Number(lines) || 0) : 0;
+      const r = await hc(wantLines > 0 ? ["read", address, "--lines", String(wantLines)] : ["read", address]);
       return r.code === 0 ? { text: r.stdout } : { error: (r.stderr || r.stdout).trim() || STR[currentLang()].cantReadTerm };
     } catch (e) {
       return { error: String(e?.message ?? e) };

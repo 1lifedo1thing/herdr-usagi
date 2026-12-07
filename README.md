@@ -1,7 +1,7 @@
 # Herdr Usagi (`herdr-usagi`)
 
 <p align="center">
-  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 A 16-bit pixel-art layout for the [Herdr](https://herdr.dev) desktop app (**macOS, Linux & Windows**), built for running multiple **Claude Code**, **Codex**, **Antigravity**, and other CLI agents side by side — dressed as an 18-member *Chiikawa* & Usagi Tōbatsu squad, with full **English / 简体中文** live UI switching and a built-in **one-click hot updater**.

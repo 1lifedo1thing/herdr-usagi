@@ -1,7 +1,7 @@
 # Herdr Usagi (`herdr-usagi`)
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong>
+  <a href="README.md">English</a> | <strong>简体中文</strong> · <a href="CHANGELOG.zh-CN.md">更新日志</a>
 </p>
 
 一套专为 [Herdr](https://herdr.dev) 桌面端打造的 **16-bit 吉伊卡哇 & 乌萨奇像素风主题布局**（同时原生支持 **macOS、Linux 与 Windows**），适合同时多开 **Claude Code**、**Codex**、**Antigravity** 等主流 AI 编程 CLI Agent——把每个终端化身 18 人讨伐小队成员，并内置 **English / 简体中文** 实时界面切换与**一键无感热更新**。

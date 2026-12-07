@@ -569,7 +569,9 @@ export default class UsagiParty extends View {
             continue;
           }
           try {
-            const r = await hc(["read", addr, "--lines", rawBlocked ? "48" : "30"]);
+            // Always use default `--lines 0` (visible screen only): passing `--lines > 0` makes `herdr-core`
+            // scroll-capture idle full-screen TUIs (e.g. `pi`, `opencode`), injecting scroll input and blocking 12-20s!
+            const r = await hc(["read", addr]);
             if (r.code !== 0) continue;
             if (this.focusedScreenText[addr] !== r.stdout) {
               this.focusedScreenText[addr] = r.stdout;
@@ -762,7 +764,7 @@ export default class UsagiParty extends View {
         if (!this.alive) break;
         delete this.idleDraftScannedSig[a.address];
         try {
-          const r = await hc(["read", a.address, "--lines", "80"]);
+          const r = await hc(["read", a.address]);
           if (r.code === 0) {
             scannedAddrs.add(a.address);
             next[a.address] = classify(r.stdout);
@@ -775,7 +777,7 @@ export default class UsagiParty extends View {
       for (const a of idleReported) {
         if (!this.alive) break;
         try {
-          const r = await hc(["read", a.address, "--lines", "40"]);
+          const r = await hc(["read", a.address]);
           if (r.code === 0) {
             scannedAddrs.add(a.address);
             this.idleDraftScannedSig[a.address] = idleAgentScanSig(a);
@@ -786,7 +788,7 @@ export default class UsagiParty extends View {
       for (const a of quiet) {
         if (!this.alive) break;
         try {
-          const r = await hc(["read", a.address, "--lines", "80"]);
+          const r = await hc(["read", a.address]);
           if (r.code !== 0) continue;
           scannedAddrs.add(a.address);
           polledQuietAddrs.add(a.address);

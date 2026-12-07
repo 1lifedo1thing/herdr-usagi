@@ -1,0 +1,86 @@
+# Changelog
+
+<p align="center">
+  <strong>English</strong> | <a href="CHANGELOG.zh-CN.md">简体中文</a> · <a href="README.md">README</a>
+</p>
+
+All notable changes to **Herdr Usagi (`herdr-usagi`)** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [1.2.1] - 2026-12-07
+
+Eliminates the 12–20 second input freeze and synthetic scroll-capture hijack when launching or typing inside full-screen alt-screen TUI agents (such as **Pi**, **oh-my-pi**, and **OpenCode**) under the `usagi-pixel` layout.
+
+### Fixed
+
+- **Full-Screen TUI Input Freeze & Scroll Hijack (`usagi-party`, `usagi-help`)**: In `herdr-core`, `hc read --lines N` (`N > 0`) means *N lines of scrollback history above the visible screen* and injects synthetic scroll-up / restore input into idle full-screen alt-screen apps. `UsagiParty`'s 2.5s focused draft probe and 3.5s background watcher now use default `--lines 0` (visible screen only, ~5–9ms, zero scroll input) while keeping unsent draft detection, confirmation checks, and battle action classification intact. `UsagiHelp` (`Ctrl+Shift+H`) now requests `--lines 160` only while a terminal is `working`, `blocked`, or `error` (where `herdr-core` suppresses scroll input) and reads the visible screen on `idle` / `done` terminals — cutting warm-shell `pi` startup in `usagi-pixel` from ~3.1s to ~0.86s and immediate keystroke echo from ~20.4s to instantaneous.
+
+---
+
+## [1.2.0] - 2026-12-07
+
+Introduces built-in semantic versioning and an atomic one-click hot updater inside **Usagi Settings**, integrates **Hermes Agent** across Chronicle, History, and Quest Board ([#4](https://github.com/cainevoss/herdr-usagi/pull/4)), restores **Antigravity** usage collection in USAGE CHRONICLE ([#3](https://github.com/cainevoss/herdr-usagi/pull/3)), enables color sprite layers on **Linux** ([#1](https://github.com/cainevoss/herdr-usagi/pull/1)) and local space targeting ([#2](https://github.com/cainevoss/herdr-usagi/pull/2)), restores smooth battle/camp stage cadence and genuine idle camp resting, adds pointer-aware `Cmd+W` / `Cmd+Shift+W` close shortcuts, and removes experimental in-place pane collapse.
+
+### Added
+
+- **Built-In Version Badge & One-Click Atomic Hot Updater (`usagi-settings`, `usagi-chrome`)**: **Usagi Settings (`Ctrl+Shift+U`) → Updates & Shortcuts** now displays the installed theme version (`v1.2.0+`), checks GitHub for new releases, and hot-updates all 23 mods, layouts, themes, and backgrounds in place (`updater.py` validates every JSON archive entry in a temporary staging directory and writes `mod.json` first, `main.js` last, and `usagi-settings` last) without closing open terminals or overwriting `settings.json`, custom `keys.json` bindings, `jobs.json`, or blurred wallpapers — including Windows WSL path translation. A low-frequency 6-hour check lights an emerald badge on the sidebar footer bolt button when a new release is available.
+- **Hermes Agent Integration** ([#4](https://github.com/cainevoss/herdr-usagi/pull/4)):
+  - **Usagi Log (`Ctrl+Shift+J` → `Hermes`)**: Records new turn starts, completions, failures, and requests for input from local and connected remote Hermes terminals using Herdr's status stream (`hermes_events.py`), without scraping terminal conversation text.
+  - **History → Hermes**: Lists saved local sessions from `state.db` and resumes them accurately across POSIX, PowerShell, and fish launch wrappers as well as Windows WSL.
+  - **Quest Board (`Ctrl+Shift+H`) & Settings**: Links safely to blocked Hermes terminals without exposing secret/permission screen text, and adds a **Hermes Sessions** toggle under **Usagi Settings → History Sources**.
+- **Pointer-Aware Close Shortcuts (`Cmd+W` / `Cmd+Shift+W`)**: Closes the pane directly under the mouse pointer (or the focused pane when not hovering), dismisses front overlays (`USAGE CHRONICLE`, `HELP!`, `Usagi Settings`, `Hooks Log`, etc.) before touching background terminals, and cleanly replaces the last tab in single-tab spaces.
+
+### Changed
+
+- **Smooth Battle & Camp Stage Cadence + Genuine Idle Resting (`usagi-pane`)**: Restored crisp `95ms` battle and `160ms` camp stage stepping (throttling to `600ms` when unfocused and pausing when hidden) with per-item camp motion timing, while ensuring idle agents, viewed completed panes, and plain shells genuinely rest in camp (and rest on the sidelines during mixed-tab battles).
+
+### Removed
+
+- **Experimental In-Place Pane Collapse**: Removed header collapse/expand buttons, transparent spacer panes, the `collapsed-panes` dock, and `usagi-pane.split-right` / `split-down` key wrappers in favor of instant 0ms native Herdr splits and zoom, with automatic one-shot cleanup of legacy spacers and retired keybindings on upgrade.
+
+### Fixed
+
+- **Antigravity Usage Missing in USAGE CHRONICLE** ([#3](https://github.com/cainevoss/herdr-usagi/pull/3)): Falls back to checkpoint-safe read-only `?mode=ro&immutable=1` SQLite reads when `-wal` is absent and the database file signature is unchanged, and bumps collector `CACHE_VERSION` so previously missed Antigravity usage refreshes automatically.
+- **Local Space Creation Alongside Remote Machines** ([#2](https://github.com/cainevoss/herdr-usagi/pull/2)): Passes `{ machine: m ?? "" }` explicitly when creating a space so clicking `+` on "This computer" always opens a local space even while focused on a remote machine.
+- **Color Sprite Rendering on Linux** ([#1](https://github.com/cainevoss/herdr-usagi/pull/1)): Enables bundled `.ttf.layers.json` color sprite layers on Linux alongside macOS (`usesSpriteLayers()`), fixing monochrome COLRv0 silhouettes on Linux builds of Herdr.
+
+### Contributors
+
+- Special thanks to [@marchcat](https://github.com/marchcat) for Linux layered color sprites ([#1](https://github.com/cainevoss/herdr-usagi/pull/1)), local space machine targeting ([#2](https://github.com/cainevoss/herdr-usagi/pull/2)), Antigravity SQLite usage recovery ([#3](https://github.com/cainevoss/herdr-usagi/pull/3)), and full Hermes Agent integration ([#4](https://github.com/cainevoss/herdr-usagi/pull/4)).
+
+---
+
+## [1.1.0] - 2026-12-06
+
+Major feature expansion adding the **USAGE CHRONICLE** floating multi-agent analytics drawer, stacked multi-provider **Quota** cards, interactive **`HELP!` Quest Board** with image paste & confirmation-accurate 0ms clearance, unsent **Draft** tracking, RPG **Hooks Monitor**, **0%–100% live background blur**, the canonical **18-character Chiikawa roster** across **13 scenes**, and live **English / 简体中文** UI switching.
+
+### Added
+
+- **USAGE CHRONICLE Analytics Drawer (`usagi-usage-drawer`)**: Right-edge floating overlay drawer aggregating local usage across Claude Code, Codex, Antigravity, OpenCode, Pi, Gemini, Kimi, and Copilot with `Today / 24h / 7d / 14d / 30d / All` ranges, per-app & Provider/Model filters, **Total Cost / Requests / Real Total Tokens / Cache Hit Rate** Hero KPIs with expandable 4-column token breakdown (`Fresh Input / Output / Cache Write / Cache Read`), **Area / Bar** trend charts, a **53-week interactive activity heatmap** with 24-hour day drilldown, and paginated **Request Logs / Providers / Models** tables.
+- **Stacked Multi-Provider Quota Panel (`usagi-quota`)**: Default-ON sidebar quota cards with **Remaining / Used** toggle, 5-hour & Weekly progress bars + live reset countdowns, and automatic local 5h/7d activity fallback cards.
+- **Interactive `HELP!` Quest Board (`usagi-help`, `Ctrl+Shift+H`)**: Cleaned Markdown conversation & Raw toggle, multi-line replies (`Cmd/Ctrl+Enter`), clipboard image paste & file attachment (`hc put`), interactive choice wizards, `Copy Session ID`, and confirmation-accurate 0ms sync (preserving `HELP!` across navigation when a confirmation prompt is still pending and settling post-answer idle `blocked` states on view).
+- **Unsent Draft Detection & Completed-Task Alerts (`usagi-party`)**: Detects typed-but-unsent messages across mainstream AI CLIs (`×N` Usagi badge, `Draft` chip, and multi-pane rotating highlight border) and highlights background completions (`★ Done`) and follow-up questions (`? Asks you`) with clear-on-view dismissal.
+- **Two-Column Usagi Settings (`usagi-settings`, `Ctrl+Shift+U`) & Live Bilingual UI**: Instant **English ↔ 简体中文** switching, Normal-Font (`normalFont`) mode, selectable protagonist across **18 canonical Chiikawa characters** (`tools/chiikawa-manifest.json` + `tools/sync_theme.py`), **13 hourly pixel scenes** with an on-demand **0%–100% background blur engine** (`blur.py`), floating 16-bit **Zoom % HUD**, **21 pixel agent & shell icons**, multi-CLI **History Browser**, and RPG **Hooks Monitor** (`usagi-hooks`).
+
+### Fixed
+
+- **Sparse `StageCanvas` Renderer & Typing Responsiveness (`usagi-pane`, `usagi-party`)**: Replaced concurrent per-layer GPUI `.frames()` sprite animations with a single sparse step-indexed renderer (`StageCanvas`) that mounts only visible non-blank glyphs and pauses when hidden, eliminating QuickJS memory growth and CLI typing stalls.
+
+---
+
+## [1.0.0] - 2026-12-03
+
+Initial public release of **Herdr Usagi (`herdr-usagi`)**, adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (Apache-2.0) and [CHO-kr/frieren#1](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH`) into an independent 16-bit *Chiikawa* & Usagi pixel universe for Herdr.
+
+### Added
+
+- **Usagi Pixel Layout & Theme (`usagi-pixel`)**: Independent `usagi-*` mod namespace (`usagi-chrome`, `usagi-spaces`, `usagi-party`, `usagi-tabs`, `usagi-pane`, `usagi-new-menu`, `usagi-chronicle`, `usagi-help`) coexisting cleanly alongside built-in layouts and `frieren-pixel`.
+- **76px Live 3-Wave Tōbatsu Battle Stage & `SQUAD` Cards**: Native-HD (`H=64`) `UsagiDot4` pixel character sprites with paired `.ttf.layers.json` color layer maps, 15 classified tool animations, signature special moves, camp pastimes, victory scenes, `HP / MP / MEM` gauges, `INN` (`/compact`), and **Usagi Chronicle** (`Ctrl+Shift+J` adventure journal & away report) across macOS and Windows.
+
+[1.2.1]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/cainevoss/herdr-usagi/compare/4659d70...v1.2.0
+[1.1.0]: https://github.com/cainevoss/herdr-usagi/compare/d58281a...4659d70
+[1.0.0]: https://github.com/cainevoss/herdr-usagi/commit/9ec0896

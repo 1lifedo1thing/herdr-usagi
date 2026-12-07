@@ -110,4 +110,41 @@ test("every this.<method>(...) call in mods/*/main.js resolves to a defined meth
   assert.deepEqual([...new Set(missing)], []);
 });
 
+test("usagi-party background screen probes never pass non-zero --lines history reads that scroll-hijack full-screen TUIs (e.g. pi)", () => {
+  const partySrc = readFileSync(join(ROOT, "mods", "usagi-party", "main.js"), "utf8");
+  const badReads = [...partySrc.matchAll(/hc\(\[\s*"read"[^\]]*--lines[^\]]*\]\)/g)].map((m) => m[0]);
+  assert.deepEqual(badReads, []);
+});
+
+const helpSrc = readFileSync(join(ROOT, "mods", "usagi-help", "main.js"), "utf8")
+  .replace(/^import .*;\n/gm, "")
+  .replace("export default class UsagiHelp", "class UsagiHelp");
+const makeHelp = new Function(
+  "View", "agents", "panes", "terminals", "hc", "exec", "checking", "shared",
+  "spaces", "appHome", "home", "window",
+  `${helpSrc}\nreturn UsagiHelp;`,
+);
+{
+  const helpCalls = [];
+  const rows = [
+    { address: "t-pi", app: "pi", status: "idle", seq: 1 },
+    { address: "t-codex", app: "codex", status: "blocked", seq: 2 },
+  ];
+  const UsagiHelp = makeHelp(
+    class {}, () => rows, () => [], () => [],
+    async (args) => { helpCalls.push(args); return { code: 0, stdout: "ok" }; },
+    async () => ({ code: 0, stdout: "" }),
+    () => false, () => null, () => [], () => "/herdr", () => "/home/test", () => ({ platform: "macos" }),
+  );
+  const board = new UsagiHelp();
+  await board.screen("t-pi");
+  await board.screen("t-codex");
+  assert.deepEqual(helpCalls, [
+    ["read", "t-pi"],
+    ["read", "t-codex", "--lines", "160"],
+  ]);
+  console.log("ok   usagi-help screen() uses visible-only read on idle terminals and preserves --lines 160 on blocked terminals");
+  ok++;
+}
+
 console.log(`all passed (${ok})`);
