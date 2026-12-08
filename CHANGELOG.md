@@ -10,6 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.2.3] - 2026-12-08
+
+Integrates community **PR [#6](https://github.com/cainevoss/herdr-usagi/pull/6)** by `@marchcat` (*Hermes Adventure Log*, Quest Board approval context, opt-in shell launchers, and History rendering fix) and ships as the unified **Latest** GitHub Release covering all `v1.2.1`–`v1.2.3` updates.
+
+### Added
+
+- **Rich Hermes Adventure Log & Quest Board Context** ([#6](https://github.com/cainevoss/herdr-usagi/pull/6)): Adds turn duration, edit/test tool outcomes, short local prompt/reply previews, and Hermes approval reasons in the Quest Board (with jump-to-tab navigation) for new local Hermes sessions launched via the `+` menu when the bundled `usagi_hermes_log` observer is configured, plus an opt-in shell wrapper for **Bash, Zsh, Fish, and PowerShell** and a **Hermes Adventure Log previews** privacy toggle under **Usagi Settings → Hooks**.
+
+### Fixed
+
+- **History Rendering Regression (`usagi-agent-sessions`)** ([#6](https://github.com/cainevoss/herdr-usagi/pull/6)): Restored the missing `setShared` import in `mods/usagi-agent-sessions/main.js` so loaded Hermes and Antigravity History lists render cleanly without `setShared is not defined` errors, backed by a new regression test (`history-render.test.mjs`).
+
+---
+
 ## [1.2.2] - 2026-12-08
 
 Hardens **Linux**, **native Windows**, and **Windows WSL** compatibility across background blur, one-click hot updates, quota cards, tab session caches, hooks, and cross-platform tests, aligning `main`, `version.json`, and the `v1.2.2` release tag cleanly without modifying historical `v1.2.1` or any community PR #1–#5 code.

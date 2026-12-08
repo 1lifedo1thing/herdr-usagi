@@ -1,10 +1,10 @@
 {
   "version": 4,
-  "themeVersion": "1.2.2",
+  "themeVersion": "1.2.3",
   "repo": "cainevoss/herdr-usagi",
   "releaseNotes": {
-    "en": "v1.2.2: Harden Linux, native Windows, and Windows WSL compatibility — fix WSL blur/quota/tabs/hooks paths, add native Windows py -3 fallbacks with timeout short-circuiting, support Python 3.8/3.9 in updater.py, suppress Windows ffmpeg console popups, retry transient Windows/DrvFs file locks, guard WSL DrvFs chmod, expand Linux SSL CA fallbacks, and handle Windows CRLF/backslash layouts; includes all v1.2.1 scenes, 20 SPACES icons, layout-switch fix, and PRs #1–#5.",
-    "zh": "v1.2.2：全面加固 Linux、原生 Windows 与 Windows WSL 兼容性——修复 WSL 下模糊/额度/标签页/Hook 路径，为原生 Windows 补齐带超时短路保护的 py -3 解释器回退，修复 updater.py 兼容 Python 3.8/3.9、消除 Windows ffmpeg 闪黑窗、增加 Windows/DrvFs 文件锁重试与 chmod 保护、补充 Linux CA 证书回退并兼容 Windows CRLF/反斜杠布局；完整包含 v1.2.1 全部 13 套场景、20 款 SPACES 头像、布局切场修复与 PR #1–#5。"
+    "en": "v1.2.3: Merge PR #6 (Hermes Adventure Log turn timing, tool outcomes, approval reasons in Quest Board, opt-in Bash/Zsh/Fish/PowerShell launcher with preview opt-out, and History setShared rendering fix), plus all v1.2.1–v1.2.2 upgrades (13 pixel scenes, 20 SPACES icons, layout-switch deadlock fix, TUI scroll-hijack fix, Hermes usage #5, and Linux/Windows/WSL hardening).",
+    "zh": "v1.2.3：合入社区 PR #6（增强 Hermes 冒险日志轮次耗时与工具结果、讨伐任务板审批原因、支持 Bash/Zsh/Fish/PowerShell 可选启动函数与隐私预览开关，并修复 History 列表缺失 setShared 渲染问题），同时包含 v1.2.1–v1.2.2 全部特性（13 套新场景、20 款 SPACES 头像、布局切场锁死与全屏 TUI 卡顿修复、Hermes 用量 #5 及全平台兼容性加固）。"
   },
   "groups": [
     {

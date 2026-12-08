@@ -10,6 +10,20 @@
 
 ---
 
+## [1.2.3] - 2026-12-08
+
+合入社区贡献者 `@marchcat` 的 **PR [#6](https://github.com/cainevoss/herdr-usagi/pull/6)**（Hermes 冒险日志增强、讨伐任务板审批原因、多 Shell 可选包装函数及 History 列表渲染修复），并正式发布包含 `v1.2.1`–`v1.2.3` 全部更新的 **GitHub Latest Release**。
+
+### 新增（Added）
+
+- **Hermes 冒险日志与讨伐任务板增强**（[#6](https://github.com/cainevoss/herdr-usagi/pull/6)）：配置内置 `usagi_hermes_log` 观察插件后，从 `+` 菜单启动的新本地 Hermes 会话将记录轮次耗时、编辑/测试工具结果及简短的本地提问与回复预览；讨伐任务板新增展示 Hermes 等待审批的原因并支持一键跳转对应标签页；同步提供适用于 **Bash、Zsh、Fish、PowerShell** 的可选 Shell 函数及「乌萨奇设置 → Hook 视觉特效」中的 **Hermes 冒险日志预览**隐私开关。
+
+### 修复（Fixed）
+
+- **修复 History 历史列表渲染报错（`usagi-agent-sessions`）**（[#6](https://github.com/cainevoss/herdr-usagi/pull/6)）：补齐 `mods/usagi-agent-sessions/main.js` 缺失的 `setShared` 导入，解决 Hermes 与 Antigravity 历史列表加载后报 `setShared is not defined` 的问题，并补充回归测试（`history-render.test.mjs`）。
+
+---
+
 ## [1.2.2] - 2026-12-08
 
 全面加固 **Linux**、**原生 Windows** 与 **Windows WSL** 兼容性（覆盖背景模糊、一键热更新、额度卡片、标签页会话缓存、Hook 日志及跨平台测试），按语义化版本规范正式发布 `v1.2.2` 使 `main`、`version.json` 与最新版本标签完全对齐，不改写历史 `v1.2.1` 标签且不触碰社区 PR #1–#5 代码。
