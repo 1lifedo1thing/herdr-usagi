@@ -10,6 +10,18 @@
 
 ---
 
+## [1.2.2] - 2026-12-08
+
+全面加固 **Linux**、**原生 Windows** 与 **Windows WSL** 兼容性（覆盖背景模糊、一键热更新、额度卡片、标签页会话缓存、Hook 日志及跨平台测试），按语义化版本规范正式发布 `v1.2.2` 使 `main`、`version.json` 与最新版本标签完全对齐，不改写历史 `v1.2.1` 标签且不触碰社区 PR #1–#5 代码。
+
+### 修复（Fixed）
+
+- **Windows WSL 运行时路径对齐（`usagi-chrome`、`usagi-settings`、`usagi-hooks`、`usagi-quota`、`usagi-tabs`）**：修复 WSL 模式下 `usagi-chrome` 实时背景模糊与 `usagi-quota` 额度脚本未按 `settings()?.wsl` 切换相对路径 `./mods/...` 与 `cwd: appHome()` 的问题；将 `usagi-settings` 中 WSL Hook 包装命令自动转为 `/mnt/<drive>/...`；对齐 `usagi-hooks` 与 `usagi-tabs` 在 WSL 下的会话缓存目录（`~/.local/share/herdr-sessions`）。
+- **原生 Windows 解释器回退、防闪黑窗与文件锁韧性（`usagi-chrome`、`usagi-settings`、`blur.py`、`updater.py`、`usagi-quota`）**：为模糊与热更新补充 `python` → `py -3` → `python3` 回退（带 `-X utf8` 与 `isTimeoutFailure` 超时短路保护，收到合法 JSON 或超时立即停止）；原生 Windows 下 `usagi-quota` 跳过无效的 POSIX `sh -c` 探测；为 `blur.py` 的 `ffmpeg` 回退补充 `CREATE_NO_WINDOW` 消除闪黑窗；为 `blur.py`/`updater.py` 原子替换增加 Windows/DrvFs 瞬时文件锁重试；兼容 Windows CRLF 换行与反斜杠布局路径。
+- **Linux 与低版本 Python 兼容（`updater.py`、测试套件）**：为 `updater.py` 添加 `from __future__ import annotations` 兼容 Python 3.8/3.9（Debian 11 / Ubuntu 20.04 / RHEL 9 / macOS 系统 `/usr/bin/python3`）；在 `atomic_write_bytes` 的幂等快路径与写入路径均保护 POSIX `chmod` 避免 WSL DrvFs 报错；补充 Linux 发行版 SSL CA 证书路径回退；修复测试脚本在 `win32` 下硬编码 `python3` 与 CRLF 检出问题，并新增覆盖真实 `main.js` 回退循环与 WSL 行为的 mock-`exec` 集成测试。
+
+---
+
 ## [1.2.1] - 2026-12-08
 
 彻底解决全屏 Alt-Screen TUI Agent（**Pi**、**oh-my-pi**、**OpenCode**）的 12～20 秒输入卡顿与滚屏抢占问题，修复切换 Herdr 布局后主题场景切换锁死 Bug，全面升级 **13 套像素主题场景**并扩充 **20 款 `SPACES` 地标头像**，同时完善面向 `v1.2.0` 老用户的无感热更新缓存清理与旧场景迁移机制。
@@ -29,7 +41,6 @@
 - **切换 Herdr 布局后点击左上角无法切主题的锁死问题（`usagi-chrome`）**：此前切回 `usagi-pixel` 布局时，`init()` 在挂载第 0ms 立刻发起的 `readTextFile()` 会偶发永久悬空，导致裸布尔锁 `this.applying` 永久停留在 `true`，阻塞左上角切场景、乌萨奇设置里的场景/字体/模糊切换以及每小时自动轮换。现将挂载初始同步延后 `150ms` 避开挂载高峰，为 `readTextFile` / `writeTextFile` / 模糊 I/O 加上 `raceTimeout` 超时保护与 `fs.readFile` 兜底，在 `close()` 中清理生命周期状态，并改用带超时自愈与 `try...finally` 保护的代次锁（`applyGen` + TTL 截止时间）。
 - **老版本 `v1.2.0` → `v1.2.1` 无感热更新与旧缓存清理（`usagi-settings/updater.py`、`usagi-chrome`、`usagi-help`）**：`updater.py` 现会自动清理已退休的 `usagi-pixel-*.png` 背景（不碰 `frieren-pixel-*` 或其他主题图）、在背景更新时清空 `backgrounds/.usagi-blur/` 过期模糊缓存、通过 `LEGACY_SCENES` 自动修正布局文件中指向旧场景或已清空缓存的路径、将 `mods/usagi-spaces/places.json` 加入用户数据白名单，并在仅子模块变动时触发 `main.js` 写事件确保热重载；同时 `usagi-chrome` 内置一次性升级缓存迁移（`usagi.bgCacheRev`），确保经旧版 `v1.2.0` 热更新脚本升级的用户也能自动清空过期模糊图与退休背景；`usagi-help` 弹窗底图也已接入 `LEGACY_SCENES` 映射。
 - **舞台条切片脚本依赖解耦（`tools/art/stage_art.py`、`tools/art/anim.py`）**：将 `colrfont`（`fontTools`）改为仅在字体构建函数内延迟导入，并新增 `--strips-only` 参数，仅重切舞台条时不再依赖 `fontTools`。
-- **Linux、原生 Windows 与 Windows WSL 全平台兼容性加固（`usagi-chrome`、`usagi-settings`、`usagi-hooks`、`blur.py`、`updater.py` 及测试）**：修复 Windows WSL 模式下 `usagi-chrome` 实时背景模糊未按 `settings()?.wsl` 切换 `python3` 与相对路径的问题，并将 WSL 下 Hook 包装命令路径自动转为 `/mnt/<drive>/...`、同步对齐 `usagi-hooks` 的 WSL 日志目录（`~/.local/share/herdr-sessions`）；为原生 Windows 的模糊与热更新调用补充 `python` → `py -3` → `python3` 回退（带超时短路保护）并强制 `-X utf8`；为 `updater.py` 添加 `from __future__ import annotations` 兼容 Linux/macOS/Windows 的 Python 3.8/3.9 环境；为 `blur.py` 的 `ffmpeg` 回退补充 `CREATE_NO_WINDOW` 避免 Windows 闪黑窗；为 `blur.py` / `updater.py` 原子替换增加 Windows/DrvFs 瞬时文件锁重试，完整保护 WSL DrvFs 下的 `chmod` 幂等快路径与写入路径，并为 Linux 独立 Python 环境补充系统 CA 证书路径回退；修复 `paintLayout` 与热更新路径重映射对 Windows CRLF 换行与反斜杠路径的兼容，并修复测试脚本在 `win32` 下硬编码 `python3` 的问题。
 
 ---
 

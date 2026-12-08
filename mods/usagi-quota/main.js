@@ -4,7 +4,7 @@
 // 100% legal/official data via fetch.mjs (official `agy usage --json`, `codex app-server`, statusLine, opencode.db).
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, run, theme, appHome, home, shared, setShared, checking, window } from "herdr";
+import { exec, run, theme, settings, appHome, home, shared, setShared, checking, window } from "herdr";
 import {
   FORCE_MIN_MS,
   barTone,
@@ -85,10 +85,12 @@ const localizeSubtitle = (c, zh) => {
 const REFRESH_MS = 5 * 60 * 1000;
 async function findNode() {
   try { if ((await exec("node", ["-v"], { timeout: 3000 })).code === 0) return "node"; } catch {}
-  try {
-    const r = await exec("sh", ["-c", 'ls -d "$HOME"/.nvm/versions/node/*/bin/node "$HOME"/.volta/bin/node /opt/homebrew/bin/node /usr/local/bin/node 2>/dev/null | sort -V | tail -1'], { timeout: 4000 });
-    if (r.code === 0 && r.stdout.trim()) return r.stdout.trim();
-  } catch {}
+  if (settings()?.wsl || platform() !== "windows") {
+    try {
+      const r = await exec("sh", ["-c", 'ls -d "$HOME"/.nvm/versions/node/*/bin/node "$HOME"/.volta/bin/node /opt/homebrew/bin/node /usr/local/bin/node 2>/dev/null | sort -V | tail -1'], { timeout: 4000 });
+      if (r.code === 0 && r.stdout.trim()) return r.stdout.trim();
+    } catch {}
+  }
   return "node";
 }
 
@@ -126,8 +128,11 @@ export default class UsagiQuota extends View {
     cx.spawn(async (cx) => {
       try {
         this.nodeBin ??= await findNode();
-        const script = `${appHome()}/mods/usagi-quota/fetch.mjs`;
-        const r = await exec(this.nodeBin, ["--no-warnings", script, ...flags], { timeout: 30000 });
+        const wsl = Boolean(settings()?.wsl);
+        const rawHome = String(appHome() ?? "");
+        const homeDir = !rawHome || rawHome === "/" || /^[A-Za-z]:[\\/]+$/.test(rawHome) ? rawHome : rawHome.replace(/[\\/]+$/, "");
+        const script = wsl ? "./mods/usagi-quota/fetch.mjs" : `${homeDir.replace(/[\\/]+$/, "")}/mods/usagi-quota/fetch.mjs`;
+        const r = await exec(this.nodeBin, ["--no-warnings", script, ...flags], wsl ? { cwd: homeDir, timeout: 30000 } : { timeout: 30000 });
         if (this.alive && r.code === 0 && r.stdout.trim()) {
           const parsed = JSON.parse(r.stdout);
           if (Array.isArray(parsed.cards)) {

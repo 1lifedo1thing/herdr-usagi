@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   clampZoom,
   zoomPercent,
@@ -99,6 +100,18 @@ test("hudPlacement anchors cleanly to top-right and shifts below Windows control
   const narrowDrawer = drawerPlacement({ viewportW: 540, viewportH: 700, zoom: 1.0 });
   assert.ok(narrowDrawer.x >= 8);
   assert.ok(narrowDrawer.x + narrowDrawer.width <= 540);
+});
+
+test("usagi-tabs DATA() selects Linux session cache path in Windows WSL mode", () => {
+  const src = readFileSync(new URL("./main.js", import.meta.url), "utf8")
+    .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "")
+    .replace("export default class UsagiTabs", "class UsagiTabs");
+  const loadData = new Function("View", "settings", "appHome", "home", "window", "PathBuilder", `${src}\nreturn DATA;`);
+  const pb = { fill: () => ({ move_to() { return this; }, line_to() { return this; }, close() { return this; }, build() { return null; } }) };
+  const wslData = loadData(class {}, () => ({ wsl: "Ubuntu" }), () => "C:\\Herdr", () => "/home/alice", () => ({ platform: "windows" }), pb);
+  const winData = loadData(class {}, () => ({}), () => "C:\\Herdr", () => "C:\\Users\\alice", () => ({ platform: "windows" }), pb);
+  assert.equal(wslData(), "/home/alice/.local/share/herdr-sessions");
+  assert.equal(winData(), "C:\\Users\\alice/AppData/Local/herdr-sessions");
 });
 
 console.log(`all passed (${ok})`);

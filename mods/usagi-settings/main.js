@@ -85,7 +85,10 @@ const runUpdater = async (mode, timeout) => {
       err = e;
       lastErr = e;
     }
-    if (isTimeoutFailure(err, Date.now() - t0, c.opts?.timeout ?? timeout)) break;
+    if (isTimeoutFailure(err, Date.now() - t0, c.opts?.timeout ?? timeout)) {
+      if (err) throw err;
+      break;
+    }
   }
   if (lastRes) return lastRes;
   throw lastErr ?? new Error("python interpreter not found");

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   barTone,
   formatWindowLabel,
@@ -17,13 +18,13 @@ import {
 } from "./logic.js";
 
 let ok = 0;
-function test(name, fn) {
-  fn();
+async function test(name, fn) {
+  await fn();
   console.log(`ok   ${name}`);
   ok++;
 }
 
-test("barTone and formatWindowLabel match reference thresholds and bilingual labels", () => {
+await test("barTone and formatWindowLabel match reference thresholds and bilingual labels", () => {
   assert.equal(barTone(null), "dim");
   assert.equal(barTone(8, "used"), "ok");
   assert.equal(barTone(69, "used"), "ok");
@@ -44,7 +45,7 @@ test("barTone and formatWindowLabel match reference thresholds and bilingual lab
   assert.equal(formatWindowLabel("30d", "zh-CN"), "30天");
 });
 
-test("formatResetCountdown prints human countdown in EN and zh-CN", () => {
+await test("formatResetCountdown prints human countdown in EN and zh-CN", () => {
   const now = Date.parse("2026-12-04T12:00:00Z");
   assert.equal(formatResetCountdown(now + (2 * 60 + 22) * 60000, now, "en"), "resets in 2h 22m");
   assert.equal(formatResetCountdown(now + (32 * 60) * 60000, now, "en"), "resets in 1d 8h");
@@ -53,7 +54,7 @@ test("formatResetCountdown prints human countdown in EN and zh-CN", () => {
   assert.equal(formatResetCountdown(now - 1000, now, "en"), "resetting");
 });
 
-test("parseAgyUsage unifies all Antigravity groups into one sectioned card with 5h before weekly", () => {
+await test("parseAgyUsage unifies all Antigravity groups into one sectioned card with 5h before weekly", () => {
   const sample = {
     status: "SUCCESS",
     command: {
@@ -100,7 +101,7 @@ test("parseAgyUsage unifies all Antigravity groups into one sectioned card with 
   assert.equal(summarizeQuota(cards, "used").displayPct, 94);
 });
 
-test("parseUsageGaugeCache, statusLine parsers, and mergeAndSortCards prefer live data and keep stable ordering", () => {
+await test("parseUsageGaugeCache, statusLine parsers, and mergeAndSortCards prefer live data and keep stable ordering", () => {
   const now = Date.parse("2026-12-04T12:00:00Z");
   const gauge = parseUsageGaugeCache({
     at: now,
@@ -129,7 +130,7 @@ test("parseUsageGaugeCache, statusLine parsers, and mergeAndSortCards prefer liv
   assert.equal(summarizeQuota(merged, "remaining").displayPct, 73);
 });
 
-test("hasExpiredWindow, filterQuotaCards, parseGenericStatusLine, and makeLocalActivityCard behave strictly", () => {
+await test("hasExpiredWindow, filterQuotaCards, parseGenericStatusLine, and makeLocalActivityCard behave strictly", () => {
   const now = Date.parse("2026-12-04T12:00:00Z");
   const expiredCard = { id: "antigravity:gemini", product: "antigravity", meters: [{ window: "5h", usedPct: 20, resetMs: now - 1000 }] };
   const freshCard = { id: "codex:codex", product: "codex", meters: [{ window: "30d", usedPct: 1, resetMs: now + 3600000 }] };
@@ -147,7 +148,7 @@ test("hasExpiredWindow, filterQuotaCards, parseGenericStatusLine, and makeLocalA
   assert.deepEqual(filtered.map((c) => c.product), ["antigravity", "pi"]);
 });
 
-test("formatWindowLabel and localizeUsageMessage cover usage.py errors and custom spans", () => {
+await test("formatWindowLabel and localizeUsageMessage cover usage.py errors and custom spans", () => {
   assert.equal(formatWindowLabel("limit", "zh-CN"), "额度");
   assert.equal(formatWindowLabel("24h", "zh-CN"), "24小时");
   assert.equal(formatWindowLabel("14d", "zh-CN"), "14天");
@@ -157,6 +158,83 @@ test("formatWindowLabel and localizeUsageMessage cover usage.py errors and custo
   );
   assert.equal(localizeUsageMessage("agy usage failed", "zh-CN"), "读取 Antigravity 额度失败");
   assert.equal(localizeUsageMessage("agy usage failed", "en"), "agy usage failed");
+});
+
+await test("UsagiQuota runFetch uses relative ./mods/usagi-quota/fetch.mjs + cwd in WSL and skips sh probe on native Windows", async () => {
+  const src = readFileSync(new URL("./main.js", import.meta.url), "utf8")
+    .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "")
+    .replace("export default class UsagiQuota", "class UsagiQuota");
+  const loadQuota = new Function(
+    "View", "exec", "settings", "appHome", "home", "shared", "setShared", "checking", "window", "filterQuotaCards", "summarizeQuota",
+    `${src}\nreturn UsagiQuota;`,
+  );
+
+  // 1. Windows WSL: relative script path + cwd: appHome()
+  {
+    const calls = [];
+    let pending = null;
+    const Cls = loadQuota(
+      class {},
+      async (cmd, args, opts) => {
+        calls.push({ cmd, args, opts });
+        if (cmd === "node" && args[0] === "-v") return { code: 0, stdout: "v22.0.0", stderr: "" };
+        return { code: 0, stdout: '{"cards":[],"checkedAt":1}', stderr: "" };
+      },
+      () => ({ wsl: "Ubuntu" }),
+      () => "C:\\Users\\alice\\.config\\herdr-app\\",
+      () => "/home/alice",
+      () => ({}),
+      () => {},
+      () => false,
+      () => ({ platform: "windows", visible: true }),
+      filterQuotaCards,
+      summarizeQuota,
+    );
+    const view = new Cls();
+    view.alive = true;
+    view.loading = false;
+    view.runFetch({ notify() {}, spawn: (fn) => { pending = fn({ notify() {} }); } }, ["--fast"]);
+    await pending;
+    assert.deepEqual(calls[1], {
+      cmd: "node",
+      args: ["--no-warnings", "./mods/usagi-quota/fetch.mjs", "--fast"],
+      opts: { cwd: "C:\\Users\\alice\\.config\\herdr-app", timeout: 30000 },
+    });
+  }
+
+  // 2. Native Windows when node -v fails: skips POSIX sh -c probe and uses absolute script path
+  {
+    const calls = [];
+    let pending = null;
+    const Cls = loadQuota(
+      class {},
+      async (cmd, args, opts) => {
+        calls.push({ cmd, args, opts });
+        if (args[0] === "-v") return { code: 1, stdout: "", stderr: "" };
+        return { code: 0, stdout: '{"cards":[],"checkedAt":1}', stderr: "" };
+      },
+      () => ({}),
+      () => "C:\\Users\\alice\\.config\\herdr-app\\",
+      () => "C:\\Users\\alice",
+      () => ({}),
+      () => {},
+      () => false,
+      () => ({ platform: "windows", visible: true }),
+      filterQuotaCards,
+      summarizeQuota,
+    );
+    const view = new Cls();
+    view.alive = true;
+    view.loading = false;
+    view.runFetch({ notify() {}, spawn: (fn) => { pending = fn({ notify() {} }); } }, []);
+    await pending;
+    assert.equal(calls.some((c) => c.cmd === "sh"), false, "native Windows must not invoke POSIX sh");
+    assert.deepEqual(calls[1], {
+      cmd: "node",
+      args: ["--no-warnings", "C:\\Users\\alice\\.config\\herdr-app/mods/usagi-quota/fetch.mjs"],
+      opts: { timeout: 30000 },
+    });
+  }
 });
 
 console.log(`all passed (${ok})`);

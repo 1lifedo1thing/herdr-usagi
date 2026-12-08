@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SCENES, LEGACY_SCENES, BG_BLUR_RANGE } from "./scenes.js";
+import { THEME_VERSION, SCENES, LEGACY_SCENES, BG_BLUR_RANGE } from "./scenes.js";
 import { BLUR_RANGE, SCENE_RE, UI_FONT_RE, TIMEOUT, raceTimeout, isApplyLocked, retiredSceneIds, normalizeAppHome, joinAppPath, isTimeoutFailure, blurExecCandidates, updaterExecCandidates, uiFontValue, normalizeBlur, crispScenePath, scenePath, paintLayout } from "./bg.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -208,6 +208,109 @@ await test("raceTimeout, isApplyLocked, and retiredSceneIds prevent permanent ap
   }
   for (const sc of SCENES) {
     assert.ok(!retired.includes(sc.id), `active scene ${sc.id} must never be marked retired`);
+  }
+});
+
+await test("UsagiChrome ensureBlurredFile and maybeCheckThemeUpdate exec loops handle Windows py -3 fallback, valid-JSON stop, timeout short-circuit, and WSL", async () => {
+  const src = readFileSync(new URL("./main.js", import.meta.url), "utf8")
+    .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "")
+    .replace("export default class UsagiChrome", "class UsagiChrome");
+  const loadChrome = new Function(
+    "View", "fs", "exec", "settings", "shared", "setShared", "appHome", "home", "window", "checking", "localStorage",
+    "THEME_VERSION", "SCENES", "LEGACY_SCENES", "TIMEOUT", "raceTimeout", "joinAppPath", "isTimeoutFailure", "blurExecCandidates", "updaterExecCandidates", "scenePath",
+    `${src}\nreturn UsagiChrome;`,
+  );
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms).unref?.());
+  const camp = SCENES.find((s) => s.id === "autumn-camp");
+
+  const runChrome = ({ plat = "windows", wsl = false, homeDir = "C:\\Users\\alice\\.config\\herdr-app\\", execImpl, existsSet = new Set() }) => {
+    const calls = [];
+    const sharedMap = new Map();
+    const lsMap = new Map();
+    const fakeFs = {
+      exists: async (p) => existsSet.has(p),
+    };
+    const fakeExec = async (cmd, args, opts) => {
+      calls.push({ cmd, args, opts });
+      return execImpl(cmd, args, opts, existsSet);
+    };
+    const Cls = loadChrome(
+      class {}, fakeFs, fakeExec, () => (wsl ? { wsl: "Ubuntu" } : {}),
+      (k) => sharedMap.get(k), (k, v) => sharedMap.set(k, v),
+      () => homeDir, () => (wsl ? "/home/alice" : "C:\\Users\\alice"), () => ({ platform: plat, visible: true }),
+      () => false, { getItem: (k) => lsMap.get(k) ?? null, setItem: (k, v) => lsMap.set(k, v) },
+      THEME_VERSION, SCENES, LEGACY_SCENES, TIMEOUT, raceTimeout, joinAppPath, isTimeoutFailure, blurExecCandidates, updaterExecCandidates, scenePath,
+    );
+    const view = new Cls();
+    view.alive = true;
+    view.checkingThemeUpdate = false;
+    return { view, calls, sharedMap };
+  };
+
+  // 1. Native Windows blur: python hits Store stub (code 9009) -> falls back to py -3 and succeeds:
+  {
+    const dst = "C:\\Users\\alice\\.config\\herdr-app/backgrounds/.usagi-blur/usagi-pixel-autumn-camp-b40.png";
+    const { view, calls } = runChrome({
+      execImpl: async (cmd, _args, _opts, existsSet) => {
+        if (cmd === "python") return { code: 9009, stdout: "", stderr: "Python was not found" };
+        existsSet.add(dst);
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+    const eff = await view.ensureBlurredFile(camp, 40, { sleep });
+    assert.equal(eff, 40);
+    assert.deepEqual(calls.map((c) => c.cmd), ["python", "py"]);
+  }
+
+  // 2. Native Windows blur: python rejects with timeout -> short-circuits immediately (1 call, never tries py/python3):
+  {
+    const { view, calls } = runChrome({
+      execImpl: async () => { throw new Error("command timed out after 15000ms"); },
+    });
+    const eff = await view.ensureBlurredFile(camp, 40, { sleep });
+    assert.equal(eff, 0);
+    assert.deepEqual(calls.map((c) => c.cmd), ["python"]);
+  }
+
+  // 3. Windows WSL blur: invokes python3 with relative paths and cwd: appHome():
+  {
+    const dst = "C:\\Users\\alice\\.config\\herdr-app/backgrounds/.usagi-blur/usagi-pixel-autumn-camp-b40.png";
+    const { view, calls } = runChrome({
+      wsl: true,
+      execImpl: async (_cmd, _args, _opts, existsSet) => { existsSet.add(dst); return { code: 0, stdout: "", stderr: "" }; },
+    });
+    const eff = await view.ensureBlurredFile(camp, 40, { sleep });
+    assert.equal(eff, 40);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].cmd, "python3");
+    assert.equal(calls[0].args[2], "./mods/usagi-chrome/blur.py");
+    assert.equal(calls[0].opts.cwd, "C:\\Users\\alice\\.config\\herdr-app");
+  }
+
+  // 4. Native Windows maybeCheckThemeUpdate: valid JSON {ok:false} stops on try 1; timeout stops on try 1; 9009 falls back to py -3:
+  const scriptPath = "C:\\Users\\alice\\.config\\herdr-app/mods/usagi-settings/updater.py";
+  for (const scenario of ["valid-error-json", "timeout", "fallback-py"]) {
+    let pending = null;
+    const { view, calls, sharedMap } = runChrome({
+      existsSet: new Set([scriptPath]),
+      execImpl: async (cmd) => {
+        if (scenario === "valid-error-json") return { code: 0, stdout: '{"ok":false,"error":"offline"}', stderr: "" };
+        if (scenario === "timeout") throw new Error("timed out");
+        if (cmd === "python") return { code: 9009, stdout: "", stderr: "Store stub" };
+        return { code: 0, stdout: '{"ok":true,"latestVersion":"9.9.9","hasUpdate":true}', stderr: "" };
+      },
+    });
+    view.maybeCheckThemeUpdate({
+      spawn: (fn) => { pending = fn({ notify() {} }); },
+    });
+    await pending;
+    if (scenario === "valid-error-json" || scenario === "timeout") {
+      assert.deepEqual(calls.map((c) => c.cmd), ["python"], `${scenario} must stop after 1 call`);
+      assert.equal(sharedMap.get("usagi.update"), undefined);
+    } else {
+      assert.deepEqual(calls.map((c) => c.cmd), ["python", "py"]);
+      assert.equal(sharedMap.get("usagi.update")?.latestVersion, "9.9.9");
+    }
   }
 });
 

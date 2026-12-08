@@ -35,8 +35,8 @@ import { SCENES } from "../usagi-chrome/scenes.js";
 import { DEFAULT_PREFS as HOOK_DEFAULT_PREFS } from "../usagi-hooks/logic.js";
 
 let ok = 0;
-function test(name, fn) {
-  fn();
+async function test(name, fn) {
+  await fn();
   console.log(`ok   ${name}`);
   ok++;
 }
@@ -49,7 +49,7 @@ function collectStrings(obj, out = []) {
   return out;
 }
 
-test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') and validates scene, lang, and protagonist", () => {
+await test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') and validates scene, lang, and protagonist", () => {
   assert.deepEqual(normalizePrefs(null), DEFAULT_PREFS);
   assert.equal(DEFAULT_PREFS.lang, "en");
   assert.equal(DEFAULT_PREFS.protagonist, "chiikawa");
@@ -120,7 +120,7 @@ test("normalizePrefs falls back to defaults (lang='en', protagonist='chiikawa') 
   assert.equal(blurFromRatio(1.4), 100);
 });
 
-test("promoteProtagonist swaps protagonist cleanly into focused slot without duplicating or shuffling others", () => {
+await test("promoteProtagonist swaps protagonist cleanly into focused slot without duplicating or shuffling others", () => {
   const before = { "tab:1": "usagi", "tab:2": "chiikawa", "tab:3": "hachiware" };
   assert.deepEqual(promoteProtagonist(before, "hachiware", "tab:1"), {
     "tab:1": "hachiware",
@@ -135,7 +135,7 @@ test("promoteProtagonist swaps protagonist cleanly into focused slot without dup
   assert.deepEqual(promoteProtagonist({}, "chiikawa", "tab:1"), {});
 });
 
-test("canToggleTab keeps at least one history source enabled", () => {
+await test("canToggleTab keeps at least one history source enabled", () => {
   const onlyPi = normalizePrefs({
     herdrTab: false,
     claudeTab: false,
@@ -155,7 +155,7 @@ test("canToggleTab keeps at least one history source enabled", () => {
   assert.equal(canToggleTab(onlyPi, "quotaPanel"), true);
 });
 
-test("readPrefsFromSettingsText handles missing, empty, invalid, legacy-scene migration, and populated settings.json", () => {
+await test("readPrefsFromSettingsText handles missing, empty, invalid, legacy-scene migration, and populated settings.json", () => {
   assert.deepEqual(readPrefsFromSettingsText(null), DEFAULT_PREFS);
   assert.deepEqual(readPrefsFromSettingsText(""), DEFAULT_PREFS);
   assert.deepEqual(readPrefsFromSettingsText("{broken"), DEFAULT_PREFS);
@@ -170,7 +170,7 @@ test("readPrefsFromSettingsText handles missing, empty, invalid, legacy-scene mi
   assert.equal(normalizePrefs({ scene: "hachiware-cave" }).scene, "hachiware-cave");
 });
 
-test("mergeSettingsText preserves all existing Herdr keys and refuses malformed JSON", () => {
+await test("mergeSettingsText preserves all existing Herdr keys and refuses malformed JSON", () => {
   const existing = JSON.stringify({ zoom: 1, font: "Andale Mono", sounds: { enabled: true } }, null, 2);
   const out = mergeSettingsText(existing, { ...DEFAULT_PREFS, lang: "zh-CN", historyMenu: false, hooksTab: false, scene: "yoroi-bureau", bgBlur: 75 });
   const parsed = JSON.parse(out);
@@ -191,7 +191,7 @@ test("mergeSettingsText preserves all existing Herdr keys and refuses malformed 
   assert.throws(() => mergeSettingsText("[]", DEFAULT_PREFS));
 });
 
-test("SCENE_LIST, GROUPS, ROSTER_META, and DEFAULT_PREFS match manifest, and English dictionary has zero stray CJK", () => {
+await test("SCENE_LIST, GROUPS, ROSTER_META, and DEFAULT_PREFS match manifest, and English dictionary has zero stray CJK", () => {
   assert.deepEqual(SCENE_LIST.map((s) => s.id), SCENES.map((s) => s.id));
   assert.deepEqual(DEFAULT_PREFS, HOOK_DEFAULT_PREFS);
   assert.equal(GROUPS.length, 4);
@@ -218,7 +218,7 @@ test("SCENE_LIST, GROUPS, ROSTER_META, and DEFAULT_PREFS match manifest, and Eng
   assert.equal(hasThemeUpdate(null, "1.2.0"), false);
 });
 
-test("updaterExecCandidates handles Linux, macOS, native Windows (py -3 fallback), and Windows WSL", () => {
+await test("updaterExecCandidates handles Linux, macOS, native Windows (py -3 fallback), and Windows WSL", () => {
   const wsl = updaterExecCandidates("C:\\Users\\alice\\.config\\herdr-app\\", "--apply", "1.2.1", 90000, true, "windows");
   assert.deepEqual(wsl, [{
     cmd: "python3",
@@ -240,6 +240,88 @@ test("updaterExecCandidates handles Linux, macOS, native Windows (py -3 fallback
   assert.equal(formatTapPath("C:\\Users\\alice\\.config\\herdr-app\\", true), "/mnt/c/Users/alice/.config/herdr-app/mods/usagi-hooks/hook-tap.py");
   assert.equal(formatTapPath("C:\\", true), "/mnt/c/mods/usagi-hooks/hook-tap.py");
   assert.equal(formatTapPath("C:\\Users\\alice\\.config\\herdr-app\\", false), "C:/Users/alice/.config/herdr-app/mods/usagi-hooks/hook-tap.py");
+});
+
+await test("usagi-settings runUpdater exec loop handles Windows py -3 fallback, valid-JSON stop, timeout short-circuit, and WSL", async () => {
+  const src = readFileSync(new URL("./main.js", import.meta.url), "utf8")
+    .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "")
+    .replace("export default class UsagiSettings", "class UsagiSettings");
+  const loadRunUpdater = new Function(
+    "View", "exec", "settings", "appHome", "home", "window",
+    "THEME_VERSION", "joinAppPath", "isTimeoutFailure", "formatTapPath", "updaterExecCandidates",
+    `${src}\nreturn runUpdater;`,
+  );
+
+  const mkRunner = ({ plat = "windows", wsl = false, homeDir = "C:\\Users\\alice\\.config\\herdr-app\\", execImpl }) => {
+    const calls = [];
+    const runUpdater = loadRunUpdater(
+      class {},
+      async (cmd, args, opts) => { calls.push({ cmd, args, opts }); return execImpl(cmd, args, opts); },
+      () => (wsl ? { wsl: "Ubuntu" } : {}),
+      () => homeDir,
+      () => (wsl ? "/home/alice" : "C:\\Users\\alice"),
+      () => ({ platform: plat }),
+      THEME_VERSION, joinAppPath, isTimeoutFailure, formatTapPath, updaterExecCandidates,
+    );
+    return { runUpdater, calls };
+  };
+
+  // 1. Native Windows: python fails with ENOENT -> falls back to py -3 and returns valid JSON
+  {
+    const { runUpdater, calls } = mkRunner({
+      execImpl: async (cmd) => {
+        if (cmd === "python") throw new Error("ENOENT: python not found");
+        return { code: 0, stdout: '{"ok":true,"installedVersion":"1.2.2"}\n', stderr: "" };
+      },
+    });
+    const res = await runUpdater("--apply", 90000);
+    assert.equal(JSON.parse(res.stdout).installedVersion, "1.2.2");
+    assert.deepEqual(calls.map((c) => c.cmd), ["python", "py"]);
+  }
+
+  // 2. Native Windows: python returns valid JSON {ok:false} -> returns immediately (no retry)
+  {
+    const { runUpdater, calls } = mkRunner({
+      execImpl: async () => ({ code: 0, stdout: '{"ok":false,"error":"offline"}\n', stderr: "" }),
+    });
+    const res = await runUpdater("--check", 15000);
+    assert.equal(JSON.parse(res.stdout).error, "offline");
+    assert.deepEqual(calls.map((c) => c.cmd), ["python"]);
+  }
+
+  // 3. Native Windows: python times out -> short-circuits immediately; or python 9009 + py timeout throws timeout (not stale 9009)
+  {
+    const { runUpdater, calls } = mkRunner({
+      execImpl: async () => { throw new Error("process timed out after 90000ms"); },
+    });
+    await assert.rejects(() => runUpdater("--apply", 90000), /timed out/i);
+    assert.deepEqual(calls.map((c) => c.cmd), ["python"]);
+  }
+  {
+    const { runUpdater, calls } = mkRunner({
+      execImpl: async (cmd) => {
+        if (cmd === "python") return { code: 9009, stdout: "", stderr: "Python was not found" };
+        throw new Error("py -3 timed out after 90000ms");
+      },
+    });
+    await assert.rejects(() => runUpdater("--apply", 90000), /timed out/i);
+    assert.deepEqual(calls.map((c) => c.cmd), ["python", "py"]);
+  }
+
+  // 4. Windows WSL: runs python3 with relative ./mods/usagi-settings/updater.py and cwd: appHome()
+  {
+    const { runUpdater, calls } = mkRunner({
+      wsl: true,
+      execImpl: async () => ({ code: 0, stdout: '{"ok":true}\n', stderr: "" }),
+    });
+    const res = await runUpdater("--apply", 90000);
+    assert.equal(JSON.parse(res.stdout).ok, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].cmd, "python3");
+    assert.equal(calls[0].args[2], "./mods/usagi-settings/updater.py");
+    assert.equal(calls[0].args[5], ".");
+    assert.equal(calls[0].opts.cwd, "C:\\Users\\alice\\.config\\herdr-app");
+  }
 });
 
 console.log(`all passed (${ok})`);

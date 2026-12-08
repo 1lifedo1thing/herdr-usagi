@@ -1,9 +1,9 @@
 {
-  "version": "1.2.1",
+  "version": "1.2.2",
   "repo": "cainevoss/herdr-usagi",
   "branch": "main",
   "notes": {
-    "en": "v1.2.1: Fix 12–20s input freeze & scroll hijack on full-screen TUI agents (Pi, OpenCode, etc.), fix scene-switcher deadlock after switching Herdr layouts, show recorded Hermes usage in USAGE CHRONICLE (#5), upgrade all 13 pixel scenes & expand SPACES landmark icons (8 → 20) with seamless legacy/blur-cache migration, plus all v1.2.0 features & PRs #1–#4.",
-    "zh": "v1.2.1：修复启动 Pi、OpenCode 等全屏 TUI Agent 后的 12～20 秒输入卡顿与滚屏抢占问题，修复切换 Herdr 布局后主题场景切换锁死问题，在 USAGE CHRONICLE 中展示本机 Hermes 用量（#5），全面升级 13 套像素主题场景并扩充 SPACES 地标头像（8 → 20 款，支持旧场景与模糊缓存无缝迁移），并包含 v1.2.0 一键热更新与社区 PR #1–#4 全部特性。"
+    "en": "v1.2.2: Harden Linux, native Windows, and Windows WSL compatibility — fix WSL blur/quota/tabs/hooks paths, add native Windows py -3 fallbacks with timeout short-circuiting, support Python 3.8/3.9 in updater.py, suppress Windows ffmpeg console popups, retry transient Windows/DrvFs file locks, guard WSL DrvFs chmod, expand Linux SSL CA fallbacks, and handle Windows CRLF/backslash layouts; includes all v1.2.1 scenes, 20 SPACES icons, layout-switch fix, and PRs #1–#5.",
+    "zh": "v1.2.2：全面加固 Linux、原生 Windows 与 Windows WSL 兼容性——修复 WSL 下模糊/额度/标签页/Hook 路径，为原生 Windows 补齐带超时短路保护的 py -3 解释器回退，修复 updater.py 兼容 Python 3.8/3.9、消除 Windows ffmpeg 闪黑窗、增加 Windows/DrvFs 文件锁重试与 chmod 保护、补充 Linux CA 证书回退并兼容 Windows CRLF/反斜杠布局；完整包含 v1.2.1 全部 13 套场景、20 款 SPACES 头像、布局切场修复与 PR #1–#5。"
   }
 }

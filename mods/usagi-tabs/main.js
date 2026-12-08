@@ -28,9 +28,10 @@ const uiFont = (pixel, text = "", normalFont = undefined) => {
   return useNorm || HAS_CJK.test(String(text)) ? NORMAL_FONT() : pixel;
 };
 const JOBS_FILE = `${appHome()}/mods/usagi-party/jobs.json`;
-const DATA = () => platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
-  : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
-    : `${home()}/.local/share/herdr-sessions`;
+const DATA = () => settings()?.wsl ? `${home()}/.local/share/herdr-sessions`
+  : platform() === "windows" ? `${home()}/AppData/Local/herdr-sessions`
+    : platform() === "macos" ? `${home()}/Library/Caches/herdr-sessions`
+      : `${home()}/.local/share/herdr-sessions`;
 const ICON = (n) => `mods/usagi-chrome/icons/${n}.svg`;
 const ROOT_AGAIN = 10 * 60000;
 const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
