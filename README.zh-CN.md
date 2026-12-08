@@ -148,6 +148,10 @@ herdr-app do layout.switch --name usagi-pixel
 | 点击左上角 `<主角名> · Day N` | 立即切换下一套像素场景 |
 | 点击顶栏右上角 **柱状图图标** | 打开 / 收起 **USAGE CHRONICLE** 用量分析抽屉 |
 
+### Hermes 冒险日志
+
+配置 [Hermes 观察插件](mods/usagi-chronicle/usagi_hermes_log/README.md) 后，从乌萨奇 `+` 菜单启动的新本地 Hermes 会话会记录工具结果及简短的提问和回复。也可按指南手动启用 Shell 函数，从 Herdr 标签页启动。预览仅保存在本地，但可能含有私密文本。可在 **乌萨奇设置 → Hook 视觉特效** 中关闭新会话的预览，不影响已有记录。
+
 ## 致谢与声明
 
 - **上游基础**：基于 [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren)（Apache-2.0）与 [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1)（`@HSUNEH`），其上游源自 [herdr-traveler](https://github.com/franky5440-afk/herdr-traveler) 及 Herdr 内置 mods。完整声明见 [`NOTICE`](NOTICE) 与 [`LICENSES/`](LICENSES/)。

@@ -1,6 +1,6 @@
 // node accounts.test.mjs: checks accounts.js with knownAgents() / shared state shaped like this PC's.
 import assert from "node:assert/strict";
-import { agentRows, runFor, MOST_LEFT } from "./accounts.js";
+import { agentRows, runFor, MOST_LEFT, launchArgv } from "./accounts.js";
 
 let failures = 0;
 const test = (name, fn) => {
@@ -87,6 +87,27 @@ test("bad shared values are ignored", () => {
   const rows = agentRows(agents, { claude: [null, { name: "x" }, { name: "claude2", cmd: "claude2" }], codex: "nope" }, undefined);
   assert.deepEqual(rows.map((r) => r.key), ["claude", "codex", "grok", "pi"]);
   assert.deepEqual(agentRows(undefined, undefined, undefined), []);
+});
+
+test("the local Hermes menu requests previews by default", () => {
+  assert.deepEqual(launchArgv({ key: "hermes", run: ["hermes"] }, { appHome: "/Some Folder/Herdr", platform: "macos" }), [
+    "python3", "/Some Folder/Herdr/mods/usagi-chronicle/hermes_log_launch.py", "--previews", "--menu-settings", "/Some Folder/Herdr/settings.json",
+  ]);
+});
+
+test("an explicit preview opt-out keeps outcomes for new local Hermes launches", () => {
+  assert.deepEqual(launchArgv({ key: "hermes", run: ["hermes"] }, { appHome: "C:/App", platform: "windows", previews: false }), [
+    "python", "C:/App/mods/usagi-chronicle/hermes_log_launch.py", "--no-previews",
+  ]);
+});
+
+test("other agents, custom commands, remote hosts and WSL keep their original command", () => {
+  for (const [row, opts] of [
+    [{ key: "codex", run: ["codex", "--no-daemon"] }, {}],
+    [{ key: "hermes", run: ["my-hermes", "-p", "work"] }, {}],
+    [{ key: "hermes", run: ["hermes"] }, { machine: "farside" }],
+    [{ key: "hermes", run: ["hermes"] }, { wsl: true }],
+  ]) assert.equal(launchArgv(row, { appHome: "/herdr", ...opts }), row.run);
 });
 
 if (failures) {

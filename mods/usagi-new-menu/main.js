@@ -2,8 +2,8 @@
 // with crisp pixel vendor icons.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared, home, checking } from "herdr";
-import { agentRows, MOST_LEFT } from "./accounts.js";
+import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared, appHome, home, checking, settings } from "herdr";
+import { agentRows, launchArgv, MOST_LEFT } from "./accounts.js";
 
 let _plat = null;
 let _normFont = null;
@@ -116,7 +116,10 @@ export default class UsagiNewMenu extends View {
     const accounts = space?.machine ? null : this.sample?.accounts ?? { claude: shared("sessions.claude")?.accounts, codex: shared("sessions.codex")?.accounts };
     const rows = agentRows(choices, accounts, this.sample?.best ?? shared("usage.roomiest"));
     const startable = rows.filter(r => r.installed);
-    const start = (r) => run("tab.new", { name: r.tab, space: space?.id, argv: r.run });
+    const start = (r) => run("tab.new", { name: r.tab, space: space?.id, argv: launchArgv(r, {
+      appHome: appHome(), platform: platform(), machine: space?.machine, wsl: settings()?.wsl,
+      previews: shared("usagi.prefs")?.hermesLogPreviews,
+    }) });
     const localizeWhy = (text) => {
       const s = String(text ?? "");
       if (!zh || !s) return s;

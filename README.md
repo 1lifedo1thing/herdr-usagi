@@ -148,6 +148,10 @@ herdr-app do layout.switch --name usagi-pixel
 | Click `<Protagonist> · Day N` | Cycle through all 13 scenes |
 | Click top-right **Usage Chart** | Toggle **USAGE CHRONICLE** analytics drawer |
 
+### Hermes Adventure Log
+
+For new local Hermes sessions started from Usagi’s `+` menu, the log adds tool outcomes and short prompt/reply previews once the [Hermes observer](mods/usagi-chronicle/usagi_hermes_log/README.md) is set up. The setup also includes an opt-in shell function for starting Hermes from a Herdr tab. Previews stay local but can contain private text. Turn them off for future launches under **Usagi Settings → Hooks**; existing entries are kept.
+
 ## Credits & License
 
 - **Upstream**: Adapted from [**CHO-kr/frieren**](https://github.com/CHO-kr/frieren) (Apache-2.0) and [**CHO-kr/frieren#1**](https://github.com/CHO-kr/frieren/pull/1) (`@HSUNEH`), originally derived from [herdr-traveler](https://github.com/franky5440-afk/herdr-traveler) and Herdr's built-in mods. See [`NOTICE`](NOTICE) and [`LICENSES/`](LICENSES/).

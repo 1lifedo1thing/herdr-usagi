@@ -31,8 +31,10 @@ import subprocess
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
-from hermes_events import ADDRESS, TEXT as HERMES_TEXT
+from hermes_events import ADDRESS, BLOCK_REASONS, TEXT as HERMES_TEXT
+from usagi_hermes_log.wire import clean_preview, FIELDS, MAX_AGE, MAX_BYTES, MAX_RECORDS, RECORD, spool, valid_token
 
 if os.name == "nt":
     from ctypes import wintypes
@@ -652,6 +654,59 @@ def append_journal(events):
         pass
 
 
+def hermes_detail(token, address, started, ended, ok):
+    if not isinstance(token, str) or not valid_token(token):
+        return {}
+    # The launch token binds this spool to one local terminal. Require a unique
+    # completed hook turn inside the observed Herdr turn, or keep the base row.
+    folder = spool(Path(OWN), token)
+    matches = []
+    try:
+        if folder.is_symlink():
+            return {}
+        files = [p for p in folder.iterdir() if RECORD.fullmatch(p.name)]
+        # Allow a short concurrent publish/prune overlap; a truncated scan
+        # could hide an ambiguous match.
+        if len(files) > MAX_RECORDS * 2:
+            return {}
+        for path in files:
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+                with path.open("rb") as fh:
+                    raw = fh.read(MAX_BYTES + 1)
+            except OSError:
+                continue
+            if len(raw) > MAX_BYTES:
+                continue
+            try:
+                obj = json.loads(raw)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(obj, dict):
+                continue
+            begin, end = obj.get("begin"), obj.get("end")
+            if (type(begin) is int and type(end) is int and started <= begin <= end <= ended
+                    and obj.get("terminal") == address and obj.get("ok") is ok and NOW - end <= MAX_AGE * 1000):
+                matches.append(obj)
+    except OSError:
+        return {}
+    if len(matches) != 1:
+        return {}
+    obj = matches[0]
+    values = obj.get("outcomes")
+    detail = {}
+    if isinstance(values, dict):
+        counts = {k: values[k] for k in FIELDS if type(values.get(k)) is int and 0 < values[k] <= 9_999_999}
+        if counts:
+            detail["outcomes"] = counts
+    if token.startswith("previews-"):
+        for key, limit in (("prompt", 90), ("reply", 110)) if ok else (("prompt", 90),):
+            if preview := clean_preview(obj.get(key), limit):
+                detail[key] = preview
+    return detail
+
+
 def hermes_journal(rows, terms):
     if not isinstance(rows, list) or not rows:
         return []
@@ -683,10 +738,18 @@ def hermes_journal(rows, terms):
             continue
         seen.add(key)
         meta = terms.get(addr) if isinstance(terms, dict) else None
-        out.append({"source": "hermes", "id": key, "t": addr, "at": at, "kind": kind,
-                    "ok": kind in ("start", "done"), "text": HERMES_TEXT[kind],
-                    **{k: meta[k][:120] for k in ("space", "tab", "ch")
-                       if isinstance(meta, dict) and isinstance(meta.get(k), str)}})
+        event = {"source": "hermes", "id": key, "t": addr, "at": at, "kind": kind,
+                 "ok": kind in ("start", "done"), "text": HERMES_TEXT[kind],
+                 **{k: meta[k][:120] for k in ("space", "tab", "ch")
+                    if isinstance(meta, dict) and isinstance(meta.get(k), str)}}
+        reason, duration = row.get("reason"), row.get("duration_ms")
+        if kind == "help" and reason in BLOCK_REASONS:
+            event["reason"] = reason
+        if kind in ("done", "fail") and type(duration) is int and 0 <= duration < at:
+            event["duration_ms"] = duration
+            if "/" not in addr:
+                event.update(hermes_detail(row.get("detail"), addr, at - duration, at, kind == "done"))
+        out.append(event)
     return out
 
 
@@ -734,6 +797,10 @@ def main():
 
     events.sort(key=lambda e: e["at"])
     append_journal(events)
+    # Conversation excerpts belong only in the requested log, not in the
+    # away report, collector stdout, or a second persistent copy in state.
+    events = [{k: v for k, v in e.items() if k not in ("prompt", "reply")}
+              if e.get("source") == "hermes" else e for e in events]
     recent.extend(events)
     del recent[: max(0, len(recent) - 600)]
 

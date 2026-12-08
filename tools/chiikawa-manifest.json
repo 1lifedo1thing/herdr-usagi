@@ -529,6 +529,7 @@
       "copilotTab": true,
       "hooksTab": true,
       "hookEffects": true,
+      "hermesLogPreviews": true,
       "hookStageCutin": true,
       "hookPaneFlash": true,
       "normalFont": false,

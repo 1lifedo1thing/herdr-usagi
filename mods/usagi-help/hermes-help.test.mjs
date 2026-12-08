@@ -9,7 +9,7 @@ const src = readFileSync(new URL('./main.js', import.meta.url), 'utf8')
 const make = new Function('View', 'agents', 'panes', 'terminals', 'hc', 'exec', 'checking', 'shared',
   'spaces', 'appHome', 'home', 'window', `${src}\nreturn UsagiHelp;`);
 
-function view() {
+function view(reports = []) {
   const calls = [];
   const rows = [
     { address: 't2', app: 'hermes', status: 'blocked', seq: 1 },
@@ -17,7 +17,7 @@ function view() {
     { address: 't3', app: 'codex', status: 'blocked', seq: 3 },
   ];
   const rpc = async (args) => { calls.push(args); return { code: 0, stdout: 'ordinary output' }; };
-  const UsagiHelp = make(class {}, () => rows, () => [], () => [], rpc, rpc, () => false, () => null,
+  const UsagiHelp = make(class {}, () => rows, () => [], () => reports, rpc, rpc, () => false, () => null,
     () => [], () => '/herdr', () => '/home/test', () => ({ platform: 'linux' }));
   const board = new UsagiHelp();
   board.metaLoading = new Set();
@@ -33,6 +33,23 @@ test('blocked Hermes agents use the existing queue and leave it on resolution', 
   assert.deepEqual(board.queue(), ['t2', 'farside/t2', 't3']);
   rows[1].status = 'working';
   assert.deepEqual(board.queue(), ['t2', 't3']);
+});
+
+test('Hermes displays only the current blocked reason for the exact terminal', () => {
+  const reports = [
+    { address: 't2', state: 'live', report: { app: 'hermes', state: 'blocked', kind: 'auth', msg: 'PRIVATE' } },
+    { address: 'farside/t2', state: 'live', report: { app: 'hermes', state: 'blocked', kind: 'permission' } },
+  ];
+  const { board, calls } = view(reports);
+  assert.match(board.hermesPrompt('t2', 'en'), /authentication/i);
+  assert.match(board.hermesPrompt('farside/t2', 'en'), /approval/i);
+  reports[1].report.kind = 'question';
+  assert.match(board.hermesPrompt('farside/t2', 'en'), /question/i);
+  reports[0].report.kind = 'PRIVATE';
+  reports[1].report.state = 'working';
+  assert.match(board.hermesPrompt('t2', 'en'), /waiting for input/i);
+  assert.match(board.hermesPrompt('farside/t2', 'en'), /waiting for input/i);
+  assert.deepEqual(calls, []);
 });
 
 test('local and remote Hermes cards do not read metadata or screens or send keys', async () => {
