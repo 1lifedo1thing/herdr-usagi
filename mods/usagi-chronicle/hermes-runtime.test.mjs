@@ -4,8 +4,8 @@ import { test } from 'node:test';
 
 const src = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
 const view = src.replace(/^import .*;\n/gm, '').replace('export default class ', 'class ');
-const load = new Function('View', 'exec', 'settings', 'appHome', 'readTextFile', 'home', 'window',
-  `const ROSTER = [];\n${view}\nreturn { UsagiChronicle, runHelper, eventText, FILTERS, linkHermesTurns, withHermesStartPreviews };`);
+const load = new Function('View', 'exec', 'settings', 'appHome', 'readTextFile', 'home', 'window', 'h_flex', 'v_flex', 'div', 'shared',
+  `const ROSTER = [];\n${view}\nreturn { UsagiChronicle, runHelper, eventText, FILTERS, linkHermesTurns, readLogEvents, visibleLogEvents, followedPrompt };`);
 
 test('Chronicle lets Herdr translate cwd before running a relative helper inside WSL', async () => {
   const calls = [];
@@ -84,35 +84,47 @@ test('Hermes journal details stay in the existing groups and work without previe
     'All clear · 2 edits · 1 test run passed (18 passed) · 1 build failed · 12s');
 });
 
-test('the existing start row displays the opt-in prompt from the exact completed turn', () => {
-  const { eventText, withHermesStartPreviews } = load(class {});
-  const start = {source:'hermes', kind:'start', t:'t2', at:1000, text:'Hermes started a turn'};
-  const done = {source:'hermes', kind:'done', t:'t2', at:2000, duration_ms:1000, prompt:'Run the tests', reply:'All clear'};
-  const other = [{...start, t:'remote/t2'}, {...start, at:1200}, {...start, source:'codex', text:'Codex prompt'}];
-  const [end, begin, remote, later, codex] = withHermesStartPreviews([done, start, ...other]);
-  assert.deepEqual([end, remote, later, codex], [done, ...other]);
-  assert.equal(eventText(begin, false), 'Run the tests');
-  assert.equal(eventText(start, false), 'Quest started');
-  assert.deepEqual(withHermesStartPreviews([done, start, {...start, id:'another'}])[1], start);
-  assert.deepEqual(withHermesStartPreviews([done, {...done, at:2200, duration_ms:1200}, start])[2], start);
-  assert.deepEqual(withHermesStartPreviews([{...done, duration_ms:undefined}, start])[1], start);
+test('one log interleaves quests and hides only duplicate status rows while quest logging is enabled', () => {
+  const { readLogEvents } = load(class {});
+  const followed = (at) => ({ at, kind: 'done', scope: 'conversation', source: 'hermes', conversation: 'aabbcc' });
+  const help = {at:3,kind:'help',source:'hermes',t:'t1'};
+  const terminalStart = {at:4,kind:'start',source:'hermes',t:'t1'};
+  const terminalDone = {at:5,kind:'done',source:'hermes',t:'t1',duration_ms:1000};
+  const richOld = {at:6,kind:'done',source:'hermes',t:'t1',prompt:'kept prompt',outcomes:{edits:1}};
+  const afterDisable = {at:7,kind:'done',source:'hermes',t:'t1',duration_ms:1000};
+  const codex = {...followed(1),source:'codex'};
+  const rows = [followed(2), terminalStart, terminalDone, richOld, afterDisable, codex, help];
+  const text = rows.map(e => JSON.stringify(e)).join('\n');
+  assert.deepEqual(readLogEvents(text, null), [afterDisable, richOld, terminalDone, terminalStart, help, followed(2), codex]);
+  assert.deepEqual(readLogEvents(text, 4, 6),
+    [afterDisable, richOld, help, {...followed(2)}, codex]);
+  assert.deepEqual(readLogEvents(text, 4, 5.5), [afterDisable, richOld, help, {...followed(2)}, codex]);
 });
 
-test('a buffered turn keeps its original binding only if it matches through settlement', () => {
-  const { linkHermesTurns } = load(class {});
-  const token = 'summary-' + 'a'.repeat(32);
-  const start = {t:'t2', at:1000, kind:'start', detail:token};
-  const done = {t:'t2', at:2000, kind:'done', from_status:['working', 1000], detail:token};
-  const [first, finish] = linkHermesTurns(new Map(), [{...start}, {...done}]);
-  assert.equal(first.detail, undefined);
-  assert.equal(finish.detail, token);
-  const [, replaced] = linkHermesTurns(new Map(), [{...start}, {...done, detail:'summary-'+'b'.repeat(32)}]);
-  assert.equal(replaced.detail, undefined);
-  const [, missing] = linkHermesTurns(new Map(), [{...start, detail:undefined}, {...done}]);
-  assert.equal(missing.detail, undefined);
-  const [, , blocked] = linkHermesTurns(new Map(), [{...start}, {t:'t2', at:1500, kind:'help', from_status:['working',1000]},
-    {...done, from_status:['blocked',1500]}]);
-  assert.equal(blocked.detail, undefined);
-  const [,, next] = linkHermesTurns(new Map(), [{...start}, {...done}, {...start, at:3000}]);
-  assert.equal(next.kind, 'start');
+test('Only this space never exposes conversation previews from another space or an unscoped session', () => {
+  const { visibleLogEvents, FILTERS } = load(class {});
+  const filter = FILTERS[0];
+  const current = {scope:'conversation',source:'hermes',kind:'done',space:'Home',prompt:'current'};
+  const other = {scope:'conversation',source:'hermes',kind:'done',space:'Work',prompt:'other'};
+  const unknown = {scope:'conversation',source:'hermes',kind:'done',prompt:'external'};
+  const terminal = {source:'hermes',kind:'help',space:'Work'};
+  assert.deepEqual(visibleLogEvents([current,other,unknown,terminal],filter,true,'Home'), [current]);
+  assert.deepEqual(visibleLogEvents([current,other,unknown,terminal],filter,false,'Home'), [current,other,unknown,terminal]);
+});
+
+test('a followed quest presents its prompt, final reply and duration without inventing a start event', () => {
+  const visible = [];
+  const node = () => new Proxy({}, { get: (_, key, el) => (...args) => {
+    if (key === 'when' && args[0]) args[1](el);
+    if (key === 'child' && typeof args[0] === 'string') visible.push(args[0]);
+    return el;
+  } });
+  const { UsagiChronicle, followedPrompt, eventText } = load(class {}, null, null, null, null, null, null, node, node, node, () => null);
+  const entry = {scope: 'conversation', source: 'hermes', kind: 'done', prompt: 'Question', reply: 'Answer', duration_ms: 2400, conversation: 'aabbcc123456', at: 1};
+  assert.equal(followedPrompt(entry, false), 'Prompt: Question');
+  assert.match(eventText(entry, false), /^Answer · /);
+  assert.equal(followedPrompt({...entry, scope: 'terminal'}, false), '');
+  new UsagiChronicle().row({}, entry, 0, false);
+  assert.ok(visible.includes('Prompt: Question'));
+  assert.ok(visible.some(text => text.startsWith('Answer · ')));
 });

@@ -64,6 +64,19 @@ function find(node, id) {
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 const SETTINGS_FILE = () => joinAppPath(appHome(), "settings.json");
 const TAP_PATH = () => formatTapPath(appHome(), Boolean(settings()?.wsl));
+async function questLogCommand(action) {
+  const wsl = Boolean(settings()?.wsl);
+  const name = "mods/usagi-chronicle/hermes_follow.py";
+  const result = await exec(!wsl && platform() === "windows" ? "python" : "python3",
+    ["-X", "utf8", wsl ? `./${name}` : joinAppPath(appHome(), name), action],
+    wsl ? { cwd: appHome(), timeout: 4000 } : { timeout: 4000 });
+  if (result.code !== 0) throw new Error("Hermes quest log helper failed");
+  const state = JSON.parse(result.stdout);
+  if (typeof state.enabled !== "boolean" || typeof state.available !== "boolean"
+      || !(state.cutoff === null || Number.isFinite(state.cutoff))
+      || !(state.disabledAt === null || Number.isFinite(state.disabledAt))) throw new Error("Invalid Hermes quest log state");
+  return state;
+}
 const runUpdater = async (mode, timeout) => {
   const candidates = updaterExecCandidates(appHome(), mode, THEME_VERSION, timeout, Boolean(settings()?.wsl), platform());
   let lastRes = null;
@@ -116,6 +129,7 @@ const PAGE_DEFS = [
 
 export default class UsagiSettings extends View {
   init(_props, cx) {
+    if (!checking()) this.updateQuestLog(cx, "list");
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.prefs = loadLocalPrefs();
@@ -416,15 +430,36 @@ export default class UsagiSettings extends View {
       .child(div().text_size(12).text_color(t.dim).child(desc));
   }
 
-  toggleRow(t, key, title, desc, dimmed = false, iconSpec = null) {
+  updateQuestLog(cx, action) {
+    if (this.questLogBusy) return;
+    this.questLogBusy = true;
+    return cx.spawn(async (cx) => {
+      try {
+        this.questLog = await questLogCommand(action);
+        setShared("usagi.questLogEnabled", this.questLog.enabled);
+        setShared("usagi.questLogCutoff", this.questLog.cutoff);
+        setShared("usagi.questLogDisabledAt", this.questLog.disabledAt);
+        setShared("usagi.logRevision", Date.now());
+        this.questLogError = false;
+      } catch {
+        this.questLogError = true;
+      } finally {
+        this.questLogBusy = false;
+        if (this.alive) cx.notify();
+      }
+    });
+  }
+
+  toggleRow(t, key, title, desc, dimmed = false, iconSpec = null, override = null) {
     const s = this.s();
-    const on = Boolean(this.prefs[key]);
+    const on = override?.on ?? Boolean(this.prefs[key]);
     return h_flex().id(`us-opt-${key}`).w_full().min_w(0).px(10).py(8).gap(10).items_center()
       .border(1).border_color(on ? alpha(t.accent, "66") : alpha(t.border, "55"))
       .bg(on ? alpha(t.accent, "12") : alpha(t.background, "55"))
       .when(dimmed, (el) => el.opacity(0.5))
-      .cursor_pointer().hover((st) => st.bg(alpha(t.accent, "20")).border_color(t.accent))
-      .on_click((_e, cx) => this.toggle(key, cx))
+      .when(Boolean(override?.tooltip), (el) => el.tooltip(override.tooltip))
+      .when(!override?.disabled, (el) => el.cursor_pointer().hover((st) => st.bg(alpha(t.accent, "20")).border_color(t.accent))
+        .on_click((_e, cx) => override ? override.click(cx) : this.toggle(key, cx)))
       .when(Boolean(iconSpec), (el) => el.child(
         iconSpec.svg
           ? svg(iconSpec.svg).size(14).flex_none().text_color(iconSpec.color ?? t.accent)
@@ -625,7 +660,13 @@ export default class UsagiSettings extends View {
       .child(this.toggleRow(t, "hookEffects", hk.masterTitle, hk.masterDesc))
       .child(this.toggleRow(t, "hookStageCutin", hk.cutinTitle, hk.cutinDesc, dim))
       .child(this.toggleRow(t, "hookPaneFlash", hk.paneTitle, hk.paneDesc, dim))
-      .child(this.toggleRow(t, "hermesLogPreviews", hk.hermesPreviewsTitle, hk.hermesPreviewsDesc))
+      .child(this.toggleRow(t, "hermesQuestLog", hk.hermesPreviewsTitle,
+        this.questLogError ? hk.hermesQuestError : hk.hermesPreviewsDesc, false, null, {
+          on: this.questLog?.enabled === true,
+          disabled: Boolean(this.questLogBusy || (this.questLog && !this.questLog.available && !this.questLog.enabled)),
+          tooltip: this.questLog && !this.questLog.available ? hk.hermesQuestUnavailable : hk.hermesPreviewsDesc,
+          click: (cx) => this.updateQuestLog(cx, this.questLog ? (this.questLog.enabled ? "disable" : "enable") : "list"),
+        }))
       .child(v_flex().w_full().pt(2).gap(5)
         .child(div().text_size(11).font_semibold().text_color(t.accent).child(hk.legendTitle))
         .child(legend("usagi", hk.firingBadge, "#ffd35a", hk.firingTitle, hk.firingDesc))

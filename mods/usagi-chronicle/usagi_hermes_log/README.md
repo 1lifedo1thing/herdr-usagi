@@ -1,34 +1,11 @@
-# Hermes Adventure Log observer
+# Hermes Adventure Log
 
-1. Copy this folder into the active Hermes profile's `plugins/` directory as `usagi-hermes-log`.
-2. In that profile, run `hermes plugins enable usagi-hermes-log`. The observer needs in-process plugin mode.
-3. Add `USAGI_HERMES_LOG` to `terminal.client_env_passthrough` without removing existing entries. If the list is empty: `hermes config set terminal.client_env_passthrough '["USAGI_HERMES_LOG"]'`.
+Copy this folder into the active local Hermes profile's `plugins/` directory as `usagi-hermes-log`, then run `hermes plugins enable usagi-hermes-log`.
 
-Start a new local Hermes session from Usagi's `+` menu. The observer does not read transcripts or backfill older activity. Unbound sessions, including older sessions resumed without a binding and remote sessions, show status only.
+Turn on **Enable Hermes Quest Log** in **Usagi Settings → Hooks**. Every completed turn from a newly created local Hermes conversation in that profile appears in the regular Adventure Log with a short prompt and final-reply preview. This works whether Hermes is launched from a Herdr tab or directly from a shell. New conversations are captured automatically; no per-conversation setup is needed.
 
-Short prompt and reply excerpts stay in the local journal. Hermes redacts recognized credentials but other private text can remain. Turn off previews for future launches from the menu or the opt-in function below in Usagi Settings → Hooks. This does not erase past entries or change already-running sessions.
+The setting is off by default. It captures only conversations created while enabled; turning it off stops new capture, and turning it back on does not adopt conversations already in progress. Existing sessions, branches, and sessions from remote or messaging surfaces are not included. The Adventure Log shows one session-owned quest per successful turn and omits duplicate status-only terminal start/completion rows from each logging period. Terminal help and errors remain visible. Turning the setting off does not delete saved journal entries.
 
-## Optional: start Hermes from a shell
+Previews are stored locally and may contain private text even with recognized credentials redacted. The observer queues up to 2,048 completed turns while Chronicle is unavailable, then imports them into the local journal. Use the same Hermes profile for the observer and Usagi. If the installed plugin is older, replace its folder with this version and reload the Hermes gateway.
 
-Herdr Core reports Hermes activity but does not expose the conversation identity for a plain launch through its terminal API. The shell function is a workaround for that: it uses the same launcher as the `+` menu to bind a new session to its local tab. It does not change either program or edit your shell profile.
-
-With the observer set up, source the file from the installed `mods/usagi-chronicle` folder in a Herdr tab. If your app directory isn't the default below, use its path in the source command and set `HERDR_APP_HOME` to that same app directory in your shell (`export HERDR_APP_HOME=/path` in Bash/Zsh, `set -gx HERDR_APP_HOME /path` in Fish, or `$env:HERDR_APP_HOME = 'C:\path'` in PowerShell). The function reads previews from that directory's `settings.json`.
-
-```bash
-# Bash or Zsh (macOS/Linux)
-. "$HOME/.config/herdr-app/mods/usagi-chronicle/hermes-shell.sh"
-```
-
-```fish
-# Fish (macOS/Linux)
-source "$HOME/.config/herdr-app/mods/usagi-chronicle/hermes-shell.fish"
-```
-
-```powershell
-# PowerShell (Windows/macOS/Linux)
-. "$HOME/.config/herdr-app/mods/usagi-chronicle/hermes-shell.ps1"
-```
-
-Then type `hermes` with no arguments. `hermes -c`, `hermes --resume …`, and any other arguments still go to the regular command; the function does not add rich logging to resumed sessions. Outside Herdr the regular command is used. Bash, Zsh and Fish users can bypass it with `command hermes`; in PowerShell, invoke the installed Hermes executable or shim by its full path. Close the shell to undo the change, or add the source line to your shell profile to keep it. If you already define `hermes` in your profile, use the one-off command below instead of replacing your definition.
-
-For a one-off launch without the function, run `python3 /path/to/hermes_log_launch.py` (`python` on native Windows) in a local Herdr tab. That records outcomes without excerpts unless you pass `--previews`. Python 3.9 or later is required.
+Conversation-owned quests do not currently show a character name. The observer identifies the Hermes session but has no reliable mapping to a Herdr terminal or tab, so it cannot safely use that terminal's assigned character.
