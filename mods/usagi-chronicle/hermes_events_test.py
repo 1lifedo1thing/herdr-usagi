@@ -118,23 +118,12 @@ class StatusEventsTest(unittest.TestCase):
         self.assertIsNone(src.feed({"method": "event", "params": {"type": "restarted", "terminal": "t2"}}))
         self.assertEqual(src.feed(status("working", 200))["kind"], "start")
 
-    def test_completion_carries_only_the_binding_seen_on_the_wire(self):
+    def test_legacy_labels_cannot_attach_a_preview_binding(self):
         src = StatusEvents()
         token = "previews-" + "a" * 32
-        def labels(values, addr="t2"):
-            return {"method": "event", "params": {"type": "labels", "terminal": addr,
-                    "data": {"labels": values}}}
         src.feed({"terminals": [{"address": "t2", "state": "live", "labels": {"usagi.hermes-log": token}}]})
-        self.assertEqual((src.feed(status("working", 100)) or {}).get("detail"), token)
-        src.feed(labels({"usagi.hermes-log": token}, "t3"))
-        self.assertNotIn("detail", src.feed(status("working", 101, "t3")) or {})
-        src.feed(labels({}, "t3"))
-        done = src.feed(status("done", 102)) or {}
-        src.feed(labels({}))
-        src.feed(labels({"usagi.hermes-log": token}, "remote/t2"))
-        self.assertEqual(done.get("detail"), token)
-        self.assertNotIn("detail", src.feed(status("working", 103)) or {})
-        self.assertNotIn("detail", src.feed(status("working", 104, "remote/t2")) or {})
+        self.assertNotIn("detail", src.feed(status("working", 100)) or {})
+        self.assertNotIn("detail", src.feed(status("done", 102)) or {})
 
     def test_snapshot_watermark_rejects_replayed_reports(self):
         src = StatusEvents()

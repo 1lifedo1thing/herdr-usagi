@@ -150,7 +150,7 @@ herdr-app do layout.switch --name usagi-pixel
 
 ### Hermes 冒险日志
 
-配置 [Hermes 观察插件](mods/usagi-chronicle/usagi_hermes_log/README.md) 后，从乌萨奇 `+` 菜单启动的新本地 Hermes 会话会记录工具结果及简短的提问和回复。也可按指南手动启用 Shell 函数，从 Herdr 标签页启动。预览仅保存在本地，但可能含有私密文本。可在 **乌萨奇设置 → Hook 视觉特效** 中关闭新会话的预览，不影响已有记录。
+安装 [Hermes 观察插件](mods/usagi-chronicle/usagi_hermes_log/README.md) 后，在 **乌萨奇设置 → Hook 视觉特效** 中启用 **启用 Hermes 任务日志**。新建的本地 Hermes 会话完成后，会在 **冒险日志** 中显示简短提问和回复预览。预览保存在本地，但可能包含私密文本。已有会话不纳入记录。会话级日志目前不会显示角色名，因为 Hermes 会话无法可靠关联到 Herdr 终端分配的角色。
 
 ## 致谢与声明
 

@@ -90,27 +90,23 @@ const span = (ms, zh = false) => {
 };
 const parseLines = (text) => String(text ?? "").split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 
-function withHermesStartPreviews(events) {
-  const starts = new Map(), prompts = new Map();
-  const key = (t, at) => `${t}:${at}`;
-  for (const e of events) {
-    if (e.source !== "hermes" || typeof e.t !== "string" || !Number.isSafeInteger(e.at)) continue;
-    if (e.kind === "start") {
-      const id = key(e.t, e.at);
-      starts.set(id, starts.has(id) ? null : e);
-    } else if ((e.kind === "done" || e.kind === "fail") && Number.isSafeInteger(e.duration_ms)
-        && e.duration_ms >= 0 && e.duration_ms < e.at) {
-      const id = key(e.t, e.at - e.duration_ms);
-      prompts.set(id, prompts.has(id) ? null : e.prompt);
-    }
-  }
-  // The hook publishes on settlement. Fill the already-visible start row in
-  // memory using the same terminal and observed start, without rewriting history.
-  return events.map((e) => {
-    const id = key(e.t, e.at);
-    const prompt = prompts.get(id);
-    return starts.get(id) === e && typeof prompt === "string" && prompt ? { ...e, prompt } : e;
-  });
+function terminalHermesDuplicate(event, cutoff, disabledAt) {
+  if (!Number.isFinite(cutoff) || !Number.isFinite(event.at) || event.at < cutoff
+      || (Number.isFinite(disabledAt) && event.at >= disabledAt)
+      || event.source !== "hermes" || event.scope === "conversation"
+      || (event.kind !== "start" && event.kind !== "done")) return false;
+  // Preserve legacy rows that carry outcomes or excerpts. Hide only the
+  // status-only rows that would duplicate the session-owned quest.
+  return !event.prompt && !event.reply && !(event.outcomes && Object.keys(event.outcomes).length);
+}
+
+function readLogEvents(text, cutoff = null, disabledAt = null) {
+  return parseLines(text).filter((event) => !terminalHermesDuplicate(event, cutoff, disabledAt))
+    .sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0)).slice(0, SHOWN);
+}
+
+function visibleLogEvents(events, filter, onlySpace, shown) {
+  return events.filter((event) => filter.has(event) && (!onlySpace || !shown || event.space === shown));
 }
 
 const isAgentLike = (a) => /claude|codex/i.test(`${a.app ?? ""} ${a.program?.key ?? ""}`);
@@ -128,16 +124,14 @@ function linkHermesTurns(turns, rows) {
     // A seeded reader cannot tell whether a working snapshot is a start or a resume.
     const linked = last && from?.[0] === last.state && from?.[1] === last.at;
     const started = kind === "start" ? at : linked ? last.started : null;
-    const binding = kind === "start" || (linked && detail === last.binding) ? detail : undefined;
     turns.delete(t);
     turns.set(t, { at, seq, state: kind === "help" ? "blocked" : kind === "start" ? "working" : state,
-      started: active ? started : null, binding: active ? binding : undefined });
+      started: active ? started : null });
     if (turns.size > 4096) turns.delete(turns.keys().next().value);
     if (kind === "active" || kind === "reset") continue;
     const entry = { t, at, kind, seq, from_status: from, state, ...rest };
     if ((kind === "done" || kind === "fail") && started != null) {
       entry.duration_ms = at - started;
-      if (binding) entry.detail = binding;
     }
     visible.push(entry);
   }
@@ -169,6 +163,11 @@ function localizeEventText(text, zh) {
   const inn = s.match(/^Rested at the inn: the conversation was summarized \((.*)\)$/);
   if (inn) return `在营地休整：上下文已自动压缩（${inn[1]}）`;
   return s;
+}
+
+function followedPrompt(event, zh) {
+  return event.scope === "conversation" && typeof event.prompt === "string" && event.prompt
+    ? `${zh ? "提问：" : "Prompt: "}${event.prompt}` : "";
 }
 
 function eventText(event, zh) {
@@ -368,7 +367,18 @@ export default class UsagiChronicle extends View {
   }
 
   take(d) {
-    if (d.events?.length) setShared("usagi.logRevision", Date.now());
+    const questLogEnabled = d.questLogEnabled === true;
+    const questLogCutoff = Number.isFinite(d.questLogCutoff) ? d.questLogCutoff : null;
+    const questLogDisabledAt = Number.isFinite(d.questLogDisabledAt) ? d.questLogDisabledAt : null;
+    const questLogChanged = shared("usagi.questLogEnabled") !== questLogEnabled
+      || shared("usagi.questLogCutoff") !== questLogCutoff
+      || shared("usagi.questLogDisabledAt") !== questLogDisabledAt;
+    if (questLogChanged) {
+      setShared("usagi.questLogEnabled", questLogEnabled);
+      setShared("usagi.questLogCutoff", questLogCutoff);
+      setShared("usagi.questLogDisabledAt", questLogDisabledAt);
+    }
+    if (d.events?.length || d.followChanged || questLogChanged) setShared("usagi.logRevision", Date.now());
     const terminals = {};
     for (const [t, s] of Object.entries(d.terminals ?? {})) {
       terminals[t] = s.context ? { ...s, context: { ...s.context, used: Math.round(s.context.used / 1000) * 1000 } } : s;
@@ -392,8 +402,7 @@ export default class UsagiChronicle extends View {
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOURNAL()).catch(() => "");
       if (!this.alive) return;
-      const lines = String(text ?? "").split(/\r?\n/);
-      this.events = withHermesStartPreviews(parseLines(lines.slice(-SHOWN - 1).join("\n"))).reverse();
+      this.events = readLogEvents(text, shared("usagi.questLogCutoff"), shared("usagi.questLogDisabledAt"));
       cx.notify();
     });
   }
@@ -422,12 +431,15 @@ export default class UsagiChronicle extends View {
     const ch = resolveChar(e.ch);
     const chDisp = ch ? charName(ch, lang) : (e.ch ?? "—");
     const live = e.t && (agents().some((a) => a.address === e.t) || panes().some((q) => q.terminal === e.t));
-    const where = [e.space, e.tab].filter(Boolean).join(" · ") || (e.source === "hermes" ? e.t : "");
+    const followed = e.scope === "conversation";
+    const where = followed ? `${zh ? "会话" : "Conversation"} #${String(e.conversation ?? "").slice(0, 6)}`
+      : [e.space, e.tab].filter(Boolean).join(" · ") || (e.source === "hermes" ? e.t : "");
     const textDisp = eventText(e, zh);
-    const actionTip = live
+    const prompt = followedPrompt(e, zh);
+    const actionTip = followed ? "" : live
       ? (e.kind === "loot" ? (zh ? "点击：打开文件" : "Click: open the file") : (zh ? "点击：跳转到该伙伴窗口" : "Click: go to this member"))
       : e.kind === "loot" ? (zh ? "点击：打开文件" : "Click: open the file") : (zh ? "该终端窗口已关闭" : "Its terminal is closed");
-    return h_flex().id(`ev-${i}`).w_full().flex_none().h(26).px(8).gap(7).items_center()
+    return h_flex().id(`ev-${i}`).w_full().flex_none().h(prompt ? 42 : 26).px(8).gap(7).items_center()
       .when(withDay, (el) => el.border_t(1).border_color(alpha(t.border, "30")))
       .hover((s) => s.bg(t.hover))
       .when(Boolean(live || (e.kind === "loot" && e.path)), (el) => el.cursor_pointer().on_click(() => this.go(e)))
@@ -438,7 +450,10 @@ export default class UsagiChronicle extends View {
       .child(ch ? image(facePath(ch)).size(18).flex_none() : div().size(18).flex_none())
       .child(div().flex_none().w(68).truncate().font_family(uiFont("Galmuri9", chDisp)).text_size(10).line_height(1.15).text_color(ch?.color ?? t.muted).child(chDisp))
       .child(div().flex_none().px(3).border(1).border_color(c).font_family(uiFont("Galmuri9", label)).text_size(10).line_height(1.15).text_color(c).child(label))
-      .child(div().flex_1().min_w(0).truncate().font_family(uiFont("Galmuri11", textDisp)).text_size(12).line_height(1.15).text_color(t.foreground).child(textDisp))
+      .child(v_flex().flex_1().min_w(0)
+        .when(Boolean(prompt), (el) => el.child(div().truncate().font_family(uiFont("Galmuri9", prompt))
+          .text_size(10).line_height(1.15).text_color(t.dim).child(prompt)))
+        .child(div().truncate().font_family(uiFont("Galmuri11", textDisp)).text_size(12).line_height(1.15).text_color(t.foreground).child(textDisp)))
       .child(div().flex_none().max_w(150).truncate().font_family(uiFont("Galmuri9", where)).text_size(10).line_height(1.15).text_color(t.dim).child(where));
   }
 
@@ -564,7 +579,7 @@ export default class UsagiChronicle extends View {
     const shown = spaces().find((s) => s.active)?.name ?? null;
     const f = FILTERS.find((x) => x.id === this.filter) ?? FILTERS[0];
     const all = this.events ?? [];
-    const ev = all.filter((e) => f.has(e) && (!this.here || !shown || e.space === shown));
+    const ev = visibleLogEvents(all, f, this.here, shown);
     const hereLabel = shown ? (zh ? `仅看 ${shown}` : `Only ${shown}`) : (zh ? "仅看当前空间" : "Only this space");
     const emptyText = all.length
       ? (zh ? "此分类下暂无记录。" : "Nothing of this kind yet.")
@@ -575,7 +590,7 @@ export default class UsagiChronicle extends View {
       .children(FILTERS.map((x) => this.chip(t, `f-${x.id}`, zh ? x.labelZh : x.label, this.filter === x.id, () => { this.filter = x.id; })))
       .child(div().flex_1())
       .child(this.chip(t, "f-here", hereLabel, this.here, () => { this.here = !this.here; }))
-      .child(this.chip(t, "f-reload", zh ? "刷新" : "Reload", false, (cx) => { this.events = []; this.loadLog(cx); }));
+      .child(this.chip(t, "f-reload", zh ? "刷新" : "Reload", false, (cx) => { this.events = null; this.loadLog(cx); }));
     const body = v_flex().flex_1().min_h(0).child(bar)
       .child(v_flex().id("log-list").flex_1().min_h(0).overflow_y_scrollbar().pb(6)
         .children(ev.length ? this.list(t, ev, zh)

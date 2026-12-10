@@ -45,6 +45,23 @@ check("other", c.what_of("git push"), "command")
 check("reading a test file is a look", c.what_of("Get-Content -LiteralPath 'tests/creator-data.test.mjs' -Encoding UTF8"), "look")
 check("running a test file", c.what_of("python -X utf8 chronicle_test.py"), "test")
 
+# Merged Adventure Log: avoid duplicate terminal status rows only while the
+# session-owned quest log is active; retain rich history and blocked rows.
+terminal_start = {"source": "hermes", "kind": "start", "at": 99_999}
+terminal_start_after = {"source": "hermes", "kind": "start", "at": 100_000}
+terminal_done = {"source": "hermes", "kind": "done", "at": 100_001}
+terminal_after_disable = {"source": "hermes", "kind": "done", "at": 102_000}
+rich_done = {"source": "hermes", "kind": "done", "at": 100_002, "reply": "saved", "outcomes": {"edits": 1}}
+conversation_done = {"source": "hermes", "scope": "conversation", "kind": "done"}
+help_row = {"source": "hermes", "kind": "help"}
+check("pre-switch terminal row remains visible", c.terminal_hermes_duplicate(terminal_start, 100_000), False)
+check("post-switch terminal start is deduped", c.terminal_hermes_duplicate(terminal_start_after, 100_000), True)
+check("post-switch terminal completion is deduped even after turning off", c.terminal_hermes_duplicate(terminal_done, 100_000), True)
+check("post-disable terminal completion returns to the normal feed", c.terminal_hermes_duplicate(terminal_after_disable, 100_000, 102_000), False)
+check("legacy rich completion remains visible", c.terminal_hermes_duplicate(rich_done, 100_000), False)
+check("session quest is never treated as terminal duplicate", c.terminal_hermes_duplicate(conversation_done, 100_000), False)
+check("help row remains visible", c.terminal_hermes_duplicate(help_row, 100_000), False)
+
 # paths named in text (Windows and POSIX)
 paths = c.find_paths('saved to C:\\\\Users\\\\x\\\\out\\\\a.png and [b](C:/Users/x/b.mp4) and "rel/c.pdf"', "C:\\Users\\x")
 check("win paths", paths, ["C:\\Users\\x\\out\\a.png", "C:\\Users\\x\\b.mp4", "C:\\Users\\x\\rel\\c.pdf"])

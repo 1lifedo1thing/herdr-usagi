@@ -10,8 +10,6 @@ from collections import OrderedDict, deque
 from pathlib import Path
 from threading import Timer
 
-from usagi_hermes_log.wire import LABEL, TERMINAL, valid_token
-
 ADDRESS = re.compile(r"(?:[A-Za-z0-9_.-]{1,80}/)?[A-Za-z0-9_-]{1,32}\Z")
 STATES = {"idle", "working", "blocked", "done", "error"}
 BLOCK_REASONS = ("permission", "question", "auth")
@@ -26,23 +24,8 @@ TEXT = {
 class StatusEvents:
     def __init__(self):
         self.states = OrderedDict()
-        self.bindings = OrderedDict()
         self.awaiting_snapshot = False
         self.watermark = None
-
-    def _labels(self, address, labels):
-        if not isinstance(address, str) or not TERMINAL.fullmatch(address):
-            return
-        self.bindings.pop(address, None)
-        token = labels.get(LABEL) if isinstance(labels, dict) else None
-        if valid_token(token):
-            self.bindings[address] = token
-            if len(self.bindings) > 4096:
-                self.bindings.popitem(last=False)
-
-    def _detail(self, address):
-        token = self.bindings.get(address)
-        return {"detail": token} if token and not any(t != address and v == token for t, v in self.bindings.items()) else {}
 
     def _remember(self, address, state, at, reason):
         self.states[address] = (state, at, reason)
@@ -73,7 +56,7 @@ class StatusEvents:
         if seed or (old == state and last_at == at and old_reason == reason):
             return None
         if state == "working" and not active:
-            return {"t": address, "at": at, "kind": "start", **self._detail(address)}
+            return {"t": address, "at": at, "kind": "start"}
         if state == "blocked" and (old != state or reason != old_reason):
             row = {"t": address, "at": at, "kind": "help"}
             if reason is not None:
@@ -87,7 +70,6 @@ class StatusEvents:
             return None
         if active and last_at:
             row["from_status"] = [old, last_at]
-        row.update(self._detail(address))
         return row
 
     def feed(self, message):
@@ -95,17 +77,14 @@ class StatusEvents:
             return None
         if isinstance(message.get("terminals"), list):
             self.states.clear()
-            self.bindings.clear()
             self.awaiting_snapshot = False
             self.watermark = message.get("seq")
             for entry in message["terminals"]:
                 if isinstance(entry, dict) and entry.get("state") == "live":
-                    self._labels(entry.get("address"), entry.get("labels"))
                     self._status(entry.get("address"), entry, seed=True)
             return None
         if message.get("method") == "missed":
             self.states.clear()
-            self.bindings.clear()
             self.awaiting_snapshot = True
             return None
         params = message.get("params")
@@ -122,9 +101,6 @@ class StatusEvents:
                     return {**row, "seq": seq or 0}
         if event in ("created", "restarted", "lost", "finished", "removed") and isinstance(address, str):
             self.states.pop(address, None)
-            self.bindings.pop(address, None)
-        if event == "labels" and isinstance(params.get("data"), dict):
-            self._labels(address, params["data"].get("labels"))
         return None
 
 

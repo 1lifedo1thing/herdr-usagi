@@ -34,7 +34,7 @@ from datetime import datetime
 from pathlib import Path
 
 from hermes_events import ADDRESS, BLOCK_REASONS, TEXT as HERMES_TEXT
-from usagi_hermes_log.wire import clean_preview, FIELDS, MAX_AGE, MAX_BYTES, MAX_RECORDS, RECORD, spool, valid_token
+from usagi_hermes_log.follow import auto_cutoff, auto_disabled_at, auto_state, deliver, history_profile
 
 if os.name == "nt":
     from ctypes import wintypes
@@ -639,72 +639,46 @@ def summary(t, entry, facts):
     }
 
 
-def append_journal(events):
-    if not events:
-        return
+def append_journal(events, *, durable=False):
+    if not events and not durable:
+        return True
     try:
-        with open(JOURNAL, "a", encoding="utf-8") as fh:
+        with open(JOURNAL, "ab+") as fh:
+            # Isolate a torn final line, even when only terminal rows are due.
+            if fh.seek(0, os.SEEK_END):
+                fh.seek(-1, os.SEEK_END)
+                if fh.read(1) != b"\n":
+                    fh.write(b"\n")
             for e in events:
-                fh.write(json.dumps(e, ensure_ascii=False) + "\n")
+                fh.write((json.dumps(e, ensure_ascii=False) + "\n").encode("utf-8"))
+            if durable:
+                fh.flush()
+                os.fsync(fh.fileno())
         if os.path.getsize(JOURNAL) > 3 << 20:
             with open(JOURNAL, encoding="utf-8", errors="replace") as fh:
                 lines = fh.readlines()
             write_atomic(JOURNAL, "".join(lines[-JOURNAL_KEEP:]))
+        return True
     except OSError:
-        pass
+        return False
 
 
-def hermes_detail(token, address, started, ended, ok):
-    if not isinstance(token, str) or not valid_token(token):
-        return {}
-    # The launch token binds this spool to one local terminal. Require a unique
-    # completed hook turn inside the observed Herdr turn, or keep the base row.
-    folder = spool(Path(OWN), token)
-    matches = []
+def append_follow_events(events):
+    # A process can exit after appending but before SQLite acknowledges its
+    # batch. Check the entire retained journal, not just its display window.
+    pending = {e["id"]: e for e in events}
     try:
-        if folder.is_symlink():
-            return {}
-        files = [p for p in folder.iterdir() if RECORD.fullmatch(p.name)]
-        # Allow a short concurrent publish/prune overlap; a truncated scan
-        # could hide an ambiguous match.
-        if len(files) > MAX_RECORDS * 2:
-            return {}
-        for path in files:
-            try:
-                if path.is_symlink() or not path.is_file():
+        with open(JOURNAL, "rb") as fh:
+            for line in fh:
+                try:
+                    entry = json.loads(line)
+                except (ValueError, RecursionError):
                     continue
-                with path.open("rb") as fh:
-                    raw = fh.read(MAX_BYTES + 1)
-            except OSError:
-                continue
-            if len(raw) > MAX_BYTES:
-                continue
-            try:
-                obj = json.loads(raw)
-            except (ValueError, RecursionError):
-                continue
-            if not isinstance(obj, dict):
-                continue
-            begin, end = obj.get("begin"), obj.get("end")
-            if (type(begin) is int and type(end) is int and started <= begin <= end <= ended
-                    and obj.get("terminal") == address and obj.get("ok") is ok and NOW - end <= MAX_AGE * 1000):
-                matches.append(obj)
-    except OSError:
-        return {}
-    if len(matches) != 1:
-        return {}
-    obj = matches[0]
-    values = obj.get("outcomes")
-    detail = {}
-    if isinstance(values, dict):
-        counts = {k: values[k] for k in FIELDS if type(values.get(k)) is int and 0 < values[k] <= 9_999_999}
-        if counts:
-            detail["outcomes"] = counts
-    if token.startswith("previews-"):
-        for key, limit in (("prompt", 90), ("reply", 110)) if ok else (("prompt", 90),):
-            if preview := clean_preview(obj.get(key), limit):
-                detail[key] = preview
-    return detail
+                if isinstance(entry, dict) and entry.get("scope") == "conversation" and isinstance(entry.get("id"), str):
+                    pending.pop(entry["id"], None)
+    except FileNotFoundError:
+        pass
+    return append_journal(list(pending.values()), durable=True)
 
 
 def hermes_journal(rows, terms):
@@ -747,10 +721,19 @@ def hermes_journal(rows, terms):
             event["reason"] = reason
         if kind in ("done", "fail") and type(duration) is int and 0 <= duration < at:
             event["duration_ms"] = duration
-            if "/" not in addr:
-                event.update(hermes_detail(row.get("detail"), addr, at - duration, at, kind == "done"))
         out.append(event)
     return out
+
+
+def terminal_hermes_duplicate(event, cutoff_ms, disabled_at_ms=None):
+    """Keep Core status-only rows inside the global-logging interval from duplicating quests."""
+    at = event.get("at")
+    if (not isinstance(cutoff_ms, (float, int)) or type(at) is not int or at < cutoff_ms
+            or (isinstance(disabled_at_ms, (float, int)) and at >= disabled_at_ms)
+            or event.get("source") != "hermes" or event.get("scope") == "conversation"
+            or event.get("kind") not in ("start", "done")):
+        return False
+    return not event.get("prompt") and not event.get("reply") and not event.get("outcomes")
 
 
 def main():
@@ -759,6 +742,10 @@ def main():
     except ValueError:
         given = {}
     terms = given.get("terms") or {}
+    profile = history_profile()
+    quest_log_enabled = auto_state(profile)
+    quest_log_cutoff = auto_cutoff(profile)
+    quest_log_disabled_at = auto_disabled_at(profile)
     state = read_json(STATE, {})
     if state.get("version") != 1:
         state = {"version": 1}
@@ -797,6 +784,7 @@ def main():
 
     events.sort(key=lambda e: e["at"])
     append_journal(events)
+    follow_changed = deliver(history_profile(), append_follow_events)
     # Conversation excerpts belong only in the requested log, not in the
     # away report, collector stdout, or a second persistent copy in state.
     events = [{k: v for k, v in e.items() if k not in ("prompt", "reply")}
@@ -812,7 +800,10 @@ def main():
             state["away"] = NOW - idle
         elif idle < BACK_MS and state.get("away"):
             since = state.pop("away")
-            got = [e for e in recent if e["at"] >= since and e["kind"] != "start"]
+            got = [e for e in recent if e["at"] >= since and e["kind"] != "start"
+                   and not terminal_hermes_duplicate(e,
+                       quest_log_cutoff * 1000 if quest_log_cutoff is not None else None,
+                       quest_log_disabled_at * 1000 if quest_log_disabled_at is not None else None)]
             if got:
                 report = {"since": since, "until": NOW, "events": got[-80:]}
 
@@ -822,7 +813,10 @@ def main():
         write_atomic(STATE, json.dumps(state, ensure_ascii=False))
     except OSError:
         pass
-    sys.stdout.write(json.dumps({"at": NOW, "idle": idle, "terminals": out_terms, "loot": loot, "events": events, "report": report},
+    sys.stdout.write(json.dumps({"at": NOW, "idle": idle, "terminals": out_terms, "loot": loot, "events": events, "report": report,
+                                 "followChanged": follow_changed, "questLogEnabled": quest_log_enabled,
+                                 "questLogCutoff": quest_log_cutoff * 1000 if quest_log_cutoff is not None else None,
+                                 "questLogDisabledAt": quest_log_disabled_at * 1000 if quest_log_disabled_at is not None else None},
                                 ensure_ascii=False))
 
 
