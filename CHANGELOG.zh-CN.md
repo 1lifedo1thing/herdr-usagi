@@ -10,6 +10,20 @@
 
 ---
 
+## [1.2.4] - 2026-12-10
+
+合入社区贡献者 `@marchcat` 的 **PR [#7](https://github.com/cainevoss/herdr-usagi/pull/7)**，以更干净的 profile 级一键开关 **Hermes 任务日志**（`usagi-hermes-log` `v0.4.1`）取代 `v1.2.3` 中的多 Shell 包装脚本与 `+` 菜单启动变通方案。
+
+### 新增（Added）
+
+- **Profile 级一键开启 Hermes 任务日志（`usagi-chronicle`、`usagi-settings`）**（[#7](https://github.com/cainevoss/herdr-usagi/pull/7)）：在「乌萨奇设置 → Hook 视觉特效」中新增默认关闭的 **启用 Hermes 任务日志** 开关（由 `hermes_follow.py` 与升级后的 `usagi-hermes-log` `v0.4.1` 观察插件驱动）。开启后，当前 Hermes 配置下新创建的本地对话（无论从 Herdr 标签页还是直接终端执行 `command hermes` 启动）均可自动在冒险日志中记录每轮完成的耗时与简短本地提问/回复预览，不回溯旧会话，并在启用时段内自动隐藏重复的纯状态启动/完成行，同时保留终端协助与报错提示。
+
+### 变更与移除（Changed / Removed）
+
+- **移除旧版 Shell 包装与启动器变通（`usagi-chronicle`、`usagi-new-menu`、`usagi-settings`）**（[#7](https://github.com/cainevoss/herdr-usagi/pull/7)）：清理 `hermes-shell.{sh,fish,ps1}`、`hermes_log_launch.py`、`+` 菜单启动器包装以及旧 `hermesLogPreviews` 偏好项，统一收口为单一 profile 开关（通过 `updater.py` 热更新时会自动清理 `mods/usagi-chronicle/` 内的已移除旧文件）。
+
+---
+
 ## [1.2.3] - 2026-12-08
 
 合入社区贡献者 `@marchcat` 的 **PR [#6](https://github.com/cainevoss/herdr-usagi/pull/6)**（Hermes 冒险日志增强、讨伐任务板审批原因、多 Shell 可选包装函数及 History 列表渲染修复），并正式发布包含 `v1.2.1`–`v1.2.3` 全部更新的 **GitHub Latest Release**。
@@ -118,6 +132,9 @@
 - **独立 `usagi-pixel` 主题布局与命名空间**：采用独立的 `usagi-*` 模块与 `usagi.*` 共享状态命名空间，可与内置布局及 `frieren-pixel` 并存随时切换、互不覆盖。
 - **76px 实时 3 波讨伐舞台与 `SQUAD` 小队卡片**：原生高清（`H=64`）`UsagiDot4` 像素角色字体与 `.ttf.layers.json` 彩色图层映射、15 类工具动作识别、专属必杀技、营地休闲、胜利彩蛋、`HP / MP / MEM` 状态条、`INN`（`/compact`）旅馆休整与 **乌萨奇冒险日志**（`Ctrl+Shift+J`），同时支持 macOS 与 Windows。
 
+[1.2.4]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.3...v1.2.4
+[1.2.3]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.2...v1.2.3
+[1.2.2]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/cainevoss/herdr-usagi/compare/4659d70...v1.2.0
 [1.1.0]: https://github.com/cainevoss/herdr-usagi/compare/d58281a...4659d70

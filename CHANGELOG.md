@@ -10,6 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.2.4] - 2026-12-10
+
+Integrates community **PR [#7](https://github.com/cainevoss/herdr-usagi/pull/7)** by `@marchcat`, replacing the per-shell wrapper and `+`-menu launcher workarounds from `v1.2.3` with a cleaner, profile-wide opt-in **Hermes Quest Log** (`usagi-hermes-log` `v0.4.1`).
+
+### Added
+
+- **Profile-Wide Opt-In Hermes Quest Log (`usagi-chronicle`, `usagi-settings`)** ([#7](https://github.com/cainevoss/herdr-usagi/pull/7)): Adds a single **Enable Hermes Quest Log** toggle (off by default) under **Usagi Settings → Hooks** backed by `hermes_follow.py` and the updated `usagi-hermes-log` `v0.4.1` observer (`follow.py`). Once enabled, newly created local Hermes conversations — including plain `command hermes` launches inside or outside Herdr — record completed turns with short local prompt and final-reply previews in the regular Adventure Log without backfilling existing sessions, and automatically deduplicate status-only terminal start/completion rows during each logging period while keeping terminal help/error events visible.
+
+### Changed / Removed
+
+- **Removed Legacy Shell Wrappers & Launch Workarounds (`usagi-chronicle`, `usagi-new-menu`, `usagi-settings`)** ([#7](https://github.com/cainevoss/herdr-usagi/pull/7)): Removed `hermes-shell.{sh,fish,ps1}`, `hermes_log_launch.py`, `+`-menu launch wrapping, and the legacy `hermesLogPreviews` preference key in favor of the unified profile-wide toggle (hot-updating via `updater.py` automatically prunes removed files inside `mods/usagi-chronicle/`).
+
+---
+
 ## [1.2.3] - 2026-12-08
 
 Integrates community **PR [#6](https://github.com/cainevoss/herdr-usagi/pull/6)** by `@marchcat` (*Hermes Adventure Log*, Quest Board approval context, opt-in shell launchers, and History rendering fix) and ships as the unified **Latest** GitHub Release covering all `v1.2.1`–`v1.2.3` updates.
@@ -118,6 +132,9 @@ Initial public release of **Herdr Usagi (`herdr-usagi`)**, adapted from [CHO-kr/
 - **Usagi Pixel Layout & Theme (`usagi-pixel`)**: Independent `usagi-*` mod namespace (`usagi-chrome`, `usagi-spaces`, `usagi-party`, `usagi-tabs`, `usagi-pane`, `usagi-new-menu`, `usagi-chronicle`, `usagi-help`) coexisting cleanly alongside built-in layouts and `frieren-pixel`.
 - **76px Live 3-Wave Tōbatsu Battle Stage & `SQUAD` Cards**: Native-HD (`H=64`) `UsagiDot4` pixel character sprites with paired `.ttf.layers.json` color layer maps, 15 classified tool animations, signature special moves, camp pastimes, victory scenes, `HP / MP / MEM` gauges, `INN` (`/compact`), and **Usagi Chronicle** (`Ctrl+Shift+J` adventure journal & away report) across macOS and Windows.
 
+[1.2.4]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.3...v1.2.4
+[1.2.3]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.2...v1.2.3
+[1.2.2]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/cainevoss/herdr-usagi/compare/4659d70...v1.2.0
 [1.1.0]: https://github.com/cainevoss/herdr-usagi/compare/d58281a...4659d70
