@@ -11,10 +11,11 @@ Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`, Apache
 - `layouts/usagi-pixel.json` & `layouts/usagi-pixel.png`
 - `themes/usagi-pixel.json`
 - `backgrounds/usagi-pixel-{starry-meadow,autumn-camp,pudding-hill,pajama-stage,magical-forest,festival-fireworks,starlight-onsen,sakura-parade,hachiware-cave,yoroi-bureau,furuhonya-stall,grand-banquet,siren-cove}.png`
-- **14 Usagi core mods** (independent `usagi-*` namespace — never conflicts with `pixel-*` / `frieren-pixel`):
+- **15 Usagi core mods** (independent `usagi-*` namespace — never conflicts with `pixel-*` / `frieren-pixel`):
   - `mods/usagi-chrome` (brand header, day counter, 13-scene hourly rotator + on-demand 0%–100% background blur engine `blur.py`, Galmuri fonts, pixel UI icons, 21 pixel agent logos including official `pi` & `opencode` pixel marks)
   - `mods/usagi-spaces` (compact `SPACES` panel with pixel-house header, landmark tiles, git status, and dynamic 1-space compact height)
   - `mods/usagi-party` (18 native-HD `UsagiDot4` canonical Chiikawa character fonts + `.layers.json`, portraits, 13 stage strips, 26 card backdrops, HP/MP/MEM bars, `INN`, outcome chips, unsent-draft tracking & rotating highlight, unviewed completed/question alerts with instant clear-on-view, screen-aware `HELP!` status that stays pinned on pending confirmations and clears post-answer idle `blocked` states on view, screen activity watcher)
+  - `mods/usagi-editor` (native editor for local and paired Linux files on macOS and Linux; keep `usagi-editor` in the Usagi layout’s `link_handlers` for terminal file links)
   - `mods/usagi-tabs` (clean full-width inventory slot tabs with portraits, project color bar, `+N` overflow picker, unnamed tab derivation, floating Zoom % HUD, and top-right Usage Chronicle drawer trigger)
   - `mods/usagi-pane` (76px live 3-wave battle stage + 18 specials + 8 pastimes + 4 victories + 28px pane header with 21 pixel agent & shell icons + pointer-aware `Cmd+W` / `Cmd+Shift+W` close)
   - `mods/usagi-new-menu` (`+` agent menu ordered by `★` roomiest usage)
@@ -31,7 +32,7 @@ Adapted from [CHO-kr/frieren](https://github.com/CHO-kr/frieren) (`main`, Apache
 
 ## Safe installation order
 
-1. Copy `mod.json` FIRST for every mod (all 23 declare `"place": "none"` so Herdr never auto-docks them into the active layout).
+1. Copy `mod.json` FIRST for every mod (all 24 declare `"place": "none"` so Herdr never auto-docks them into the active layout).
 2. Copy the remaining files of each mod, plus `layouts/`, `themes/`, and `backgrounds/`.
 3. Merge `keys.json` into `~/.config/herdr-app/keys.json` (merge only `"layout:usagi-pixel"` and `"terminal"` without removing existing bindings).
 4. Run `herdr-app check` on every installed mod directory.
