@@ -12,6 +12,7 @@
 - **实时讨伐舞台** — 终端上方 76px 3 波战斗舞台，随 Agent 实时动作触发 15 种招式、大 Boss **那孩子 Anoko**、8 种营地休闲与 4 种胜利彩蛋。
 - **智能侧边栏与提醒** — 紧凑 `SPACES`（20 款像素地标图标）、自适应 `SQUAD` 卡片、未发送草稿检测（`Draft`）、完成/提问提醒（`★ Done` / `?`），以及交互式 `HELP!` 回复弹窗（`Ctrl+Shift+H`，支持 Markdown 与贴图）。
 - **用量分析与多厂商额度** — 顶栏右侧悬浮 **USAGE CHRONICLE** 抽屉（KPI、趋势图、53 周热力图）+ 侧栏多厂商额度卡片与 10 大历史会话源（Claude Code、Codex、Antigravity、Hermes、OpenCode、Pi、Gemini、Kimi、Copilot）。
+- **[乌萨奇编辑器](mods/usagi-editor/README.md)** — 在 macOS 和 Linux 上，点击书本图标即可浏览和编辑本地或已配对 Linux 主机上的文件。按住 Cmd（macOS）或 Ctrl（Linux）点击终端中的 `src/main.rs:42:7` 即可跳转到指定行列。预览图片需在本机安装 ImageMagick（`magick`）。
 - **双语切换与一键热更新** — 支持 `English / 简体中文` 实时切换、常规字体开关（`normalFont`），以及在「乌萨奇设置（`Ctrl+Shift+U`）」中一键无感热更新。
 - **全平台独立共存** — 原生支持 macOS、Linux 与 Windows；全部 `usagi-*` mod 独立命名，可与 `frieren-pixel` 或默认布局自由并存。
 

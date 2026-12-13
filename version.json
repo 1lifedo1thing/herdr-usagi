@@ -1,9 +1,9 @@
 {
-  "version": "1.2.4",
+  "version": "1.3.0",
   "repo": "cainevoss/herdr-usagi",
   "branch": "main",
   "notes": {
-    "en": "v1.2.4: Merge PR #7 (profile-wide opt-in Hermes Quest Log in Usagi Settings → Hooks with usagi-hermes-log v0.4.1 — captures completed turns from new local Hermes conversations including plain command launches with short prompt/reply previews, removes old shell wrappers & launch workarounds, and deduplicates status-only terminal rows).",
-    "zh": "v1.2.4：合入社区 PR #7（新增「乌萨奇设置 → Hook 视觉特效」一键启用 profile 级 Hermes 任务日志，搭配 usagi-hermes-log v0.4.1 观察插件自动记录新建本地 Hermes 会话的简短提问与回复预览，兼容普通 command hermes 启动，移除旧版多 Shell 包装脚本与启动变通方案，并自动去重仅状态行）。"
+    "en": "v1.3.0: Open Usagi Editor from the book icon on macOS or Linux. Edit local and paired Linux files, preview images, and jump to lines from terminal links. Clarified Hermes Quest Log setup.",
+    "zh": "v1.3.0：在 macOS 或 Linux 上点击书本图标即可打开乌萨奇编辑器，编辑本地或已配对 Linux 主机上的文件、预览图片，也可从终端链接跳转到指定行。补充了 Hermes 任务日志的安装说明。"
   }
 }

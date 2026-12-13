@@ -10,6 +10,19 @@
 
 ---
 
+## [1.3.0] - 2026-12-13
+
+### 新增
+
+- **[乌萨奇编辑器](mods/usagi-editor/README.md)**（`@marchcat` 的 [#9](https://github.com/cainevoss/herdr-usagi/pull/9)）：在终端旁浏览和编辑本地或已配对 Linux 主机上的文件，支持查找替换和图片预览。若磁盘上的文件已更改，保存时会保留草稿，避免覆盖外部修改。编辑器支持 macOS 和 Linux，暂不支持 Windows 和 WSL。
+- **终端文件链接**：按住 Cmd（macOS）或 Ctrl（Linux）点击终端识别的文件路径，即可打开终端所在主机上的文件。链接包含行列号时会跳到相应位置，指定范围时则跳到起点。
+
+### 文档
+
+- **Hermes 任务日志**（`@marchcat` 的 [#8](https://github.com/cainevoss/herdr-usagi/pull/8)）：补充了开关不可用时如何安装和验证可选的 [Hermes 观察插件](mods/usagi-chronicle/usagi_hermes_log/README.md) 的说明。
+
+---
+
 ## [1.2.4] - 2026-12-10
 
 合入社区贡献者 `@marchcat` 的 **PR [#7](https://github.com/cainevoss/herdr-usagi/pull/7)**，以更干净的 profile 级一键开关 **Hermes 任务日志**（`usagi-hermes-log` `v0.4.1`）取代 `v1.2.3` 中的多 Shell 包装脚本与 `+` 菜单启动变通方案。
@@ -132,6 +145,7 @@
 - **独立 `usagi-pixel` 主题布局与命名空间**：采用独立的 `usagi-*` 模块与 `usagi.*` 共享状态命名空间，可与内置布局及 `frieren-pixel` 并存随时切换、互不覆盖。
 - **76px 实时 3 波讨伐舞台与 `SQUAD` 小队卡片**：原生高清（`H=64`）`UsagiDot4` 像素角色字体与 `.ttf.layers.json` 彩色图层映射、15 类工具动作识别、专属必杀技、营地休闲、胜利彩蛋、`HP / MP / MEM` 状态条、`INN`（`/compact`）旅馆休整与 **乌萨奇冒险日志**（`Ctrl+Shift+J`），同时支持 macOS 与 Windows。
 
+[1.3.0]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.4...v1.3.0
 [1.2.4]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.1...v1.2.2

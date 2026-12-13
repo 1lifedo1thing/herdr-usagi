@@ -10,6 +10,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.3.0] - 2026-12-13
+
+### Added
+
+- **[Usagi Editor](mods/usagi-editor/README.md)** ([#9](https://github.com/cainevoss/herdr-usagi/pull/9) by `@marchcat`): Browse and edit local files and files on paired Linux machines beside your terminal. Find and replace text, preview images, and keep your draft if the file changes on disk. The editor is available on macOS and Linux, not Windows or WSL.
+- **Terminal file links**: Cmd-click on macOS or Ctrl-click on Linux to open a recognized path on the terminal's machine. Links with line and column numbers jump to that position. Ranges jump to the start.
+
+### Documentation
+
+- **Hermes Quest Log** ([#8](https://github.com/cainevoss/herdr-usagi/pull/8) by `@marchcat`): Clarified how to install and verify the optional [Hermes observer](mods/usagi-chronicle/usagi_hermes_log/README.md) when the toggle is disabled.
+
+---
+
 ## [1.2.4] - 2026-12-10
 
 Integrates community **PR [#7](https://github.com/cainevoss/herdr-usagi/pull/7)** by `@marchcat`, replacing the per-shell wrapper and `+`-menu launcher workarounds from `v1.2.3` with a cleaner, profile-wide opt-in **Hermes Quest Log** (`usagi-hermes-log` `v0.4.1`).
@@ -132,6 +145,7 @@ Initial public release of **Herdr Usagi (`herdr-usagi`)**, adapted from [CHO-kr/
 - **Usagi Pixel Layout & Theme (`usagi-pixel`)**: Independent `usagi-*` mod namespace (`usagi-chrome`, `usagi-spaces`, `usagi-party`, `usagi-tabs`, `usagi-pane`, `usagi-new-menu`, `usagi-chronicle`, `usagi-help`) coexisting cleanly alongside built-in layouts and `frieren-pixel`.
 - **76px Live 3-Wave Tōbatsu Battle Stage & `SQUAD` Cards**: Native-HD (`H=64`) `UsagiDot4` pixel character sprites with paired `.ttf.layers.json` color layer maps, 15 classified tool animations, signature special moves, camp pastimes, victory scenes, `HP / MP / MEM` gauges, `INN` (`/compact`), and **Usagi Chronicle** (`Ctrl+Shift+J` adventure journal & away report) across macOS and Windows.
 
+[1.3.0]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.4...v1.3.0
 [1.2.4]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/cainevoss/herdr-usagi/compare/v1.2.1...v1.2.2

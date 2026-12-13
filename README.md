@@ -12,6 +12,7 @@
 - **Live Battle Stage** — 76px 3-wave battle strip above your terminals driven by real agent activity (15 tool animations, Boss **Anoko**, 8 camp pastimes, and 4 victory scenes).
 - **Smart Sidebar & Alerts** — Compact `SPACES` (20 pixel landmark icons), adaptive `SQUAD` cards, unsent-draft detection (`Draft`), done/question highlights (`★ Done` / `?`), and interactive `HELP!` replies (`Ctrl+Shift+H`, Markdown + image paste).
 - **Usage Chronicle & Multi-Provider Quota** — Floating right-edge analytics drawer (KPIs, trend charts, 53-week heatmap) + sidebar quota cards and 10-source session history across Claude Code, Codex, Antigravity, Hermes, OpenCode, Pi, Gemini, Kimi, and Copilot.
+- **[Usagi Editor](mods/usagi-editor/README.md)** — On macOS and Linux, click the book icon to browse and edit local files or files on a paired Linux machine. Cmd-click (macOS) or Ctrl-click (Linux) a terminal path such as `src/main.rs:42:7` to jump to that position. Image previews require local ImageMagick (`magick`).
 - **Bilingual UI & Hot Updater** — Live `English / 简体中文` switching, optional system-font mode (`normalFont`), and one-click in-place updates inside **Usagi Settings** (`Ctrl+Shift+U`).
 - **Cross-Platform & Isolated** — Native macOS, Linux, and Windows support; all `usagi-*` mods coexist cleanly alongside `frieren-pixel` or built-in layouts.
 

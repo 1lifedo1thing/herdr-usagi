@@ -1,5 +1,5 @@
 // AUTO-GENERATED from tools/chiikawa-manifest.json by tools/sync_theme.py — DO NOT HAND-EDIT.
-export const THEME_VERSION = "1.2.4";
+export const THEME_VERSION = "1.3.0";
 export const THEME_REPO = "cainevoss/herdr-usagi";
 export const SCENES = [
   {
